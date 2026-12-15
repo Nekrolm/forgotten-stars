@@ -1,0 +1,20 @@
+# Rust
+/target/
+**/*.rs.bk
+
+# Godot
+.godot/
+*.translation
+export_presets.cfg
+/build/
+/game/bin/
+
+# Материалы оригинальной игры (PDF правил, сканы, выгрузки модов) в репозиторий не кладём
+/reference/
+
+# ОС и редакторы
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
