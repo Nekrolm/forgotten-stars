@@ -1,0 +1,261 @@
+# Каталог систем. Формат и правила составления описаны в docs/systems.md.
+#
+# У каждого тайла две стороны. У нейтральной системы на стороне два мира: на стороне `a`
+# они стоят по диагонали, на стороне `b` рядом. У домашней системы миров два или три.
+# Области перечислены по четвертям: nw, ne, se, sw. Тайл можно класть в любом повороте.
+# Мир: capacity (вместимость, 1-4), materiel (доход, 0-2, по умолчанию 0),
+# asset (значок ресурса: forge, cache, reinforcement, any; по умолчанию нет),
+# objective (место для жетона цели; по умолчанию есть). Мест для целей на стороне ровно два.
+# Вместимость пустоты всегда 3.
+
+# ---------------------------------------------------------------- Домашние системы
+
+# Конклав Стражей
+[[tile]]
+id = "home-wardens"
+home = "wardens"
+
+[tile.a]
+nw = { kind = "world", id = "varnketh", capacity = 2, materiel = 1, asset = "forge" }
+ne = { kind = "world", id = "osselun", capacity = 3, materiel = 2, objective = false }
+se = { kind = "world", id = "tirrem", capacity = 2, asset = "cache" }
+sw = { kind = "void" }
+
+[tile.b]
+nw = { kind = "world", id = "quellar", capacity = 4, materiel = 1 }
+ne = { kind = "world", id = "ishmer", capacity = 1, materiel = 1, asset = "forge" }
+se = { kind = "world", id = "dravost", capacity = 2, materiel = 1, asset = "cache", objective = false }
+sw = { kind = "void" }
+
+# Багровый Хор
+[[tile]]
+id = "home-choir"
+home = "choir"
+
+[tile.a]
+nw = { kind = "world", id = "kelemna", capacity = 2, materiel = 1, asset = "reinforcement" }
+ne = { kind = "world", id = "saphrax", capacity = 3, materiel = 2, objective = false }
+se = { kind = "world", id = "undrel", capacity = 1, asset = "cache" }
+sw = { kind = "void" }
+
+[tile.b]
+nw = { kind = "world", id = "hoskar", capacity = 3, materiel = 1, objective = false }
+ne = { kind = "world", id = "vellimor", capacity = 2, materiel = 1, asset = "reinforcement" }
+se = { kind = "world", id = "aurenth", capacity = 2, materiel = 1, asset = "cache" }
+sw = { kind = "void" }
+
+# Наследие Ашар
+[[tile]]
+id = "home-remnant"
+home = "remnant"
+
+[tile.a]
+nw = { kind = "world", id = "cyndra", capacity = 3, materiel = 1, asset = "forge" }
+ne = { kind = "void" }
+se = { kind = "world", id = "ghalmet", capacity = 3, materiel = 2 }
+sw = { kind = "void" }
+
+[tile.b]
+nw = { kind = "world", id = "norvane", capacity = 3, materiel = 2 }
+ne = { kind = "world", id = "pelagor", capacity = 2, materiel = 1, asset = "any" }
+se = { kind = "void" }
+sw = { kind = "void" }
+
+# Ржавые кланы
+[[tile]]
+id = "home-clans"
+home = "clans"
+
+[tile.a]
+nw = { kind = "world", id = "thessin", capacity = 3, materiel = 1 }
+ne = { kind = "world", id = "urquen", capacity = 3, materiel = 1, asset = "reinforcement", objective = false }
+se = { kind = "world", id = "zhaleth", capacity = 2, materiel = 1, asset = "cache" }
+sw = { kind = "void" }
+
+[tile.b]
+nw = { kind = "world", id = "brannoch", capacity = 2, materiel = 2, objective = false }
+ne = { kind = "world", id = "elsareth", capacity = 4, materiel = 1, asset = "reinforcement" }
+se = { kind = "world", id = "halveth", capacity = 1, asset = "reinforcement" }
+sw = { kind = "void" }
+
+# ---------------------------------------------------------------- Нейтральные системы
+
+[[tile]]
+id = "n01"
+
+[tile.a]
+nw = { kind = "world", id = "ioskara", capacity = 3, materiel = 1, asset = "forge" }
+ne = { kind = "void" }
+se = { kind = "world", id = "jurmund", capacity = 2, materiel = 1 }
+sw = { kind = "void" }
+
+[tile.b]
+nw = { kind = "world", id = "lethovar", capacity = 2, materiel = 2 }
+ne = { kind = "world", id = "marrek", capacity = 2, asset = "cache" }
+se = { kind = "void" }
+sw = { kind = "void" }
+
+[[tile]]
+id = "n02"
+
+[tile.a]
+nw = { kind = "world", id = "nyxara", capacity = 3, materiel = 1, asset = "reinforcement" }
+ne = { kind = "void" }
+se = { kind = "world", id = "orvelle", capacity = 2, materiel = 1, asset = "cache" }
+sw = { kind = "void" }
+
+[tile.b]
+nw = { kind = "world", id = "praxum", capacity = 1, materiel = 1 }
+ne = { kind = "world", id = "rhovane", capacity = 3, materiel = 1, asset = "forge" }
+se = { kind = "void" }
+sw = { kind = "void" }
+
+[[tile]]
+id = "n03"
+
+[tile.a]
+nw = { kind = "world", id = "syrkane", capacity = 4, asset = "reinforcement" }
+ne = { kind = "void" }
+se = { kind = "world", id = "talvesh", capacity = 2, materiel = 2 }
+sw = { kind = "void" }
+
+[tile.b]
+nw = { kind = "world", id = "umbrath", capacity = 3, materiel = 1, asset = "any" }
+ne = { kind = "world", id = "veshkar", capacity = 1, materiel = 1, asset = "forge" }
+se = { kind = "void" }
+sw = { kind = "void" }
+
+[[tile]]
+id = "n04"
+
+[tile.a]
+nw = { kind = "world", id = "wyndral", capacity = 3, materiel = 2 }
+ne = { kind = "void" }
+se = { kind = "world", id = "xerith", capacity = 1, asset = "any" }
+sw = { kind = "void" }
+
+[tile.b]
+nw = { kind = "world", id = "yrsholm", capacity = 2, materiel = 1, asset = "cache" }
+ne = { kind = "world", id = "zemrith", capacity = 3, materiel = 1 }
+se = { kind = "void" }
+sw = { kind = "void" }
+
+[[tile]]
+id = "n05"
+
+[tile.a]
+nw = { kind = "world", id = "adrakhon", capacity = 2, materiel = 1, asset = "cache" }
+ne = { kind = "void" }
+se = { kind = "world", id = "belsamir", capacity = 3, materiel = 1, asset = "reinforcement" }
+sw = { kind = "void" }
+
+[tile.b]
+nw = { kind = "world", id = "corvith", capacity = 2, materiel = 1, asset = "forge" }
+ne = { kind = "world", id = "dhunmar", capacity = 3, materiel = 1 }
+se = { kind = "void" }
+sw = { kind = "void" }
+
+[[tile]]
+id = "n06"
+
+[tile.a]
+nw = { kind = "world", id = "eskaroth", capacity = 2, materiel = 1 }
+ne = { kind = "void" }
+se = { kind = "world", id = "farsun", capacity = 2, materiel = 1, asset = "reinforcement" }
+sw = { kind = "void" }
+
+[tile.b]
+nw = { kind = "world", id = "gorlend", capacity = 4, materiel = 1 }
+ne = { kind = "world", id = "hessavar", capacity = 1, materiel = 2, asset = "forge" }
+se = { kind = "void" }
+sw = { kind = "void" }
+
+[[tile]]
+id = "n07"
+
+[tile.a]
+nw = { kind = "world", id = "ilvesta", capacity = 2, materiel = 2 }
+ne = { kind = "void" }
+se = { kind = "world", id = "javrin", capacity = 2, asset = "forge" }
+sw = { kind = "void" }
+
+[tile.b]
+nw = { kind = "world", id = "korrath", capacity = 1, asset = "any" }
+ne = { kind = "world", id = "lumesca", capacity = 3, materiel = 2, asset = "cache" }
+se = { kind = "void" }
+sw = { kind = "void" }
+
+[[tile]]
+id = "n08"
+
+[tile.a]
+nw = { kind = "world", id = "mirdane", capacity = 1, materiel = 2 }
+ne = { kind = "void" }
+se = { kind = "world", id = "naskeld", capacity = 4, asset = "forge" }
+sw = { kind = "void" }
+
+[tile.b]
+nw = { kind = "world", id = "ophrane", capacity = 2, materiel = 2, asset = "cache" }
+ne = { kind = "world", id = "pirrhen", capacity = 3, materiel = 1 }
+se = { kind = "void" }
+sw = { kind = "void" }
+
+[[tile]]
+id = "n09"
+
+[tile.a]
+nw = { kind = "world", id = "quorth", capacity = 3, materiel = 1 }
+ne = { kind = "void" }
+se = { kind = "world", id = "ravesk", capacity = 1, materiel = 1, asset = "reinforcement" }
+sw = { kind = "void" }
+
+[tile.b]
+nw = { kind = "world", id = "selmora", capacity = 2, materiel = 1, asset = "forge" }
+ne = { kind = "world", id = "torqueth", capacity = 2, materiel = 1, asset = "reinforcement" }
+se = { kind = "void" }
+sw = { kind = "void" }
+
+[[tile]]
+id = "n10"
+
+[tile.a]
+nw = { kind = "world", id = "ulvane", capacity = 2, materiel = 1, asset = "any" }
+ne = { kind = "void" }
+se = { kind = "world", id = "vintareth", capacity = 2, materiel = 2 }
+sw = { kind = "void" }
+
+[tile.b]
+nw = { kind = "world", id = "wethra", capacity = 2, asset = "reinforcement" }
+ne = { kind = "world", id = "yanthir", capacity = 3, materiel = 2 }
+se = { kind = "void" }
+sw = { kind = "void" }
+
+[[tile]]
+id = "n11"
+
+[tile.a]
+nw = { kind = "world", id = "zalmere", capacity = 1, materiel = 1, asset = "cache" }
+ne = { kind = "void" }
+se = { kind = "world", id = "ankhor", capacity = 4, materiel = 1 }
+sw = { kind = "void" }
+
+[tile.b]
+nw = { kind = "world", id = "brumal", capacity = 3, asset = "reinforcement" }
+ne = { kind = "world", id = "calvesh", capacity = 1, materiel = 2 }
+se = { kind = "void" }
+sw = { kind = "void" }
+
+[[tile]]
+id = "n12"
+
+[tile.a]
+nw = { kind = "world", id = "dorrin", capacity = 4, materiel = 1, asset = "cache" }
+ne = { kind = "void" }
+se = { kind = "world", id = "embrith", capacity = 2, materiel = 1 }
+sw = { kind = "void" }
+
+[tile.b]
+nw = { kind = "world", id = "gavrane", capacity = 2, materiel = 1 }
+ne = { kind = "world", id = "hulmar", capacity = 2, materiel = 1, asset = "forge" }
+se = { kind = "void" }
+sw = { kind = "void" }

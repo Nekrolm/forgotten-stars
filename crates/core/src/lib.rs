@@ -12,6 +12,7 @@ pub mod economy;
 pub mod player;
 pub mod rng;
 pub mod round;
+pub mod system;
 
 /// Версия ядра. Клиент и сервер сверяют её при подключении.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
