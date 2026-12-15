@@ -1,0 +1,13 @@
+[package]
+name = "stars-ai"
+description = "Компьютерные соперники: принимают решения через тот же интерфейс, что и человек"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+stars-core.workspace = true
+
+[lints]
+workspace = true
