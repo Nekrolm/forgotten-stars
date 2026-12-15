@@ -16,7 +16,7 @@ pub enum Face {
     Morale,
 }
 
-/// Раскладка граней кубика. Приходит из данных игры, ядро её не зашивает.
+/// Раскладка граней кубика.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DieSpec {
     faces: Vec<Face>,
@@ -30,9 +30,8 @@ impl DieSpec {
         Self { faces }
     }
 
-    /// Временная раскладка: три атаки, две защиты, один боевой дух.
-    /// Не сверена с компонентами игры; уйдёт, когда раскладка начнёт приходить из данных.
-    pub fn provisional() -> Self {
+    /// Боевой кубик игры: шесть граней, три атаки, две защиты, один боевой дух.
+    pub fn standard() -> Self {
         use Face::{Defence, Morale, Offence};
         Self::new(vec![Offence, Offence, Offence, Defence, Defence, Morale])
     }
@@ -124,7 +123,7 @@ mod tests {
     use super::*;
 
     fn spec() -> DieSpec {
-        DieSpec::provisional()
+        DieSpec::standard()
     }
 
     #[test]

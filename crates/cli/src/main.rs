@@ -20,7 +20,7 @@ fn main() -> ExitCode {
         }
         ["roll", seed, count] => match (seed.parse::<u64>(), count.parse::<usize>()) {
             (Ok(seed), Ok(count)) => {
-                let spec = DieSpec::provisional();
+                let spec = DieSpec::standard();
                 let pool = DicePool::roll(count, &spec, &mut Rng::from_seed(seed));
                 println!(
                     "{}",

@@ -34,7 +34,7 @@ impl StarsCore {
     fn roll_dice(seed: i64, count: i64) -> GString {
         let count = usize::try_from(count).unwrap_or(0).min(MAX_DICE);
         let mut rng = Rng::from_seed(seed.cast_unsigned());
-        let pool = DicePool::roll(count, &DieSpec::provisional(), &mut rng);
+        let pool = DicePool::roll(count, &DieSpec::standard(), &mut rng);
         let json = serde_json::to_string(pool.dice()).expect("faces always serialize");
         GString::from(json.as_str())
     }
