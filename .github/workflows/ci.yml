@@ -1,0 +1,47 @@
+name: CI
+
+# Минуты GitHub Actions ограничены. Поэтому:
+# - запуск только на pull request, готовый к ревью, и вручную;
+# - правки одной документации CI не запускают;
+# - новый пуш в ту же ветку отменяет предыдущий запуск;
+# - одна задача вместо нескольких: общий кэш и одна компиляция.
+# Перед пушем те же проверки выполняются локально: tools/check.sh
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths-ignore:
+      - "docs/**"
+      - "**/*.md"
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  GODOT_VERSION: 4.8-stable
+
+jobs:
+  check:
+    name: Check
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Download Godot
+        run: |
+          curl -sSL --fail -o godot.zip \
+            "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_linux.x86_64.zip"
+          unzip -q godot.zip
+          mv "Godot_v${GODOT_VERSION}_linux.x86_64" "$RUNNER_TEMP/godot"
+          rm godot.zip
+          echo "GODOT=$RUNNER_TEMP/godot" >> "$GITHUB_ENV"
+      - name: Check
+        run: tools/check.sh

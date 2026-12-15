@@ -1,0 +1,138 @@
+[gd_scene load_steps=11 format=3]
+
+[ext_resource type="Script" path="res://scripts/main_menu.gd" id="1_script"]
+
+[sub_resource type="Environment" id="env"]
+background_mode = 1
+background_color = Color(0.012, 0.014, 0.03, 1)
+ambient_light_source = 2
+ambient_light_color = Color(0.25, 0.3, 0.45, 1)
+ambient_light_energy = 0.35
+glow_enabled = true
+
+[sub_resource type="SphereMesh" id="planet_mesh"]
+radius = 3.0
+height = 6.0
+radial_segments = 96
+rings = 48
+
+[sub_resource type="StandardMaterial3D" id="planet_mat"]
+albedo_color = Color(0.32, 0.22, 0.2, 1)
+roughness = 0.9
+
+[sub_resource type="PrismMesh" id="ship_mesh"]
+size = Vector3(0.5, 1.6, 0.25)
+
+[sub_resource type="StandardMaterial3D" id="ship_mat"]
+albedo_color = Color(0.55, 0.57, 0.62, 1)
+metallic = 0.8
+roughness = 0.35
+
+[sub_resource type="SphereMesh" id="engine_mesh"]
+radius = 0.09
+height = 0.18
+
+[sub_resource type="StandardMaterial3D" id="engine_mat"]
+albedo_color = Color(0.4, 0.8, 1, 1)
+emission_enabled = true
+emission = Color(0.4, 0.8, 1, 1)
+emission_energy_multiplier = 4.0
+
+[sub_resource type="LabelSettings" id="title_settings"]
+font_size = 72
+font_color = Color(0.92, 0.88, 0.78, 1)
+outline_size = 8
+outline_color = Color(0, 0, 0, 0.6)
+
+[sub_resource type="LabelSettings" id="note_settings"]
+font_size = 20
+font_color = Color(0.7, 0.72, 0.78, 1)
+
+[node name="MainMenu" type="Node3D"]
+script = ExtResource("1_script")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("env")
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0.707, -0.354, 0.612, 0, 0.866, 0.5, -0.707, -0.354, 0.612, 0, 0, 0)
+light_color = Color(1, 0.93, 0.82, 1)
+light_energy = 1.6
+
+[node name="Camera" type="Camera3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 0.996, 0.087, 0, -0.087, 0.996, 2.2, 1.2, 19)
+fov = 28.0
+
+[node name="Planet" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.5, -0.5, 0)
+mesh = SubResource("planet_mesh")
+surface_material_override/0 = SubResource("planet_mat")
+
+[node name="ShipPivot" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.5, -0.5, 0)
+
+[node name="Ship" type="MeshInstance3D" parent="ShipPivot"]
+transform = Transform3D(1, 0, 0, 0, 0, 1, 0, -1, 0, 4.4, 1.2, 0)
+mesh = SubResource("ship_mesh")
+surface_material_override/0 = SubResource("ship_mat")
+
+[node name="Engine" type="MeshInstance3D" parent="ShipPivot/Ship"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.85, 0)
+mesh = SubResource("engine_mesh")
+surface_material_override/0 = SubResource("engine_mat")
+
+[node name="UI" type="CanvasLayer" parent="."]
+
+[node name="Margin" type="MarginContainer" parent="UI"]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_constants/margin_left = 64
+theme_override_constants/margin_top = 48
+theme_override_constants/margin_right = 64
+theme_override_constants/margin_bottom = 48
+
+[node name="Column" type="VBoxContainer" parent="UI/Margin"]
+layout_mode = 2
+size_flags_horizontal = 8
+size_flags_vertical = 4
+theme_override_constants/separation = 16
+
+[node name="Title" type="Label" parent="UI/Margin/Column"]
+layout_mode = 2
+text = "FORGOTTEN STARS"
+label_settings = SubResource("title_settings")
+horizontal_alignment = 2
+
+[node name="Subtitle" type="Label" parent="UI/Margin/Column"]
+layout_mode = 2
+text = "Заготовка проекта"
+label_settings = SubResource("note_settings")
+horizontal_alignment = 2
+
+[node name="Spacer" type="Control" parent="UI/Margin/Column"]
+custom_minimum_size = Vector2(0, 32)
+layout_mode = 2
+
+[node name="RollButton" type="Button" parent="UI/Margin/Column"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(320, 56)
+layout_mode = 2
+size_flags_horizontal = 8
+text = "Бросить пять кубиков"
+
+[node name="RollResult" type="Label" parent="UI/Margin/Column"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 28)
+layout_mode = 2
+label_settings = SubResource("note_settings")
+horizontal_alignment = 2
+
+[node name="VersionLabel" type="Label" parent="UI/Margin"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 0
+size_flags_vertical = 8
+label_settings = SubResource("note_settings")
