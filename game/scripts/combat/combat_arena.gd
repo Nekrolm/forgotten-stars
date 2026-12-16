@@ -285,8 +285,8 @@ func _put(node: Node3D, at: Vector3, yaw := 0.0) -> void:
 	node.rotation.y = yaw
 
 
-## Укрепления бастиона перед строем владельца: отрезки стены, башни по краям, главная
-## башня в середине — она и есть бастион в бою (её можно выбрать щелчком).
+## Укрепления бастиона перед строем владельца: отрезки стены, угловая башня в глубине,
+## главная башня за стеной — она и есть бастион в бою (её можно выбрать щелчком).
 func _build_fort(structure: Dictionary, side: int) -> void:
 	var id := int(structure["id"])
 	var color: Color = colors[side]
@@ -296,12 +296,12 @@ func _build_fort(structure: Dictionary, side: int) -> void:
 	root.name = "Fort_%d" % id
 	add_child(root)
 	var parts: Array = []
-	for z: float in [-9.6, -5.6, 0.4]:
+	for z: float in [-9.6, -5.6, -1.6]:
 		var wall := ArenaProps.make("wall_segment", _rng, stone, color)
 		root.add_child(wall)
 		_put(wall, Vector3(direction * WALL_X, 0, z))
 		parts.append(wall)
-	for z: float in [-12.0, 2.8]:
+	for z: float in [-12.6]:
 		var tower := ArenaProps.make("tower", _rng, stone, color)
 		root.add_child(tower)
 		_put(tower, Vector3(direction * WALL_X, 0, z))
@@ -318,7 +318,9 @@ func _build_fort(structure: Dictionary, side: int) -> void:
 	figure.set_meta("side", side)
 	figure.set_meta("height", 5.5)
 	_figures_root.add_child(figure)
-	figure.position = Vector3(direction * WALL_X, terrain.height(direction * WALL_X, -2.6), -2.6)
+	# Главная башня — за стеной, в глубине поля: не закрывает строй от камеры.
+	var keep_at := Vector3(direction * (WALL_X + 1.2), 0, -15.5)
+	figure.position = Vector3(keep_at.x, terrain.height(keep_at.x, keep_at.z), keep_at.z)
 	figure.rotation.y = -direction * PI / 2.0
 	_figures["bastion:%d" % id] = figure
 	_forts[id] = {"root": root, "parts": parts, "figure": figure}

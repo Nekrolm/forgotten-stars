@@ -82,7 +82,7 @@ func _map_shots() -> void:
 	await _frames(30)
 	await _shot("01_map_overview")
 	var best := _busiest_world(client.shown_view)
-	map.rig.frame(map.area_center(best) + Vector3(0, 1.5, 0), 11.0, 20.0, 38.0, true)
+	map.rig.frame(map.area_center(best) + Vector3(0, 2.0, 0), 17.0, 20.0, 42.0, true)
 	await _frames(20)
 	await _shot("02_planet_closeup")
 	map.spin_all(1.6)
@@ -174,7 +174,7 @@ func _on_event(event: Dictionary, _line: String, _duration: float, instant: bool
 	var void_combat := _stage.arena != null and not _stage.arena.on_world
 	if kind == "dice_rolled":
 		if _stage.kind == "strike":
-			_want(_pending, "19_orbital_strike", 0.45)
+			_want(_pending, "19_orbital_strike", 1.1)
 		elif _stage.versus.is_playing() and _stage._versus_sides >= 2:
 			_want(_pending, "10_versus_throw", 0.3, false)
 			_want(_pending, "11_versus_under", 1.35, false)

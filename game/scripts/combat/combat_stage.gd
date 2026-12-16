@@ -206,7 +206,6 @@ func _show_map() -> void:
 
 func _enter_strike(seat: int, from: int, target: int, ships: Array, instant: bool) -> void:
 	_enter("strike", target, seat, -1, instant)
-	var source := map.area_center(from)
 	var aim := map.area_center(target)
 	var radius := map.world_radius(target) if map.is_world(target) else 1.5
 	position = aim
@@ -215,11 +214,7 @@ func _enter_strike(seat: int, from: int, target: int, ships: Array, instant: boo
 	map_tray.position = Vector3(0, 0.02, radius + 2.2)
 	map.set_focus([map.area_system(target)], [from, target])
 	map.rig.smoothing = CAMERA_SMOOTHING if not instant else _default_smoothing
-	var toward := source - aim
-	toward.y = 0.0
-	toward = toward.normalized() * 0.8 if toward.length() > 0.01 else Vector3.ZERO
-	map.rig.frame(aim + Vector3(0, radius * 1.1, radius + 0.8) + toward, STRIKE_DISTANCE + radius * 1.5,
-		0.0, 30.0, instant)
+	map.rig.frame(aim + Vector3(0, radius * 1.5, 0), STRIKE_DISTANCE + radius * 2.0, 0.0, 22.0, instant)
 	_restore_smoothing_later()
 	set_meta("from", from)
 	_stage_strike_ships(ships, instant)
