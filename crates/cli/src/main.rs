@@ -189,7 +189,7 @@ fn session(content: &Arc<Content>, seed: u64, options: &Options) -> Result<Sessi
         .iter()
         .enumerate()
         .map(|(seat, bot)| {
-            Controller::Agent(bot.create(seed, u8::try_from(seat).expect("few seats")))
+            Controller::Agent(bot.create(content, seed, u8::try_from(seat).expect("few seats")))
         })
         .collect();
     Session::start(content.clone(), config, controllers).map_err(|error| error.to_string())

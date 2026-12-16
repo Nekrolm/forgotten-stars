@@ -13,11 +13,11 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use stars_ai::BotKind;
+use stars_ai::{BotKind, decisions_of};
 use stars_core::content::Content;
 use stars_core::event::Event;
 use stars_core::player::Seat;
-use stars_core::session::{Controller, Progress, SaveGame, Session};
+use stars_core::session::{Controller, LoggedCommand, Progress, SaveGame, Session};
 use stars_core::{Command, GameConfig, Pending, SetupMode};
 
 /// Кто сидит на месте: человек за этим клиентом или бот заданного вида.
@@ -57,7 +57,8 @@ struct NewGame {
     /// Фракции по местам. По умолчанию — фракции раскладки в её порядке.
     #[serde(default)]
     factions: Option<Vec<String>>,
-    /// Кто на каждом месте: `human`, `random` или `aggressive`. Человек ровно один.
+    /// Кто на каждом месте: `human` или вид бота (`easy`, `normal`, `hard`; для тестов
+    /// `random` и `aggressive`). Человек ровно один.
     seats: Vec<String>,
     #[serde(default)]
     first_player: Option<u8>,
@@ -99,14 +100,23 @@ fn parse_seats(names: &[String]) -> Result<(Vec<SeatKind>, Seat), String> {
     Ok((seats, human))
 }
 
-fn controllers(seats: &[SeatKind], seed: u64) -> Vec<Controller> {
+/// Участники по местам. При продолжении партии (`log`) бот узнаёт, сколько решений он уже
+/// принял, и продолжает свою последовательность случайности с того же места.
+fn controllers(
+    content: &Arc<Content>,
+    seats: &[SeatKind],
+    seed: u64,
+    log: &[LoggedCommand],
+) -> Vec<Controller> {
     seats
         .iter()
         .enumerate()
         .map(|(index, kind)| match kind {
             SeatKind::Human => Controller::External,
             SeatKind::Bot(bot) => {
-                Controller::Agent(bot.create(seed, u8::try_from(index).expect("few seats")))
+                let seat = u8::try_from(index).expect("few seats");
+                let made = decisions_of(log, Seat(seat));
+                Controller::Agent(bot.resume(content, seed, seat, made))
             }
         })
         .collect()
@@ -148,8 +158,9 @@ impl Host {
             first_player: config.first_player.map(Seat),
             mode: config.mode,
         };
-        let session = Session::start(content, game_config, controllers(&seats, config.seed))
-            .map_err(|e| e.to_string())?;
+        let controllers = controllers(&content, &seats, config.seed, &[]);
+        let session =
+            Session::start(content, game_config, controllers).map_err(|e| e.to_string())?;
         Ok(Self {
             session,
             seats,
@@ -161,12 +172,9 @@ impl Host {
     pub fn resume(content: Arc<Content>, save_json: &str) -> Result<Self, String> {
         let save: ClientSave = serde_json::from_str(save_json).map_err(|e| e.to_string())?;
         let (seats, human) = parse_seats(&save.seats)?;
-        let session = Session::resume(
-            content,
-            &save.game,
-            controllers(&seats, save.game.config.seed),
-        )
-        .map_err(|e| e.to_string())?;
+        let controllers = controllers(&content, &seats, save.game.config.seed, &save.game.commands);
+        let session =
+            Session::resume(content, &save.game, controllers).map_err(|e| e.to_string())?;
         Ok(Self {
             session,
             seats,
