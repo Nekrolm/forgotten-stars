@@ -76,8 +76,15 @@ fn deploy_limit_is_capacity_of_factory_worlds() {
     let mut scenario = Scenario::duel();
     scenario.set_materiel(WARDENS, 14);
     let tirrem = scenario.world("tirrem");
+    let void = scenario.area("home-wardens", Quadrant::Sw);
     deploy_at_home(&mut scenario);
-    for remaining in (1..=3).rev() {
+    // Дозорных в запасе только два, третьим покупаем фрегат.
+    let purchases = [
+        buy("watcher", tirrem),
+        buy("watcher", tirrem),
+        buy("lantern_frigate", void),
+    ];
+    for (purchase, remaining) in purchases.into_iter().zip((1..=3).rev()) {
         let home = scenario.system("home-wardens");
         assert_eq!(
             scenario.request(WARDENS).kind,
@@ -86,7 +93,7 @@ fn deploy_limit_is_capacity_of_factory_worlds() {
                 remaining
             }
         );
-        scenario.play(WARDENS, buy("watcher", tirrem));
+        scenario.play(WARDENS, purchase);
     }
     // Предел исчерпан: дальше только постройка.
     assert!(matches!(
@@ -273,9 +280,9 @@ fn cache_lowers_the_price_by_two_once_per_purchase() {
 #[test]
 fn units_are_limited_by_figures() {
     let mut scenario = Scenario::duel();
-    // Восемь фигурок дозорных уже на поле: четыре стартовых и ещё четыре.
+    // Все шесть фигурок дозорных уже на поле: четыре стартовых и ещё две.
     let ioskara = scenario.world("ioskara");
-    scenario.units(WARDENS, "watcher", ioskara, 4);
+    scenario.units(WARDENS, "watcher", ioskara, 2);
     deploy_at_home(&mut scenario);
     assert_eq!(units_offered(&scenario), ["lantern_frigate"]);
 }

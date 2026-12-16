@@ -252,6 +252,36 @@ fn starter_factions_follow_their_sheets() {
 }
 
 #[test]
+fn figure_supply_matches_the_components() {
+    use stars_core::pieces::UnitClass::{Ground, Ship};
+    // Число фигурок по видам из docs/factions.md: наземные уровней 0-3, корабли уровней 0 и 2.
+    let expected = [
+        ("wardens", [6, 6, 6, 3, 3, 3]),
+        ("choir", [9, 6, 3, 3, 3, 3]),
+    ];
+    let content = Content::builtin().unwrap();
+    for (id, counts) in expected {
+        let faction = content.faction(id).unwrap();
+        let kinds = [
+            (Ground, 0),
+            (Ground, 1),
+            (Ground, 2),
+            (Ground, 3),
+            (Ship, 0),
+            (Ship, 2),
+        ];
+        for ((class, level), count) in kinds.into_iter().zip(counts) {
+            let unit = faction
+                .units
+                .iter()
+                .find(|u| u.class == class && u.level == level)
+                .unwrap();
+            assert_eq!(unit.figures, count, "фигурок `{}` у {id}", unit.id);
+        }
+    }
+}
+
+#[test]
 fn event_cards_and_abilities_are_named_and_described_in_both_languages() {
     let content = Content::builtin().unwrap();
     let cards: BTreeSet<String> = content
