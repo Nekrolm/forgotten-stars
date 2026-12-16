@@ -111,6 +111,11 @@ def materiel():
     return [move(bar, -0.22, -0.28), move(bar, 0.22, -0.28), move(bar, 0, -0.04), move(star(4, 0.17, 0.06), 0, 0.3)]
 
 
+def command():
+    """Командование: три шеврона-ступени, как нашивка звания (тот же знак, что у `Glyph`)."""
+    return [move(chevron(0.8, 0.24, 0.12), dy=0.3 - 0.26 * i) for i in range(3)]
+
+
 def objective():
     """Цель: клин вершиной вниз с вырезанным уголком сверху."""
     return [[(-0.44, 0.36), (-0.14, 0.36), (0.0, 0.14), (0.14, 0.36), (0.44, 0.36), (0.0, -0.44)]]
@@ -156,6 +161,6 @@ def structure_factory():
 ORDERS = {"advance": order_advance, "deploy": order_deploy, "dominate": order_dominate, "strategize": order_strategize}
 ASSETS = {"forge": asset_forge, "cache": asset_cache, "reinforcement": asset_reinforcement}
 RESOURCES = {"forge": asset_forge, "cache": asset_cache, "reinforcement": asset_reinforcement, "any": asset_any,
-             "capacity": capacity, "materiel": materiel, "objective": objective}
+             "capacity": capacity, "materiel": materiel, "objective": objective, "command": command}
 FACES = {"offence": face_offence, "defence": face_defence, "morale": face_morale}
 STRUCTURES = {"bastion": structure_bastion, "city": structure_city, "factory": structure_factory}

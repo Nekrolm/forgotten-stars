@@ -6,8 +6,8 @@ extends Control
 ##
 ## Значки видов (контуры в квадрате 0..1, ось Y вниз): наступление — стрела вверх,
 ## развёртывание — стрела вниз на черту, господство — корона, стратегия — четырёхлучевая
-## звезда-компас. Картинка художника `icons/orders/<kind>` заменяет нарисованный значок
-## ([Icons]).
+## звезда-компас. Картинка художника `icons/orders/<kind>` (те же знаки, что на жетонах
+## карты) заменяет нарисованный значок ([Icons]) и красится его цветом.
 
 const KINDS := ["advance", "deploy", "dominate", "strategize"]
 const SYMBOL_COLOR := Color(0.97, 0.93, 0.82)
@@ -43,6 +43,9 @@ static func make(order_kind: String, faction_id: String, size_px := 28.0, is_pla
 		rect.offset_right = -inset
 		rect.offset_bottom = -inset
 		rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		# Светлая картинка красится так же, как нарисованный знак.
+		rect.modulate = SYMBOL_COLOR if not is_plain or order_kind.is_empty() \
+			or token.color == Color(0.5, 0.5, 0.6) else token.color
 		token.add_child(rect)
 		token.set_meta("picture", true)
 	return token
@@ -100,6 +103,8 @@ func _draw() -> void:
 
 
 ## Значок вида приказа картинкой (для `Button.icon`): файл художника или нарисованный.
+## Файл художника светлый и идёт как есть (кнопка красит значок своим цветом), `tint`
+## нужен только нарисованному.
 static func texture(order_kind: String, size_px := 20, tint := SYMBOL_COLOR) -> Texture2D:
 	var picture := Icons.texture("orders", order_kind)
 	if picture != null:

@@ -19,6 +19,11 @@ const COLORS := {
 	set(value):
 		token = value
 		queue_redraw()
+## Рисовать ли сам знак (без него — только кружок жетона под картинкой [Icons]).
+var symbol := true:
+	set(value):
+		symbol = value
+		queue_redraw()
 
 
 static func make(face_name: String, size := 16.0, is_token := false) -> FaceIcon:
@@ -37,6 +42,8 @@ func _draw() -> void:
 	if token:
 		draw_circle(center, side * 0.5, Color(0.12, 0.13, 0.17))
 		draw_arc(center, side * 0.5 - 1.0, 0.0, TAU, 20, color.darkened(0.2), 1.5)
+	if not symbol:
+		return
 	var r := side * (0.34 if token else 0.46)
 	match face:
 		"offence":

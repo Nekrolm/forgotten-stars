@@ -1,23 +1,25 @@
 class_name Icons
 extends RefCounted
 ## Значки интерфейса: картинка из `res://assets/icons/<раздел>/<имя>.png` (или `.svg`,
-## `.webp`), если художник её положил, иначе нарисованная заглушка ([Glyph], [FaceIcon]).
-## Все места интерфейса, где рисуется значок, берут его здесь.
+## `.webp`), если художник её положил, иначе нарисованная заглушка ([Glyph], [FaceIcon],
+## знак [OrderToken]). Файл всегда важнее заглушки; все места интерфейса, где рисуется
+## значок, берут его здесь (или картинку через [method texture]).
 ##
 ## Разделы:
 ## - `units/<вид отряда>` (заглушка — пешка или корабль по классу);
 ## - `structures/<вид постройки>` (`bastion`, `city`, `factory`);
 ## - `resources/<ресурс>` (`capacity`, `materiel`, `forge`, `cache`, `reinforcement`,
-##   `any`, `objective`, `command`, `income`);
+##   `any`, `objective`, `command`) — [constant RESOURCES];
 ## - `orders/<вид приказа>` (`advance`, `deploy`, `dominate`, `strategize`);
 ## - `faces/<грань>` (`offence`, `defence`, `morale`) — значки кубиков и жетонов боя.
-## Картинка квадратная, на прозрачном фоне. Значки отрядов, построек, ресурсов и приказов
-## светлые: интерфейс красит их через `modulate` (цветом фракции или своим цветом вида).
-## Значки граней цветные (как на кубиках) и не перекрашиваются.
+## Картинка квадратная, на прозрачном фоне, светлая (белая): интерфейс красит её через
+## `modulate` — цветом фракции, своим цветом вида или, у граней, постоянным цветом грани
+## ([constant FaceIcon.COLORS], как на кубиках), чтобы атака, защита и дух читались
+## одинаково на столе и в интерфейсе.
 
-const ROOT := "res://assets/icons/"
-const EXTENSIONS := ["png", "svg", "webp"]
 const CATEGORIES := ["units", "structures", "resources", "orders", "faces"]
+## Значки ресурсов и счётчиков, которые просит интерфейс.
+const RESOURCES := ["capacity", "materiel", "forge", "cache", "reinforcement", "any", "objective", "command"]
 
 static var _cache: Dictionary = {}
 
@@ -46,12 +48,26 @@ static func make(category: String, icon_name: String, glyph: String, size: float
 	return _rect(picture, size, tint)
 
 
-## Значок грани кубика или боевого жетона (`token` — в кружке жетона).
+## Значок грани кубика или боевого жетона (`token` — в кружке жетона). Картинка
+## художника красится постоянным цветом грани ([method face_color]).
 static func face(face_name: String, size := 16.0, token := false) -> Control:
 	var picture := texture("faces", face_name)
 	if picture == null:
 		return FaceIcon.make(face_name, size, token)
-	return _rect(picture, size)
+	if not token:
+		return _rect(picture, size, face_color(face_name))
+	# Жетон: тот же кружок, что у нарисованного значка, а знак — картинка.
+	var holder := FaceIcon.make(face_name, size, true)
+	holder.symbol = false
+	var rect := _rect(picture, size * 0.62, face_color(face_name))
+	rect.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	holder.add_child(rect)
+	return holder
+
+
+## Постоянный цвет грани: им красится картинка значка грани.
+static func face_color(face_name: String) -> Color:
+	return FaceIcon.COLORS.get(face_name, Color.WHITE)
 
 
 ## Значок вида отряда; заглушка — по классу (`ground`, `ship`).

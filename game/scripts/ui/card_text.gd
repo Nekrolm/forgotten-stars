@@ -38,7 +38,7 @@ static func fill(label: RichTextLabel, text: String, icon_size: int) -> void:
 			rest = rest.substr(finish + 1)
 			continue
 		label.add_text(rest.substr(0, start))
-		label.add_image(face_texture(mark), icon_size, icon_size, Color.WHITE, INLINE_ALIGNMENT_CENTER)
+		label.add_image(face_texture(mark), icon_size, icon_size, face_tint(mark), INLINE_ALIGNMENT_CENTER)
 		rest = rest.substr(finish + 1)
 
 
@@ -46,6 +46,12 @@ static func fill(label: RichTextLabel, text: String, icon_size: int) -> void:
 static func face_texture(face: String) -> Texture2D:
 	var picture := Icons.texture("faces", face)
 	return picture if picture != null else DiceTray.face_texture(face)
+
+
+## Цвет, которым рисуется [method face_texture]: светлый файл художника красится цветом
+## грани, значок с кубика уже цветной.
+static func face_tint(face: String) -> Color:
+	return Icons.face_color(face) if Icons.texture("faces", face) != null else Color.WHITE
 
 
 ## Части полного текста боевой карты: `{"general": текст, "units": перечень, "unit": текст}`

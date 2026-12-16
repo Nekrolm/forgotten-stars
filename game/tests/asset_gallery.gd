@@ -276,7 +276,7 @@ func _icons() -> void:
 	panel.size = Vector2(1600, 900)
 	layer.add_child(panel)
 	var groups := [["units", [], true], ["structures", ["bastion", "city", "factory"], false],
-		["resources", ["capacity", "materiel", "forge", "cache", "reinforcement", "any", "objective"], false],
+		["resources", Icons.RESOURCES, false],
 		["orders", ORDERS, false], ["faces", ["offence", "defence", "morale"], false]]
 	var y := 16.0
 	for faction: String in FACTIONS:
