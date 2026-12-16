@@ -1,0 +1,52 @@
+# Changelog
+
+All notable changes. Versions follow [Semantic Versioning](https://semver.org); the version
+lives in `[workspace.package]` of `Cargo.toml` and in `game/project.godot`.
+
+## 0.1.0 — unreleased
+
+The first complete version: the whole game is playable from the main menu to the result
+screen, alone against bots or over the network.
+
+### Rules
+- Full rules core in Rust: planning, the four orders, purchases, movement, capacity, combat
+  with dice, combat cards, damage, morale and retreat, orbital strikes, refresh with
+  objectives, materiel, events and moving storms, victory and elimination.
+- Four factions with units, structures, faction abilities, 14 combat cards, 5 order upgrades
+  and 8 events each; a test for every rule and every card.
+- Games for two, three and four players on ready-made layouts or with the full board-building
+  setup; official errata applied.
+- Deterministic: a game is a seed and a list of commands; saves are checked by replay.
+
+### Bots
+- Heuristic bots on three difficulty levels that see only what a player sees; a tournament
+  mode in the console.
+
+### Client
+- 3D sector map with rotating worlds, units standing on their surface, Rift storms and order
+  stacks; every decision is made on the map with highlighted legal options.
+- Combat shown where it happens: faction emblems and a simultaneous dice throw, then an arena
+  on the world's surface or in the void; animations for every event, skippable at any time.
+- Built-in rules reference, faction sheets, decks, opponent panels and an event log.
+- Procedural models, emblems, icons, synthesised sound and music.
+- Settings: animation speed, graphics, window, UI scale, language (English, Russian; first run
+  follows the system language), volume, key bindings, first-game hints; reset to defaults.
+- Tutorial: a guided first game with short hints anchored to the interface and a suggested
+  move from the rules core that the player may ignore; skippable, progress remembered.
+- About screen with credits; the version in the main menu.
+- Readable error message instead of a crash when the rules core fails; saves that cannot be
+  opened are explained in the menu.
+
+### Network
+- Host a table from the game or run the dedicated server `stars serve`; join by address.
+- Lobby with seats, factions and bots; reconnection; a bot takes over for an absent player;
+  turn clocks; version and content checks at the handshake.
+
+### Release
+- `tools/release.sh` builds archives for Linux x86_64 and Windows x86_64 with the dedicated
+  server, notices and credits, and runs a self-test game from the exported Linux build.
+- `tools/run.sh` (Windows: `tools/run.ps1`) builds the extension, imports the project and
+  starts the game in one command; a fresh clone started with a bare `godot --path game`
+  shows what to run instead of script errors.
+- Licences: code under MIT (`LICENSE`), assets and texts under CC BY-NC-SA 4.0
+  (`LICENSE-ASSETS.md`); both ship in the release archives.

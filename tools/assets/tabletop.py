@@ -1,7 +1,7 @@
 """Настольные части: кубик, жетоны приказов и ресурсов, маркер цели, знак шторма.
 
 Кубик: ребро 1, центр в начале координат, грани по `DiceTray.LAYOUT` (оси Godot):
-+Y, +X, −Z — атака; −Y, −X — защита; +Z — боевой дух. Жетоны: начало координат — центр
++Y, +X, −Z — атака (меч); −Y, −X — защита (щит); +Z — боевой дух (птица). Жетоны: начало координат — центр
 основания, +Y — лицо, верх рисунка смотрит в −Z, поперечник 1."""
 
 import math
@@ -10,28 +10,38 @@ import os
 import numpy as np
 
 import symbols
-from kit import Model, cyl, flat, lathe, poly_circle, prism, rbox, ring, shard, torus, tube, xf
+from kit import Model, cyl, flat, inflate, lathe, poly_circle, prism, rbox, ring, shard, torus, tube, xf
 
-# Направление грани → поворот пластины, смотрящей в +Z, и значок.
+# Грань: направление наружу, верх знака, значок. Верх выбран так, чтобы знак стоял прямо
+# (верхом от зрителя, в −Z), когда лоток кладёт кубик этой гранью вверх кратчайшим
+# поворотом, как `DiceTray.face_rotation`.
 DIE_FACES = [
-    ((0, 1, 0), (-90, 0, 0), "offence"),
-    ((1, 0, 0), (0, 90, 0), "offence"),
-    ((0, 0, -1), (0, 180, 0), "offence"),
-    ((0, -1, 0), (90, 0, 0), "defence"),
-    ((-1, 0, 0), (0, -90, 0), "defence"),
-    ((0, 0, 1), (0, 0, 0), "morale"),
+    ((0, 1, 0), (0, 0, -1), "offence"),
+    ((1, 0, 0), (0, 0, -1), "offence"),
+    ((0, 0, -1), (0, -1, 0), "offence"),
+    ((0, -1, 0), (0, 0, 1), "defence"),
+    ((-1, 0, 0), (0, 0, -1), "defence"),
+    ((0, 0, 1), (0, 1, 0), "morale"),
 ]
+
+
+def _on_face(tris: np.ndarray, normal, up) -> np.ndarray:
+    """Пластину из плоскости XY (лицо в +Z, верх в +Y) положить на грань куба."""
+    normal, up = np.asarray(normal, dtype=np.float64), np.asarray(up, dtype=np.float64)
+    basis = np.array([np.cross(up, normal), up, normal])
+    return (tris + np.array([0.0, 0.0, 0.5])) @ basis
 
 
 def die():
     m = Model("die")
     m.add(rbox(1.0, 1.0, 1.0, 0.13, 3), "die_body", smooth=50)
-    for _, rot, face in DIE_FACES:
+    for normal, up, face in DIE_FACES:
         for poly in symbols.FACES[face]():
             p = np.asarray(poly) * 0.8
             # Тёмная канавка вокруг вставки и сама вставка, чуть выступающая над гранью.
-            m.add(xf(prism(p * 1.13, 0.012), at=(0, 0, 0.5)), "die_groove", rot=rot, smooth=0)
-            m.add(xf(prism(p, 0.04, taper=0.93), at=(0, 0, 0.5)), "die_" + face, rot=rot, smooth=0)
+            # Канавка и фаска — равной ширины по контуру: у меча и перьев нет общего центра.
+            m.add(_on_face(prism(inflate(p, 0.028), 0.012), normal, up), "die_groove", smooth=0)
+            m.add(_on_face(prism(p, 0.04, inset=0.01), normal, up), "die_" + face, smooth=0)
     # Ребро по умолчанию 1; `DIE_EDGE` — для проверки в сборке игры, которая кубик не масштабирует.
     edge = float(os.environ.get("DIE_EDGE", "1.0"))
     m.parts = [(t * edge, n, mat, node) for t, n, mat, node in m.parts]

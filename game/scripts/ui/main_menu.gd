@@ -34,6 +34,10 @@ var _camera_base: Transform3D
 @onready var _rules: RulesReference = %Rules
 var _net: NetPanel
 var _lobby: LobbyPanel
+var _credits: CreditsPanel
+var _tutorial_button: Button
+## Сообщение под пунктами меню (сохранение не открылось).
+var _notice: Label
 
 
 func _ready() -> void:
@@ -45,10 +49,11 @@ func _ready() -> void:
 	%QuitButton.pressed.connect(func() -> void: get_tree().quit())
 	_continue.pressed.connect(_on_continue)
 	_build_network()
+	_build_extras()
 	# Пока открыты настройки или справочник, заголовок и пункты меню не мешают читать.
-	for overlay: Control in [_settings, _rules]:
+	for overlay: Control in [_settings, _rules, _credits]:
 		overlay.visibility_changed.connect(func() -> void:
-			$UI/Margin.visible = not (_settings.visible or _rules.visible))
+			$UI/Margin.visible = not (_settings.visible or _rules.visible or _credits.visible))
 	_setup.back_pressed.connect(_show_setup.bind(false))
 	_setup.start_requested.connect(_on_start)
 	_setup.reference_requested.connect(func(faction: String) -> void:
@@ -63,6 +68,74 @@ func _ready() -> void:
 	_show_setup(false)
 	_refresh_texts()
 	Sound.music("menu")
+	if "--self-test" in OS.get_cmdline_user_args():
+		_self_test.call_deferred()
+
+
+## Самопроверка выпущенной сборки: партия с советом ядра за человека до конца, затем
+## выход (код 0 — партия доиграна). Запуск: `forgotten-stars --headless -- --self-test`.
+func _self_test() -> void:
+	get_tree().create_timer(600.0).timeout.connect(func() -> void:
+		printerr("self-test: timed out")
+		get_tree().quit(1))
+	print("self-test: version %s, extension loaded" % StarsCore.version())
+	Launch.new_game({"seed": 7, "seats": ["human", "easy"]})
+	Launch.self_test = true
+	get_tree().change_scene_to_file(Launch.GAME_SCENE)
+
+
+## Обучение, «Об игре» и строка сообщений меню.
+func _build_extras() -> void:
+	_tutorial_button = Button.new()
+	_tutorial_button.name = "TutorialButton"
+	_tutorial_button.text = "ui.tutorial"
+	_tutorial_button.custom_minimum_size = Vector2(320, 44)
+	_main.add_child(_tutorial_button)
+	_tutorial_button.pressed.connect(start_tutorial)
+	var credits_button := Button.new()
+	credits_button.name = "CreditsButton"
+	credits_button.text = "ui.credits"
+	credits_button.custom_minimum_size = Vector2(320, 44)
+	_main.add_child(credits_button)
+	_main.move_child(credits_button, %QuitButton.get_index())
+	_credits = CreditsPanel.new()
+	_credits.name = "Credits"
+	_credits.visible = false
+	$UI.add_child(_credits)
+	credits_button.pressed.connect(_credits.open)
+	_notice = Label.new()
+	_notice.name = "Notice"
+	_notice.visible = false
+	_notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_notice.custom_minimum_size = Vector2(320, 0)
+	_notice.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_notice.add_theme_color_override("font_color", Color(1.0, 0.75, 0.6))
+	_main.add_child(_notice)
+
+
+## Обучение стоит сразу под «Новой игрой», пока его не прошли; потом — ниже, у настроек.
+func _place_tutorial_button() -> void:
+	var done := Tutorial.is_completed()
+	var after: Control = %NewGameButton if not done else _main.get_node("NetworkButton")
+	_main.move_child(_tutorial_button, after.get_index() + 1)
+	_tutorial_button.theme_type_variation = &"" if done else &"MenuButtonMain"
+	_tutorial_button.custom_minimum_size = Vector2(320, 44 if done else 52)
+
+
+func start_tutorial() -> void:
+	Tutorial.restart()
+	Tutorial.set_in_progress(true)
+	Launch.tutorial_game()
+	get_tree().change_scene_to_file(Launch.GAME_SCENE)
+
+
+func credits_panel() -> CreditsPanel:
+	return _credits
+
+
+func show_notice(text: String) -> void:
+	_notice.text = text
+	_notice.visible = not text.is_empty()
 
 
 func _build_scene() -> void:
@@ -108,7 +181,8 @@ func _notification(what: int) -> void:
 
 
 func _refresh_texts() -> void:
-	_version_label.text = Texts.fmt("ui.core_version", {"version": StarsCore.version()})
+	_version_label.text = Texts.fmt("ui.game_version", {"version": StarsCore.version()})
+	_place_tutorial_button()
 	_setup.refresh_texts()
 	_net.refresh_texts()
 	_continue.visible = FileAccess.file_exists(GameClient.AUTOSAVE_PATH)
@@ -221,6 +295,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and (event as InputEventKey).keycode == KEY_ESCAPE:
 		if _settings.visible:
 			_settings.visible = false
+		elif _credits.visible:
+			_credits.visible = false
 		elif _rules.visible:
 			_rules.visible = false
 		elif _reference.visible:
@@ -230,16 +306,43 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _on_start(config: Dictionary) -> void:
+	Tutorial.set_in_progress(false)
 	Launch.new_game(config)
 	get_tree().change_scene_to_file(Launch.GAME_SCENE)
 
 
 func _on_continue() -> void:
 	var text := FileAccess.get_file_as_string(GameClient.AUTOSAVE_PATH)
-	if text.is_empty():
+	var problem := save_problem(text)
+	if not problem.is_empty():
+		show_notice(problem)
 		return
 	Launch.continue_game(text)
+	Launch.tutorial = Tutorial.is_in_progress()
 	get_tree().change_scene_to_file(Launch.GAME_SCENE)
+
+
+## Почему сохранение не открыть, понятными словами, или пустая строка. Сохранение другой
+## версии правил открывается, только если журнал партии проигрывается и в этой версии;
+## иначе игрок видит, из какой версии сохранение, а не ошибку разбора.
+static func save_problem(text: String) -> String:
+	if text.is_empty():
+		return tr_static("ui.save_missing")
+	var parsed: Variant = JSON.parse_string(text)
+	if not parsed is Dictionary or not parsed.get("game") is Dictionary:
+		return tr_static("ui.save_unreadable")
+	var saved_version := String(parsed["game"].get("core_version", ""))
+	var probe := StarsSession.new()
+	var answer: Variant = JSON.parse_string(probe.resume(text))
+	if answer is Dictionary and answer.get("ok", false):
+		return ""
+	if not saved_version.is_empty() and saved_version != StarsCore.version():
+		return Texts.fmt("ui.save_other_version", {"saved": saved_version, "current": StarsCore.version()})
+	return tr_static("ui.save_unreadable")
+
+
+static func tr_static(key: String) -> String:
+	return Texts.text(key)
 
 
 func _process(delta: float) -> void:

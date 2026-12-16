@@ -68,6 +68,7 @@ const STYLE_COLORS := {
 	"selected": Color(0.35, 0.95, 1.0),
 	"danger": Color(1.0, 0.32, 0.25),
 	"source": Color(0.55, 0.75, 1.0),
+	"suggest": Color(0.45, 1.0, 0.62),
 }
 ## Насколько далеко от фигуры, стопки или метки (в пикселях) щелчок ещё попадает в неё.
 const PICK_RADIUS_UNIT := 18.0

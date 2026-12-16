@@ -17,12 +17,24 @@ static var save_text := ""
 ## Сетевая партия: клиент, прошедший лобби, и сервер, если эта игра его держит.
 static var net: StarsNetClient
 static var net_host: StarsNetHost
+## Партия — обучение: экран партии показывает подсказки и совет ([Tutor]).
+static var tutorial := false
+## Самопроверка выпущенной сборки (`-- --self-test`): человек отвечает советом ядра,
+## показ пропускается, по концу партии игра выходит с кодом 0.
+static var self_test := false
 
 
 static func new_game(settings: Dictionary) -> void:
 	config = settings
 	save_text = ""
+	tutorial = false
 	end_network()
+
+
+## Обучающая партия ([Tutorial]).
+static func tutorial_game() -> void:
+	new_game(Tutorial.CONFIG.duplicate())
+	tutorial = true
 
 
 static func continue_game(text: String) -> void:
@@ -35,6 +47,7 @@ static func continue_game(text: String) -> void:
 static func network_game(client: StarsNetClient, host: StarsNetHost) -> void:
 	config = {}
 	save_text = ""
+	tutorial = false
 	net = client
 	net_host = host
 

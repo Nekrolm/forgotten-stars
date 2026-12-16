@@ -1,8 +1,9 @@
 class_name FaceIcon
 extends Control
-## Значок грани кубика или боевого жетона: атака — красный треугольник, защита — синий
-## квадрат, боевой дух — золотой круг. Те же формы и цвета, что на трёхмерных кубиках
-## ([DiceTray]), чтобы значки читались одинаково на столе и в интерфейсе.
+## Значок грани кубика или боевого жетона: атака — красный меч, защита — синий щит,
+## боевой дух — золотая птица. Силуэты — [constant FaceShapes.POLYGONS], те же, что в файлах
+## художника и на трёхмерных кубиках ([DiceTray]), чтобы значки читались одинаково на столе
+## и в интерфейсе.
 
 const COLORS := {
 	"offence": Color(0.92, 0.32, 0.22),
@@ -44,13 +45,14 @@ func _draw() -> void:
 		draw_arc(center, side * 0.5 - 1.0, 0.0, TAU, 20, color.darkened(0.2), 1.5)
 	if not symbol:
 		return
-	var r := side * (0.34 if token else 0.46)
-	match face:
-		"offence":
-			draw_colored_polygon(PackedVector2Array([
-				center + Vector2(0, -r), center + Vector2(r * 0.95, r * 0.75),
-				center + Vector2(-r * 0.95, r * 0.75)]), color)
-		"defence":
-			draw_rect(Rect2(center - Vector2(r, r) * 0.82, Vector2(r, r) * 1.64), color)
-		_:
-			draw_circle(center, r * 0.85, color)
+	# Сторона квадрата, в который вписан силуэт.
+	var extent := side * (0.68 if token else 0.96)
+	var origin := center - Vector2.ONE * extent / 2.0
+	for polygon: Array in FaceShapes.POLYGONS.get(face, []):
+		var points := PackedVector2Array()
+		for point: Vector2 in polygon:
+			points.append(origin + point * extent)
+		draw_colored_polygon(points, color)
+		# Сглаженный контур: без него мелкий значок рисуется ступеньками.
+		points.append(points[0])
+		draw_polyline(points, color, 1.0, true)

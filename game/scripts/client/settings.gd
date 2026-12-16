@@ -12,7 +12,7 @@ const PATH := "user://settings.cfg"
 const DEFAULTS := {
 	"game": {"anim_speed": 1.0, "bot_pause": 0.35, "versus_intro": true},
 	"graphics": {"quality": "high", "vsync": true, "window_mode": "windowed", "ui_scale": 1.0},
-	"interface": {"locale": ""},
+	"interface": {"locale": "", "hints": true, "first_game": true},
 	"audio": {"master": 0.8, "music": 0.55, "sfx": 0.8, "ui": 0.5},
 	"controls": {"camera_sensitivity": 1.0, "edge_scroll": false},
 	"keys": {},
@@ -56,6 +56,13 @@ static func set_value(section: String, key: String, new_value: Variant) -> void:
 	if not _values.has(section):
 		_values[section] = {}
 	_values[section][key] = new_value
+	apply()
+	save()
+
+
+## Вернуть все настройки к значениям по умолчанию: применить и сохранить.
+static func reset_to_defaults() -> void:
+	reset()
 	apply()
 	save()
 

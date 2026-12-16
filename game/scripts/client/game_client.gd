@@ -26,6 +26,8 @@ signal bot_thinking(active: bool)
 signal game_over(result: Dictionary)
 ## Мост отклонил ответ или не смог начать партию.
 signal failed(message: String)
+## Сбой, после которого партию не продолжить: ошибка ядра или непонятный ответ моста.
+signal fatal(message: String)
 ## Сетевая партия: короткое сообщение о людях за столом и о связи (`kind`, `seat`, `name`).
 signal net_notice(notice: Dictionary)
 ## Сетевая партия: кто за местами сейчас (`[{"seat", "name", "human", "connected", "bot"}]`).
@@ -64,6 +66,7 @@ var _request_serial := -1
 var _bot_wait := 0.0
 var _game_over_sent := false
 var _thinking := false
+var _fatal_sent := false
 
 
 func _init() -> void:
@@ -107,8 +110,29 @@ func attach_remote(net: StarsNetClient) -> String:
 	return ""
 
 
+## Ответ моста как словарь. Непонятный ответ (сбой ядра) — сигнал [signal fatal]
+## и пустой словарь.
+func _parse(text: String) -> Dictionary:
+	var parsed: Variant = JSON.parse_string(text)
+	if parsed is Dictionary:
+		var error: Variant = parsed.get("error")
+		if error is Dictionary and String(error.get("kind", "")) == "internal":
+			_fail(String(error.get("message", "")))
+		return parsed
+	_fail("unreadable answer from the rules core")
+	return {}
+
+
+func _fail(message: String) -> void:
+	if _fatal_sent:
+		return
+	_fatal_sent = true
+	set_process(false)
+	fatal.emit(message)
+
+
 func _after_start(answer_text: String) -> String:
-	var answer: Dictionary = JSON.parse_string(answer_text)
+	var answer: Dictionary = _parse(answer_text)
 	if not answer.get("ok", false):
 		var message := String(answer.get("error", {}).get("message", answer_text))
 		failed.emit(message)
@@ -138,7 +162,10 @@ func human_seat() -> int:
 
 
 func _refresh_view() -> void:
-	view = JSON.parse_string(session.view())
+	var fresh := _parse(session.view())
+	if fresh.is_empty():
+		return
+	view = fresh
 	names.update(view)
 
 
@@ -146,7 +173,9 @@ func _refresh_view() -> void:
 func choose(index: int) -> bool:
 	if request.is_empty():
 		return false
-	var answer: Dictionary = JSON.parse_string(session.submit_option(index))
+	var answer: Dictionary = _parse(session.submit_option(index))
+	if _fatal_sent:
+		return false
 	if not answer.get("ok", false):
 		failed.emit(Texts.fmt("ui.rejected", {"message": answer.get("error", {}).get("message", "")}))
 		return false
@@ -166,7 +195,9 @@ func choose(index: int) -> bool:
 func restart_order() -> bool:
 	if request.is_empty() or not can_restart_order:
 		return false
-	var answer: Dictionary = JSON.parse_string(session.restart_order())
+	var answer: Dictionary = _parse(session.restart_order())
+	if _fatal_sent:
+		return false
 	if not answer.get("ok", false):
 		failed.emit(Texts.fmt("ui.rejected", {"message": answer.get("error", {}).get("message", "")}))
 		return false
@@ -184,17 +215,17 @@ func restart_order() -> bool:
 
 ## Сделать один ход бота. Возвращает ответ моста как словарь.
 func step_bot() -> Dictionary:
-	var answer: Dictionary = JSON.parse_string(session.step_bot())
+	var answer: Dictionary = _parse(session.step_bot())
 	if answer.get("progress") == "applied":
 		_refresh_view()
 		queue.push(answer["events"], view)
 	elif answer.get("progress") == "error":
-		failed.emit(String(answer.get("message", "")))
+		_fail(String(answer.get("message", "")))
 	return answer
 
 
 func status() -> Dictionary:
-	return JSON.parse_string(session.status())
+	return _parse(session.status())
 
 
 func save_to(path: String) -> bool:

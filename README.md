@@ -1,136 +1,165 @@
 # Forgotten Stars
 
-Рабочее название. Трёхмерная пошаговая стратегия для 2–4 игроков о борьбе за сектор космоса.
-Механики следуют правилам настольной игры, снятой с производства; сеттинг, названия, тексты
-и визуальный стиль собственные.
+**English** · [Русский](README.ru.md)
 
-Проект бесплатный и некоммерческий. Сейчас готово ядро правил: четыре фракции с боевыми
-колодами, событиями и улучшениями, партии на двоих, троих и четверых по готовой раскладке или
-с полной подготовкой поля, боты трёх уровней сложности и консольный запуск с турниром ботов. В клиенте на Godot можно сыграть партию
-против одного–трёх ботов или по сети с друзьями (в любой комбинации с ботами) со всеми решениями прямо на карте, анимациями ходов, боем на арене,
-синтезированными звуками и музыкой, настройками и справочником правил. Модели отрядов пока
-заглушки из примитивов.
+A free, non-commercial 3D turn-based strategy game for 2–4 players about the struggle for a
+sector of space. Hold worlds, stack secret orders, fight with dice and combat cards, ride out
+the storms of the Rift and collect objectives. Play against 1–3 bots or with friends over the
+network.
 
-## Как сыграть партию
+The rules follow a tabletop game that is out of print; the setting, names, texts and visual
+style are the project's own. *Forgotten Stars* is a working title (see
+[docs/decisions.md](docs/decisions.md)).
 
-1. Соберите библиотеку (`cargo build -p stars-godot`) и запустите игру: `godot --path game`.
-2. В главном меню есть «Настройки» (скорость анимаций, графика, язык, громкость, клавиши) и
-   «Справочник правил» (тоже по F1 в партии). Выберите «Новая игра»: свою фракцию («?» — справочник фракции), от одного до трёх соперников
-   (фракция или случайная, уровень сложности: лёгкий, обычный или сложный) и карту сектора (готовая или собирают игроки);
-   зерно — в разделе «Дополнительно».
-   Если поле собирают игроки, подготовка тоже идёт на карте: тайл из руки, клетка, поворот (Z, X, C, Enter),
-   стартовые силы, цели и штормы.
-3. Все решения принимаются прямо на карте: подсвечено то, что можно выбрать, внизу полоса с подсказкой
-   и кнопками. Планирование — выберите вид приказа и щёлкните систему; операции — щёлкните свою стопку,
-   затем отряды и области.
-4. Бой показывается в самой области: камера переносится туда, стороны встают в строй, между ними лоток
-   кубиков. Выберите карту с руки внизу, назначайте урон щелчком по своим отрядам, отступайте кнопкой
-   «Отступить» на своей стороне (неактивная кнопка в подсказке говорит, почему нельзя).
-5. Кнопки «Колоды» и «Фракция» на своей панели и фракции в верхней строке (в порядке хода) открывают состав колод
-   и справочник фракции; наведение на мир показывает окошко с его сведениями; «Журнал» прячет и показывает
-   журнал, «?» — подсказку по камере и клавишам.
-6. Скорость показа (1×, 2×, 4×) и «Пропустить» (пробел) действуют и в бою. Esc или «Меню» открывает
-   меню партии. Партия сохраняется сама, «Продолжить» в главном меню возвращает к тому же решению.
+![The sector map during planning](docs/images/map.jpg)
 
-## Сетевая игра
-
-«Сетевая игра» в главном меню: один игрок создаёт стол (число игроков, карта, часы хода, порт,
-пароль) и сообщает остальным адрес из лобби, остальные подключаются по адресу и порту. В лобби
-каждый занимает место и выбирает фракцию, хозяин ставит ботов на свободные места; «Начать»
-доступна, когда все места заняты и люди готовы. Отключившийся игрок возвращается сам, а если
-не вернулся за минуту, за него доигрывает бот, пока игрок не подключится снова. Хозяин держит
-стол: если он выходит, партия сохраняется у него и продолжается из меню «Создать стол».
-Подключение — прямое по TCP (локальная сеть или проброшенный порт), без шифрования.
-Подробности — в [docs/network.md](docs/network.md).
-
-Выделенный сервер и игрок-бот в консоли:
-
-```sh
-cargo run -p stars-cli -- serve --port 7777 --players 3 --seats open,open,normal --save /tmp/net.json
-cargo run -p stars-cli -- join 127.0.0.1:7777 --name Bot1 --bot normal
-```
-
-## Устройство
-
-- **Godot 4.8** отвечает за сцены, интерфейс и анимации (`game/`).
-- **Rust** отвечает за правила и ИИ (`crates/`). Ядро не зависит от движка и подключается к Godot как GDExtension.
-
-| Путь | Что там |
+| | |
 |---|---|
-| `crates/core` | Ядро правил |
-| `crates/ai` | Компьютерные соперники |
-| `crates/net` | Сетевая игра: протокол, лобби, сервер, клиент |
-| `crates/cli` | Консольный запуск ядра, сервер и клиент сетевой игры |
-| `crates/godot` | Мост между ядром и Godot |
-| `game/` | Проект Godot |
-| `content/` | Данные игры |
-| `tools/audio/` | Генератор звуков и музыки ([docs/audio.md](docs/audio.md)) |
-| `docs/` | [Документация](docs/README.md) |
+| ![Faction emblems before a combat](docs/images/versus.jpg) | ![A ground combat on the arena](docs/images/arena.jpg) |
+| ![Choosing a combat card](docs/images/combat-card.jpg) | ![A tutorial hint with a suggested move](docs/images/tutorial.jpg) |
 
-## Что нужно для работы
+## Features
 
-- Rust 1.100.1. Версия закреплена в `rust-toolchain.toml`, `rustup` поставит её сам.
-- Godot 4.8, обычная сборка (не .NET).
+- **Four factions** with their own units, structures, faction abilities, combat decks, events
+  and order upgrades: the Warden Conclave, the Crimson Choir, the Ashar Remnant and the Rust
+  Clans.
+- **Orders in stacks.** Place four orders face down, then reveal them from the top: the order
+  placed last in a system goes first. Advance, deploy, dominate and strategize.
+- **Combat where it happens.** The camera flies to the contested world or void: faction
+  emblems, a simultaneous dice throw, then three rounds of secret card choices on an arena
+  with terrain, trenches and fortifications.
+- **A living map.** Worlds turn, ground units stand on their surface, Rift storms close
+  borders and move every round. Hover a world for its details.
+- **Bots** on three difficulty levels, playing from the same information as you.
+- **Network play** for up to four people, with bots in empty seats, reconnection and turn
+  clocks; a dedicated server runs without a window.
+- **Tutorial** and a built-in **rules reference** (F1), English and Russian.
+- Everything you see and hear — models, emblems, icons, sounds and music — is generated by
+  the project's own code.
 
-## Сборка и запуск
+## Download and play
 
-```sh
-# Тесты ядра, ботов и консоли, включая несколько десятков партий ботов
-cargo test
+Release archives for **Linux x86_64** and **Windows x86_64** are built with
+`tools/release.sh` ([docs/release.md](docs/release.md)). No release has been published yet.
 
-# Тяжёлый прогон: 60 000 партий ботов, несколько минут
-cargo test --release -p stars-ai -- --ignored
+1. Unpack the archive and run `forgotten-stars.x86_64` (Linux) or `forgotten-stars.exe`
+   (Windows). Keep the `.pck` file and the `stars_godot` library next to it.
+2. New to the game? Choose **Tutorial** in the main menu: a guided game against an easy bot
+   with one short hint at a time and a suggested move you may follow or ignore.
+3. **New game**: your faction, one to three opponents (faction and difficulty), and a ready-made
+   sector map or one the players build.
 
-# Библиотека для Godot (при первой сборке занимает несколько минут)
-cargo build -p stars-godot
+### Controls
 
-# Открыть проект в редакторе
-godot --path game --editor
+| Action | Default |
+|---|---|
+| Rotate / pan / zoom the camera | right mouse / middle mouse or drag / wheel |
+| Move the camera | W A S D or arrows; Q, E turn; R, F zoom; Home — overview |
+| Select | left click on a highlighted world, unit, stack or card |
+| Cancel a selection | Esc or right click |
+| Skip the animation | Space |
+| Event log | L |
+| Rules reference | F1 |
 
-# Запустить игру
-godot --path game
-```
+Keys can be changed in **Settings → Controls**. Animation speed, graphics quality, UI scale,
+language, volume and first-game hints are in **Settings** as well; **Reset settings** brings
+back the defaults.
 
-Библиотеку нужно собрать до первого открытия проекта в Godot. После изменений в Rust достаточно
-пересобрать её: редактор подхватит новую версию без перезапуска.
+### Host a network game
 
-## Партия ботов в консоли
+In **Network game → Host**, choose the number of seats, the map, the turn clock, the port and
+an optional password, then tell the others your address. They use **Join** with that address
+and port. In the lobby everyone takes a seat and a faction; the host can put bots in free
+seats. A dropped player reconnects automatically, and a bot plays for them after a minute.
 
-```sh
-# Одна партия: журнал событий и итог. Боты: уровни easy, normal, hard или тестовые random
-# и aggressive, одно имя для всех мест или через запятую по местам.
-cargo run -p stars-cli -- play --seed 7 --bots aggressive,random
-
-# Партия на четверых, поле собирают игроки; фракции по местам
-cargo run -p stars-cli -- play --seed 7 --players 4 --setup full --factions clans,choir,wardens,remnant
-
-# Сохранить партию и проверить сохранение повтором журнала
-cargo run -p stars-cli -- play --seed 7 --quiet --save /tmp/game.json
-cargo run -p stars-cli -- replay /tmp/game.json
-
-# Статистика по многим партиям: победы фракций, длина партии, бои, сбои
-cargo run --release -p stars-cli -- batch --games 2000 --bots aggressive --check
-
-# Турнир ботов: каждая пара уровней с обоих мест, победы по ботам, фракциям и местам
-cargo run --release -p stars-cli -- tournament --seeds 20 --check --csv /tmp/tournament.csv
-```
-
-По умолчанию партия на двоих идёт по готовой раскладке `duel`: Конклав Стражей на месте 0
-против Багрового Хора на месте 1. `--players 3` и `--players 4` берут раскладки `trio` и `quartet`,
-`--setup full` — полную подготовку поля. `--check` проверяет инварианты ядра после каждой команды.
-
-## Проверки
+The connection is plain TCP without encryption: play on a local network or through a forwarded
+port. A dedicated server without the game window:
 
 ```sh
-tools/check.sh
+stars serve --port 7777 --players 3 --seats open,open,normal --save table.json
 ```
 
-Скрипт проверяет форматирование, запускает линтер и тесты, собирает расширение, импортирует проект
-Godot без графики и выполняет дымовой тест. Если Godot не лежит в `PATH`, путь к нему задаётся
-переменной `GODOT`. Тот же скрипт выполняется в GitHub Actions на pull request, готовом к ревью.
-Минуты CI ограничены, поэтому проверки сначала запускаются локально; правила описаны в `CLAUDE.md`.
+Details: [docs/network.md](docs/network.md).
 
-## Чужая интеллектуальная собственность
+### Saves, settings and logs
 
-В репозитории нет и не должно быть названий, текстов, изображений и файлов оригинальной игры
-и её вселенной. Подробности в [docs/ip-guidelines.md](docs/ip-guidelines.md).
+The game keeps its data in `~/.local/share/ForgottenStars/` (Linux) or
+`%APPDATA%\ForgottenStars\` (Windows): settings, tutorial progress, the autosave
+(**Continue** in the menu) and `logs/godot.log`. If something goes wrong, the game shows a
+short message and points to that log.
+
+## Build from source
+
+You need:
+
+- **Rust** via [rustup](https://rustup.rs). The toolchain version is pinned in
+  `rust-toolchain.toml`; rustup installs it on the first build.
+- **Godot 4.8** (standard build, not .NET) in `PATH` as `godot`, or in the `GODOT` variable.
+
+Then one command builds the game library, imports the project and starts the game:
+
+```sh
+tools/run.sh                        # Linux and macOS
+tools/run.sh --release              # optimised library: faster bots, longer build
+powershell -ExecutionPolicy Bypass -File tools\run.ps1   # Windows
+```
+
+Extra arguments go to Godot, e.g. `tools/run.sh --rendering-driver opengl3`. The first run
+compiles the Rust code and imports the assets, which takes a few minutes; later runs start
+at once. The same by hand:
+
+```sh
+cargo build -p stars-godot          # the rules core as a Godot extension
+tools/godot-import.sh               # import the Godot project (fresh clone)
+godot --path game                   # play
+godot --path game --editor          # open the editor (build the extension first)
+```
+
+A fresh clone cannot be started with a bare `godot --path game` or opened in the editor
+before the extension is built: the game then shows a short message asking to run
+`tools/run.sh`.
+
+```sh
+cargo test                          # rules core, bots, network, console
+tools/check.sh                      # everything CI checks, locally
+cargo run -p stars-cli -- play --seed 7 --bots normal,hard   # a bot game in the console
+tools/release.sh 0.1.0              # release archives into dist/
+```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the project rules, the asset pipeline and how
+checks work.
+
+## How it is made
+
+- **Rust** rules core (`crates/core`): every rule, card and ability with a test; deterministic,
+  so a game is a seed plus a list of commands.
+- **Rust** bots (`crates/ai`), network play (`crates/net`) and console (`crates/cli`).
+- **Godot 4.8** client (`game/`) linked through GDExtension (`crates/godot`): the client only
+  shows events and collects choices, the core decides everything.
+
+Documentation (in Russian): [docs/README.md](docs/README.md) — architecture, rules model,
+client, network, art, audio, setting, roadmap and decisions.
+
+## Status and known limitations
+
+Version 0.1.0. The whole game is playable from the menu to the result screen, alone or over
+the network.
+
+- Tested on Linux, mostly without a GPU (software OpenGL); the Windows build is cross-compiled
+  and checked statically but has not been run on Windows yet. macOS is not built.
+- Sounds and music are synthesised and have not been tuned by ear.
+- Unit models are procedural low-poly figures; an artist pass is planned.
+- Bots are heuristic; balance tuning is postponed.
+- Network play has no encryption and no relay: you need a LAN or a forwarded port.
+
+## Credits and licences
+
+Made by the Forgotten Stars project contributors. Built with
+[Godot Engine](https://godotengine.org) (MIT) and [godot-rust](https://github.com/godot-rust/gdext)
+(MPL 2.0); the font is Open Sans (OFL 1.1). Third-party notices:
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md); in-game credits: **About**.
+
+The project's code is under the [MIT License](LICENSE); its art, sound, music, texts and
+setting are under [CC BY-NC-SA 4.0](LICENSE-ASSETS.md) (which paths are which:
+[LICENSE-ASSETS.md](LICENSE-ASSETS.md), details: [docs/licensing.md](docs/licensing.md)).
+Forgotten Stars is an independent project, not affiliated with the owners of any other game.

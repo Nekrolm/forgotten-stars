@@ -9,6 +9,7 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.100"
 publish = false
+license = "MIT"
 
 [workspace.dependencies]
 stars-core = { path = "crates/core" }
@@ -31,3 +32,21 @@ opt-level = 1
 # иначе идут на порядок дольше.
 [profile.dev.package.stars-core]
 opt-level = 1
+
+# Бот тоже: советчик обучения (`StarsSession.suggest`) иначе думает в отладочной сборке
+# по секунде на решение.
+[profile.dev.package.stars-ai]
+opt-level = 1
+
+# Выпускная сборка (`tools/release.sh`). Паника остаётся `unwind`: godot-rust ловит её
+# на границе с движком (`catch_unwind`) и превращает в ошибку вызова, а с `abort` любая
+# паника в мосте закрыла бы игру целиком. Проверки `debug_assert!` выключены, как и
+# по умолчанию в release; `strip` убирает отладочные символы, экспорт точки входа
+# расширения при этом остаётся.
+[profile.release]
+lto = "thin"
+codegen-units = 4
+strip = "symbols"
+debug-assertions = false
+overflow-checks = false
+panic = "unwind"
