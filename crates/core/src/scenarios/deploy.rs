@@ -422,6 +422,8 @@ fn shop_lists_every_unit_with_its_price_and_why_it_is_unavailable() {
         let def = faction.unit(&offer.unit).unwrap();
         assert_eq!(offer.cost, def.cost);
         assert_eq!(offer.forge, def.forge);
+        // Тайника нет: цены с тайником тоже нет.
+        assert_eq!(offer.cache_cost, None);
     }
     assert_eq!(
         unit_offer(&scenario, "watcher").unavailable,
@@ -490,4 +492,9 @@ fn shop_says_when_materiel_level_or_forge_is_short() {
         unit_offer(&scenario, "plated_guard").unavailable,
         Some(Unavailable::Materiel)
     );
+    // С тайником латники стоят 1: теперь по карману.
+    scenario.give(WARDENS, AssetKind::Cache, 1);
+    let offer = unit_offer(&scenario, "plated_guard");
+    assert_eq!(offer.cache_cost, Some(1));
+    assert_eq!(offer.unavailable, None);
 }

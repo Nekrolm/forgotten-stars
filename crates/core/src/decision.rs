@@ -43,6 +43,8 @@ pub struct UnitOffer {
     pub unit: String,
     /// Цена снабжением без тайника.
     pub cost: u8,
+    /// Цена с тайником, если тайник здесь можно потратить.
+    pub cache_cost: Option<u8>,
     /// Требование уровня командования.
     pub command: u8,
     /// Отряд требует жетон кузни.
@@ -57,6 +59,8 @@ pub struct StructureOffer {
     pub structure: StructureKind,
     /// Цена снабжением без тайника.
     pub cost: u8,
+    /// Цена с тайником, если тайник здесь можно потратить.
+    pub cache_cost: Option<u8>,
     pub unavailable: Option<Unavailable>,
 }
 

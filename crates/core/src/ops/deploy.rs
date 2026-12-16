@@ -72,9 +72,11 @@ pub(crate) fn unit_offers(
         .units
         .iter()
         .map(|unit| {
+            let cost = modifiers::unit_cost(state, seat, unit);
             let mut offer = UnitOffer {
                 unit: unit.id.clone(),
-                cost: modifiers::unit_cost(state, seat, unit),
+                cost,
+                cache_cost: cache_price(state, seat, cost),
                 command: modifiers::command_requirement(state, seat, unit),
                 forge: unit.forge,
                 unavailable: None,
@@ -190,6 +192,11 @@ fn payments(
     Ok(result)
 }
 
+/// Цена с тайником, если у игрока есть тайник и покупка чего-то стоит.
+fn cache_price(state: &GameState, seat: Seat, cost: u8) -> Option<u8> {
+    (cost > 0 && state.player(seat).assets.count(AssetKind::Cache) > 0).then(|| price(cost, true))
+}
+
 fn price(cost: u8, cache: bool) -> u8 {
     if cache {
         cost.saturating_sub(CACHE_DISCOUNT)
@@ -219,6 +226,7 @@ pub(crate) fn structure_offers(
             let mut offer = StructureOffer {
                 structure: kind,
                 cost,
+                cache_cost: cache_price(state, seat, cost),
                 unavailable: None,
             };
             let mut options = Vec::new();

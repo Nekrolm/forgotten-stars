@@ -120,6 +120,31 @@ forge = "Forge"
 cache = "Cache"
 reinforcement = "Reinforcement"
 
+# Short order texts for tooltips.
+
+[order_text]
+advance = "Move ships and ground units into the system: combat or an orbital strike"
+deploy = "Buy units (needs your factory in the system) and one structure"
+dominate = "Gain assets from your worlds in the system and use your faction ability"
+strategize = "Buy upgrades if you have forces in the system; the token goes to the event deck"
+
+# Asset tokens: tooltips.
+
+[asset_text]
+forge = "Lowers a command level requirement by 1 or pays for a unit that needs a forge"
+cache = "Lowers a purchase cost by 2"
+reinforcement = "Joins a combat as a unit without dice"
+
+# Why a deploy shop item is unavailable (the core names the reason).
+
+[unavailable]
+no_figures = "All figures are on the board"
+no_markers = "No control markers left"
+command_level = "Command level too low"
+forge = "Not enough forge tokens"
+materiel = "Not enough materiel"
+no_area = "No place to put it"
+
 # Faction abilities on a dominate order, keyed by faction id.
 
 [ability]
@@ -265,6 +290,55 @@ line_horizontal = "horizontal"
 waiting_bots = "The opponent is thinking"
 die_rolled = "rolled"
 any_asset = "Any token"
+restart_order = "Start over"
+restart_order_tip = "Undo the moves and purchases of this order"
+routed = "routed"
+stack_info = "{system}: {count} orders, on top {top}"
+stack_top_own = "your {order}"
+stack_empty = "{system}: no orders"
+cue_to_event_deck = "→ event deck"
+no_tokens_left = "No tokens of this kind left"
+pick_order_kind = "Choose an order"
+pick_order_kind_first = "Choose an order first"
+pick_system = "Click a highlighted system"
+place_here = "Place {order}: {system}"
+pick_stack = "Click a highlighted stack"
+execute_order = "Execute {order}"
+defer_order = "To the event deck"
+defer_tip = "Do not execute: the token goes to your event deck and draws an event card in the refresh phase"
+ships_done = "Next: ground units"
+ships_done_tip = "Move no more ships"
+finish_move = "Finish movement"
+finish_move_tip = "Confirm the moves: combat or an orbital strike follows"
+pick_units = "Select units, then an area"
+selected_units = "Units selected: {count}"
+move_here = "Move ({count}) → {area}"
+becomes_contested = "becomes contested"
+no_strike_tip = "Do not make an orbital strike"
+pick_strike_source = "Choose a void with ships"
+pick_strike_target = "Choose an enemy world"
+deploy_info = "Materiel {materiel} · Cache {cache} · Forge {forge}"
+use_cache = "Cache −2"
+use_cache_tip = "Spend a cache token: the purchase costs 2 less"
+offer_level = "Command level {level}"
+offer_forge = "needs a forge"
+price = "Cost {cost}"
+deploy_done = "Finish buying"
+deploy_done_tip = "Buy no more units: a structure is next"
+no_structure = "No structure"
+pick_item_first = "Choose what to buy first"
+buy_here = "Buy: {item} → {area}"
+assets_info = "Forge {forge} · Cache {cache} · Reinforcement {reinforcement} · Materiel {materiel}"
+pick_unit = "choose a unit"
+pick_unit_to_destroy = "Click a unit to remove"
+destroy_this = "Remove: {unit}"
+pick_card = "Keep one card"
+pick_storm = "Choose a storm"
+pick_storm_target = "Choose where the storm goes"
+apply_ability = "Apply"
+pick_area = "Click a highlighted area"
+card_storm = "Storm: {arrows}"
+card_storm_tip = "The storm may move: {directions}"
 
 [phase]
 planning = "Planning"
