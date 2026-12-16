@@ -261,11 +261,81 @@
 | `Deploy` | `DeployFrame`, стадия `Start` | `bastion_factories` | `Execute` → `Allow(BastionsAsFactories)` на время приказа |
 | `AfterOrder` | `OrderFrame` после возврата жетона, до проверки вместимости | `summon_after_order`, `extra_event_tokens` | `BuyUnit`; `AddEventToken { kind }` повторно, пока есть жетоны и лимит |
 | `Advance` | `AdvanceFrame`, стадия `Start`, до окна замыслов | `cross_storms` | `Execute` → `Allow(CrossStorm)` на время приказа |
-| `StrikeBeforeRoll` | `OrbitalFrame` после выбора цели | все улучшения удара | `Execute` — объявить |
+| `AfterCombat` | `AdvanceFrame` после боя наступления | `strike_after_combat` | `Execute` → `Allow(StrikeAfterCombat)`: удар после боя |
 | `StrikeAfterRoll` | `OrbitalFrame` после броска | `strike_volley` | `ConvertDie` |
-| `StrikeSpend` | `OrbitalFrame` до урона | `strike_landing`, `strike_demolition`, `strike_terror` | `Execute` |
+| `StrikeSpend` | `OrbitalFrame` до урона | `strike_landing`, `strike_demolition`, `strike_terror`, `strike_withdraw`, `strike_aim`, `strike_plunder`, `strike_skim` | `Execute`, у ухода `ChooseArea`, у наведения `TargetEnemy` |
+
+Улучшения, которые дают удару ещё один кубик, обязательны (в тексте нет «можете»): `upgrades::declare_strike_dice` объявляет их сам в начале удара, без вопроса. Остальные улучшения удара спрашиваются в месте траты кубиков, когда уже видно, что выпало.
 
 Улучшение относится к одному виду приказа (`OrderUpgradeDef::order`) и спрашивается только при исполнении приказа этого вида. Объявленные улучшения удара лежат в `OrbitalStrike::upgrades`; «ещё один кубик» — модификатор `StrikeDice`. Мир с бастионом становится целью, если есть готовое улучшение, снимающее запрет: выбор такой цели объявляет его. Высадка ставит отряд (`PlacementSource::OrderUpgrade`) и откладывает бой (`combat::defer`), он начнётся после удара. Разрушение спрашивает противника `DecisionKind::DestroyForUpgrade` (варианты `DestroyUnit`, `DestroyStructure`), причина уничтожения `DestroyCause::OrderUpgrade`. Устрашение отмечает `OrbitalStrike::terror`; уцелевшие с уроном (`OrbitalStrike::damaged`) дрожат после урона. Жетон подкрепления за бой вдали от своих миров выдаёт `upgrades::reinforce_abroad` перед боем наступления. Новые события: `StructureSwapped`, `EventTokenAdded`.
+
+## Этап M3: Наследие Ашар и Ржавые кланы
+
+Две оставшиеся фракции добавлены теми же механизмами, словарь только расширен. Полные списки — в заголовках файлов `content/combat.toml`, `content/events.toml` и `content/order_upgrades.toml`.
+
+### Боевые карты
+
+| Эффект | Что делает |
+|---|---|
+| `reroll_dice` с `target = "both"` | Обе стороны перебрасывают кубики грани |
+| `reroll_all_dice` | Сторона `target` перебрасывает все свои кубики |
+| `reroll_per_unit` | Противник перебрасывает по кубику грани `face` за каждый свой недрогнувший отряд из `units` |
+| `reroll_opponent_die` | Перебросить один кубик противника; грань выбирает разыгрывающий (команда `RerollDie`) |
+| `opponent_loses_die` | Противник сам выбирает и теряет один кубик (команда `LoseDie`) |
+| `draw_cards` | Взять карты из своей колоды в руку; лица видит только владелец |
+| `play_for_icons` | Выложить карту из руки ради значков, без способностей (`CombatCardPlayedForIcons`) |
+| `opponent_discards_random` | Противник сбрасывает случайную карту руки; случай через `Rng` |
+| `discard_opponent_played` | Сбросить открытую карту противника по своему выбору |
+| `borrow_opponent_icons` | Верхняя карта колоды противника открывается, её значки идут сыгравшему до конца раунда исполнения, карта возвращается наверх (`CombatIconsBorrowed`, поле `CombatSideView::borrowed`) |
+| `forbid_opponent_tokens` | До конца раунда исполнения противник не получает жетонов вида (`Forbid(GainCombatTokensOf { face })`) |
+| `mirror_token` | Получить такой же жетон, как противник; только в триггере `opponent_gains_token` (событие `CombatTokenGained` с `mirrored`) |
+| `place_reinforcement` | Бесплатный жетон подкрепления в бой сверх предела (`ReinforcementPlaced`) |
+| `rout_own_unit` | Дать дрогнуть своему участнику боя как плату за `then` |
+| `prevent_damage` | До срока никто в бою не получает урона (`Forbid(SufferDamage)` для обеих сторон) |
+| `move_out` | Вывести свой отряд из боя в соседнюю свою или ничью область того же вида; `max_level`, `any_number`, `enemy_allowed` (тогда бой откладывается, `combat::defer`) |
+| `opponent_may_retreat` | Противник может отступить одним отрядом |
+| `destroy_unless_level_dice` | Выбранный отряд противника уничтожается, если тот не отдаст кубиков по уровню отряда (команда `PayDice`) |
+
+Новое условие `more_standing_units`: недрогнувших участников больше, чем у противника. Новый способ платы `allow_discard`: противник позволяет сбросить свою открытую карту (команда `AllowDiscard`); предлагается, только если такая карта есть. Триггер `opponent_gains_token` срабатывает на каждый жетон противника.
+
+### Карты событий
+
+Тактики `drift_ship`, `combat_upgrade_discount` (лавка `ShopFrame` со скидкой на боевые улучшения), `place_city`, `drop_unit`, `shakedown` и вариант мира `with_own_unit` у `place_free_units`. «Поборы» спрашивают жертву через стек решений (`DecisionKind::LoseAsset { by }`, событие `AssetLost`): выбор делает тот, кто теряет.
+
+Новые окна сброса замыслов (`SchemeWindow`) и места `WindowFrame`:
+
+| Окно | Место | Кто ставит шаг | Замыслы |
+|---|---|---|---|
+| `PlanningEnd` | `Planning` | `flow::planning` после последнего приказа | `shift_order` (команда `ShiftOrder`, событие `OrderShifted`) |
+| `EnemyRouted` | `Routed { owner, target, area }` | бой, когда участник противника дрогнул | `finish_routed` |
+| `UnitPurchase` | без шага | покупка отряда: `BuyUnit { scheme: true }` | `cheap_unit` |
+| `DamageStart` | `Combat` | как раньше | `withdraw_all` (`UnitsWithdrawn`, `Forbid(SufferDamage)` до конца раунда) |
+| `DamageEnd` | `Combat` | как раньше | `raze_structure` |
+| `InsteadOfReveal` | `Operations` | как раньше | `relocate_group` (`ChooseArea`), `raid_advance` |
+| `StrikeAfterRoll` | `Strike` | как раньше | `strike_reroll_and_die` (`RerollDie`, `GainDie`) |
+
+После замысла «вместо раскрытия приказа» операции переходят в стадии `SchemeResolving` и `AfterScheme`: разыгрываются отложенные бои, затем проверка вместимости (`CapacityFrame::after_order`), как после приказа. Набег (`raid_advance`) — наступление без жетона приказа, поэтому улучшения приказа к нему не применяются.
+
+### Улучшения приказов
+
+| Способность | Место | Что делает |
+|---|---|---|
+| `strike_withdraw` | `StrikeSpend` | Потратить кубики и увести корабли системы в пустоту соседней системы |
+| `strike_aim` | `StrikeSpend` | Потратить кубик: выбранный отряд первым получает урон удара (`OrbitalStrike::aimed`, `StrikeAimed`) |
+| `strike_plunder` | `StrikeSpend` | Потратить кубик: забрать жетон ресурса противника |
+| `strike_skim` | `StrikeSpend` | Потратить любой кубик: снабжение себе, минус противнику (`MaterielLost`) |
+| `strategize_absent` | `Execute` | `Allow(StrategizeAbsent)`: лавка открывается и в системе без своих фигур |
+| `order_as_any` | `Execute` | `ExecuteAs { kind }` → `OrderAs`: стратегия исполняется как развёртывание, господство или наступление |
+| `share_world` | `Deploy` | `ExtraStructuresPerWorld`: ещё одна постройка на мире; поставленная остаётся и после приказа |
+| `structure_first` | `Deploy` | `Allow(StructureBeforeUnits)`: постройку можно купить раньше отрядов |
+| `strike_after_combat` | `AfterCombat` | Удар после боя наступления |
+| `void_bridge` | `Advance` | `Effect::VoidBridge { area, units }`: ничья пустота служит путём для `units` наземных отрядов |
+
+Источник модификатора от карты события — `Source::Event`. Решение `DecisionKind::ChoosePlayer` выбирает соперника для эффектов вне боя; в партии на двоих вариант один и применяется без вопроса.
+
+### Способности фракций
+
+`transfer` (Ашар) переносит свой отряд с мира активной системы на любой свой мир поля, штормы не проверяются. `field_assembly` (кланы) покупает наземный отряд на свой мир активной системы через `ops::deploy` без фабрики и предела развёртывания (команда `BuyUnit`).
 
 ## Что уже есть в ядре вне боя
 
