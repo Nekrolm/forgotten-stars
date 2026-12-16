@@ -159,11 +159,18 @@ func _arena_builds(on_world: bool) -> void:
 			# Размер для приведения: высота, у низкой длинной машины — с учётом длины.
 			var size := Models.size_for_fit(model, not on_world) * model.scale.x
 			var want: float = CombatArena.GROUND_HEIGHTS[level] if on_world else CombatArena.SHIP_LENGTHS[level]
-			if absf(size - want) > want * 0.05:
+			var length := maxf(box.size.x, box.size.z) * model.scale.x
+			# Длинная машина может быть меньше своего уровня: её ограничивает колонна строя.
+			var column: float = CombatArena.GROUND_WIDTH[level] * CombatArena.FIT_IN_COLUMN
+			var by_column := on_world and absf(length - column) < column * 0.03 and size < want
+			if absf(size - want) > want * 0.05 and not by_column:
 				failures.append("%s %s is %.2f m, not %.2f m" % [label, member["kind"], size, want])
-			if on_world and box.size.y * model.scale.y > want * 1.05:
+			# Номинальная высота из `Anchor_Scale` не считает шест, фонарь или нимб: им можно
+			# подняться над уровнем, но не больше чем на треть.
+			var overshoot := 1.4 if Models.nominal_size(model) > 0.0 else 1.05
+			if on_world and box.size.y * model.scale.y > want * overshoot:
 				failures.append("world %s is taller than its level" % member["kind"])
-			if on_world and maxf(box.size.x, box.size.z) * model.scale.x > CombatArena.GROUND_WIDTH[level] * 1.05:
+			if on_world and length > CombatArena.GROUND_WIDTH[level] * 1.05:
 				failures.append("world %s is longer than its column" % member["kind"])
 			var point := arena.screen_point(key)
 			var picked := arena.pick(point)

@@ -5,24 +5,29 @@ extends RefCounted
 ##
 ## Пути (без расширения, относительно `res://assets/`):
 ## - `models/tokens/order_<kind>` — жетон приказа (`advance`, `deploy`, `dominate`,
-##   `strategize`): лицо со значком смотрит в +Y, снизу общая рубашка;
+##   `strategize`): лицо со значком смотрит в +Y, верх рисунка в −Z, снизу общая рубашка;
 ## - `models/tokens/order_back` — рубашка отдельно (жетон, лежащий лицом вниз): её верх
-##   (+Y) — рубашка. Без неё лежащий жетон — перевёрнутая модель приказа;
-## - `models/tokens/asset_<kind>` — жетоны ресурсов (`forge`, `cache`, `reinforcement`);
-## - `models/tokens/objective` — маркер цели над миром (остриём вниз, основание вверху
-##   не нужно: начало координат — центр модели);
-## - `models/tokens/storm` — шторм на границе систем (вдоль оси X, длина — сторона
-##   системы, основание на y = 0), необязательно.
-## Начало координат жетона — центр его нижней грани, диаметр жетона приказа около 1,2,
-## толщина около 0,16 (метры карты); модель приводится к [constant ORDER_DIAMETER] по
-## габаритам. Материалы `faction*` и `glow*` перекрашиваются, как у отрядов ([Models]).
-## На рубашку игра кладёт знак фракции ([FactionMark]) в центр верхней грани.
+##   (+Y) — рубашка. Без неё лежащий жетон — модель приказа, перевёрнутая на пол-оборота
+##   вокруг оси Z;
+## - `models/tokens/asset_<kind>` — жетоны ресурсов (`forge`, `cache`, `reinforcement`):
+##   нейтральные плитки, +Y вверх;
+## - `models/tokens/objective` — маркер цели над миром: плоский клин, +Y вверх, остриё
+##   в +Z (к зрителю); приводится к размеру по наибольшему габариту и ставится центром;
+## - `models/tokens/storm` — шторм на границе систем (вдоль оси X длиной около 1,
+##   основание на y = 0), необязательно; не перекрашивается.
+## Начало координат жетона — центр его нижней грани; модель любого размера приводится
+## к диаметру [constant ORDER_DIAMETER] (1,2 м карты) по габаритам, толщина при этом около
+## [constant ORDER_THICKNESS]. Материалы `faction*` и `glow*` перекрашиваются, как у
+## отрядов ([Models]). На рубашку игра кладёт знак фракции ([FactionMark]) в центр верхней
+## грани.
 
 const DIR := "models/tokens/"
 const ORDER_KINDS := ["advance", "deploy", "dominate", "strategize"]
 const ASSET_KINDS := ["forge", "cache", "reinforcement"]
 const ORDER_DIAMETER := 1.2
 const ORDER_THICKNESS := 0.16
+## Наибольшая высота шторма на карте (как у завесы-заглушки).
+const STORM_HEIGHT := 3.6
 ## Цвета жетонов ресурсов-заглушек.
 const ASSET_COLORS := {
 	"forge": Color(0.95, 0.55, 0.25),
@@ -47,8 +52,9 @@ static func order_back(faction: String, color: Color, kind := "") -> Node3D:
 	if body != null:
 		top = _fit_order(body)
 		if flipped:
-			# Перевёрнутая модель: лицо вниз, рубашка вверх, низ на y = 0.
-			body.rotation.x = PI
+			# Перевёрнутая модель (пол-оборота вокруг Z, как у художника): лицо вниз,
+			# рубашка вверх, низ на y = 0.
+			body.rotation.z = PI
 			body.position.y += top
 		Models.paint(body, color.darkened(0.15))
 	else:
@@ -104,14 +110,16 @@ static func asset(kind: String, diameter: float, tint := Color(0.5, 0.5, 0.5)) -
 	return disc
 
 
-## Маркер цели над миром высотой `height` цвета `color`: модель или перевёрнутая
-## пирамидка. Узел с дочерним `Marker`.
+## Маркер цели над миром размером `height` (наибольший габарит) цвета `color`: модель
+## или перевёрнутая пирамидка. Узел с дочерним `Marker`.
 static func objective(height: float, color: Color) -> Node3D:
 	var root := Node3D.new()
 	var model := Assets.instantiate(DIR + "objective")
 	if model != null:
 		var box := Models.measure(model)
-		var factor := height / maxf(box.size.y, 0.01)
+		# Плоский клин художника меряется по наибольшему габариту, а не по высоте:
+		# иначе тонкая метка раздувается в несколько раз.
+		var factor := height / maxf(maxf(box.size.x, box.size.y), maxf(box.size.z, 0.01))
 		model.scale = Vector3.ONE * factor
 		model.position = -box.get_center() * factor
 		model.set_meta("from_file", true)
@@ -138,15 +146,19 @@ static func paint_objective(root: Node3D, color: Color) -> void:
 	Models.paint(root, color)
 
 
-## Модель шторма длиной `length` вдоль X или `null`, если файла нет.
+## Модель шторма длиной `length` вдоль X или `null`, если файла нет. Высота и толщина
+## растут вместе с длиной, пока высота не дойдёт до [constant STORM_HEIGHT].
 static func storm(length: float) -> Node3D:
 	var model := Assets.instantiate(DIR + "storm")
 	if model == null:
 		return null
 	var box := Models.measure(model)
 	var factor := length / maxf(box.size.x, 0.01)
-	model.scale = Vector3.ONE * factor
-	model.position.y = -box.position.y * factor
+	# Вдоль границы — на всю длину, но не выше [constant STORM_HEIGHT]: короткая модель,
+	# растянутая на сторону системы, иначе встаёт стеной выше миров.
+	var across := minf(factor, STORM_HEIGHT / maxf(box.size.y, 0.01))
+	model.scale = Vector3(factor, across, across)
+	model.position.y = -box.position.y * across
 	Models.play_idle(model)
 	return model
 

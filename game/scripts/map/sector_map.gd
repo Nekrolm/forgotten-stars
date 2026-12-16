@@ -47,6 +47,8 @@ const FACTION_COLORS := {
 const NEUTRAL_COLOR := Color(0.6, 0.6, 0.6)
 ## Масштаб фигур на карте: модели в метрах карты, но на обзоре сектора их нужно видеть.
 const PIECE_SCALE := 2.0
+## Наибольший габарит маркера цели над миром.
+const OBJECTIVE_SIZE := 0.85
 ## Масштаб фигур на поверхности мира: мир крупнее прежнего, фигуры на нём чуть меньше.
 const SURFACE_SCALE := 2.0
 ## Скорость вращения миров, радиан в секунду; под мышью и при выборе на мире вращение
@@ -471,7 +473,7 @@ func _build_world(node: Node3D, id: int, def: Dictionary) -> void:
 	owner_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	node.add_child(owner_ring)
 
-	var objective := Tokens.objective(0.6, NEUTRAL_COLOR)
+	var objective := Tokens.objective(OBJECTIVE_SIZE, NEUTRAL_COLOR)
 	objective.name = "Objective"
 	objective.position.y = radius * 2.0 + 0.95
 	objective.visible = false
@@ -698,7 +700,8 @@ func _sync_pieces(instant: bool) -> void:
 			node.set_meta("area", area)
 			_place_piece(node, area, index, list.size(), false, instant or fresh, staged_units.get(id))
 			node.scale = Vector3.ONE * (SURFACE_SCALE if world and not staged_units.has(id) else PIECE_SCALE)
-			_set_routed(node, bool(unit["routed"]), String(unit["class"]))
+			Models.set_routed(node.get_node("Model") as Node3D, bool(unit["routed"]), String(unit["class"]) == "ship",
+				not fresh)
 			node.visible = staged_units.has(id) or is_area_shown(area)
 	for id: int in _units.keys():
 		if not seen.has(id):
@@ -846,17 +849,6 @@ func _place(node: Node3D, target: Vector3, instant: bool) -> void:
 			node.set_meta("transit", 0))
 
 
-func _set_routed(node: Node3D, routed: bool, unit_class: String) -> void:
-	# Дрогнувший отряд лежит на боку (корабль кренится) и тускнеет.
-	var model := node.get_node("Model") as Node3D
-	if routed:
-		model.rotation_degrees = Vector3(0, 0, 80) if unit_class == "ground" else Vector3(0, 0, 45)
-	else:
-		model.rotation_degrees = Vector3.ZERO
-	for mesh_instance in model.find_children("*", "MeshInstance3D", true, false):
-		(mesh_instance as GeometryInstance3D).transparency = 0.45 if routed else 0.0
-
-
 func unit_node(id: int) -> Node3D:
 	return _units.get(id)
 
@@ -969,7 +961,8 @@ func _tween_to(node: Node3D, point: Vector3, duration: float) -> void:
 func show_routed(id: int, routed: bool) -> void:
 	var node: Node3D = _units.get(id)
 	if node != null:
-		_set_routed(node, routed, String(names.unit_info(id).get("class", "ground")) if names != null else "ground")
+		var unit_class := String(names.unit_info(id).get("class", "ground")) if names != null else "ground"
+		Models.set_routed(node.get_node("Model") as Node3D, routed, unit_class == "ship")
 
 
 # --- Подсветка, метки и показ событий ------------------------------------------------------

@@ -431,7 +431,8 @@ func _anim_token_fly_in(event: Dictionary, duration: float) -> void:
 	_until_view.append(token)
 
 
-## Раскрытие: верхний жетон подпрыгивает и переворачивается. Если у художника есть модель
+## Раскрытие: верхний жетон подпрыгивает и переворачивается вокруг оси Z (как жетон
+## в руке: верх рисунка остаётся в −Z). Если у художника есть модель
 ## лица приказа (`tokens/order_<kind>`), жетон ложится лицом вверх; иначе делает полный
 ## оборот (вид приказа подписан на самом жетоне).
 func _anim_token_flip(event: Dictionary, duration: float) -> void:
@@ -447,7 +448,7 @@ func _anim_token_flip(event: Dictionary, duration: float) -> void:
 		# а рубашка со знаком к этому моменту прячется.
 		var holder := Node3D.new()
 		holder.name = "FaceModel"
-		holder.rotation.x = PI
+		holder.rotation.z = PI
 		holder.position.y = Tokens.ORDER_THICKNESS
 		holder.visible = false
 		holder.add_child(face)
@@ -455,7 +456,7 @@ func _anim_token_flip(event: Dictionary, duration: float) -> void:
 	var tween := _tween_on(token)
 	tween.tween_property(token, "position:y", rest.y + 0.9, duration * 0.3).set_trans(Tween.TRANS_QUAD) \
 		.set_ease(Tween.EASE_OUT)
-	tween.parallel().tween_property(token, "rotation:x", PI, duration * 0.45)
+	tween.parallel().tween_property(token, "rotation:z", PI, duration * 0.45)
 	if face != null:
 		tween.parallel().tween_callback(func() -> void:
 			if not is_instance_valid(token):
@@ -465,7 +466,7 @@ func _anim_token_flip(event: Dictionary, duration: float) -> void:
 					(child as Node3D).visible = false
 			(token.get_node("FaceModel") as Node3D).visible = true).set_delay(duration * 0.22)
 	if face == null:
-		tween.tween_property(token, "rotation:x", TAU, duration * 0.25)
+		tween.tween_property(token, "rotation:z", TAU, duration * 0.25)
 	tween.parallel().tween_property(token, "position:y", rest.y + (Tokens.ORDER_THICKNESS if face != null else 0.0),
 		duration * 0.25).set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
 
@@ -655,7 +656,8 @@ func _appear_rise(item: Dictionary) -> void:
 			node.transform = map.rest_transform(node))
 
 
-## Уничтожение: вспышка, осколки, фигура сжимается и пропадает.
+## Уничтожение: вспышка, осколки, фигура сжимается и пропадает. Если у модели отряда
+## есть своя анимация `death`, играет она вместо сжатия; фигуру убирает вид партии.
 func _anim_destroy(event: Dictionary, duration: float) -> void:
 	var node: Node3D
 	var seat := int(event.get("owner", -1))
@@ -669,6 +671,12 @@ func _anim_destroy(event: Dictionary, duration: float) -> void:
 	_burst(point, Color(1.0, 0.6, 0.25), 2.2, duration)
 	_debris(point, _color(seat), 8, duration * 1.2)
 	var serial := _hold(node)
+	var model := node.get_node_or_null("Model")
+	if event.has("unit") and model != null and Models.play_once(model, "death"):
+		var clip := Models.animation_length(model, "death")
+		_tween_on(node).tween_callback(func() -> void: _release(node, serial)) \
+			.set_delay(minf(clip, duration * 0.8))
+		return
 	var start := node.transform
 	var tween := _tween_on(node)
 	tween.tween_method(func(t: float) -> void:

@@ -31,6 +31,8 @@ const SCALE_ANCHOR := "Anchor_Scale"
 ## высота наземных и длина кораблей (метры карты, см. `docs/art.md`).
 const BOARD_HEIGHTS := [0.55, 0.75, 0.75, 1.35]
 const BOARD_SHIP_LENGTHS := [0.95, 0.95, 1.5, 1.5]
+## Наибольшая длина наземной модели в плане на карте.
+const BOARD_GROUND_LENGTH := 1.0
 ## Доля длины в плане, которая считается «высотой» низкой длинной машины без подсказки.
 const LONG_MACHINE_BLEND := 0.75
 ## Имена анимаций, которые проигрывает игра.
@@ -312,14 +314,20 @@ static func size_for_fit(model: Node3D, ship: bool) -> float:
 
 ## На карте модель берётся в своём масштабе (метры карты). Только модель с подсказкой
 ## `Anchor_Scale` приводится к номинальному размеру своего уровня ([constant BOARD_HEIGHTS],
-## [constant BOARD_SHIP_LENGTHS]).
+## [constant BOARD_SHIP_LENGTHS]), наземная — не длиннее [constant BOARD_GROUND_LENGTH].
 static func _fit_board(model: Node3D, kind: String, ship: bool) -> void:
 	var nominal := nominal_size(model)
 	if nominal <= 0.0 or not levels.has(kind):
 		return
 	var level := clampi(int(levels[kind]), 0, 3)
 	var target: float = BOARD_SHIP_LENGTHS[level] if ship else BOARD_HEIGHTS[level]
-	model.scale = Vector3.ONE * (target / nominal)
+	var factor := target / nominal
+	if not ship:
+		# Подсказка наземной модели — высота; длинная низкая машина при этом не длиннее
+		# [constant BOARD_GROUND_LENGTH] (как в `docs/art.md`).
+		var box := measure(model)
+		factor = minf(factor, BOARD_GROUND_LENGTH / maxf(maxf(box.size.x, box.size.z), 0.01))
+	model.scale = Vector3.ONE * factor
 
 
 static func _load_or_build(candidates: Array, spec: Dictionary) -> Node3D:
@@ -373,6 +381,40 @@ static func play_once(model: Node, animation_name: String, restart := true) -> b
 	if animation_name == "attack" and player.has_animation("idle"):
 		player.queue("idle")
 	return true
+
+
+## Длина анимации модели или `0`, если её нет.
+static func animation_length(model: Node, animation_name: String) -> float:
+	var player := animation_player(model)
+	if player == null or not player.has_animation(animation_name):
+		return 0.0
+	return player.get_animation(animation_name).length
+
+
+## Показать на модели отряда, что он дрогнул (`routed`) или собрался. Своя анимация
+## `rout` заменяет процедурный наклон (наземный ложится набок, корабль кренится):
+## одно не накладывается на другое. Дрогнувший в обоих случаях полупрозрачен — это
+## признак состояния, а не движение. `animate = false` — сразу конечная поза (отряд
+## появился уже дрогнувшим). Повторный вызов с тем же состоянием ничего не делает.
+static func set_routed(model: Node3D, routed: bool, ship: bool, animate := true) -> void:
+	if model.has_meta("routed") and bool(model.get_meta("routed")) == routed:
+		return
+	var was: bool = model.get_meta("routed", false)
+	model.set_meta("routed", routed)
+	var clip := false
+	if routed:
+		clip = play_once(model, "rout")
+		if clip and not animate:
+			var player := animation_player(model)
+			player.seek(player.get_animation("rout").length, true)
+	elif was:
+		resume_idle(model)
+	if routed and not clip:
+		model.rotation_degrees = Vector3(0, 0, 45) if ship else Vector3(0, 0, 80)
+	else:
+		model.rotation_degrees = Vector3.ZERO
+	for mesh_instance in model.find_children("*", "MeshInstance3D", true, false):
+		(mesh_instance as GeometryInstance3D).transparency = 0.45 if routed else 0.0
 
 
 ## Вернуть анимацию ожидания (отряд собрался после бегства).

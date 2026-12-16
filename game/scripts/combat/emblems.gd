@@ -8,10 +8,7 @@ extends RefCounted
 ## — плоская эмблема на прозрачном фоне. Если файлов нет, эмблема собирается из
 ## примитивов цвета фракции: свой знак у каждой фракции на шестигранной плите.
 
-const DIR := "res://assets/emblems/"
 const HEIGHT := 2.3
-const MODEL_EXTENSIONS := ["glb", "gltf", "tscn"]
-const IMAGE_EXTENSIONS := ["png", "svg", "webp"]
 
 
 static func make(faction: String, color: Color) -> Node3D:
@@ -39,8 +36,9 @@ static func make(faction: String, color: Color) -> Node3D:
 	return _procedural(faction, color)
 
 
-## Плоская эмблема фракции (`emblems/<faction>.png|svg|webp`) или `null`: её показывают
-## и двумерные места интерфейса (итог партии, экран новой игры).
+## Плоская эмблема фракции (`emblems/<faction>.png|svg|webp`) или `null`. Итог партии
+## показывает объёмную эмблему ([EmblemView]), поэтому картинка нужна только заставке,
+## когда модели нет.
 static func image(faction: String) -> Texture2D:
 	return Assets.texture("emblems/" + faction)
 

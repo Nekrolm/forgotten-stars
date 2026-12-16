@@ -8,14 +8,14 @@ extends Node3D
 ## кубика можно положить в `res://assets/models/dice/die.glb`: её грани должны лежать
 ## как в [constant LAYOUT] (направление в осях модели → грань: +Y, +X, −Z — атака,
 ## −Y, −X — защита, +Z — боевой дух; таблица в `docs/client.md`), начало координат —
-## центр кубика; размер приводится к ребру [constant DIE_SIZE] по габаритам. Без модели
+## центр кубика; ребро модели (узел `Anchor_Scale`, иначе габарит) приводится к
+## [constant DIE_SIZE]. Без модели
 ## кубик — скруглённый куб со значками граней
 ## (атака — треугольник, защита — квадрат, дух — круг; цвета [constant FaceIcon.COLORS]).
 ## Боевые жетоны — фишки `Chips_<side>/Chip_<грань>_<n>` у внешнего края половины.
 ##
 ## Лоток живёт в своих единицах (ребро кубика 0,46); арена увеличивает его целиком.
 
-const MODEL_PATH := "res://assets/models/dice/die.glb"
 const MODEL_RELATIVE := "models/dice/die"
 const DIE_SIZE := 0.46
 const SPACING := 0.6
@@ -326,9 +326,13 @@ static func make_die() -> Node3D:
 	var model := Assets.instantiate(MODEL_RELATIVE)
 	if model != null:
 		# Модель приводится к ребру [constant DIE_SIZE] и ставится центром в начало
-		# координат; поворачивается узел `Body`, поэтому модель лежит в нём.
+		# координат; поворачивается узел `Body`, поэтому модель лежит в нём. Ребро модели —
+		# подсказка `Anchor_Scale` (выступающие значки не уменьшают кубик), без неё — габарит.
 		var box := Models.measure(model)
-		var factor := DIE_SIZE / maxf(maxf(box.size.x, box.size.y), maxf(box.size.z, 0.01))
+		var edge := Models.nominal_size(model)
+		if edge <= 0.0:
+			edge = maxf(maxf(box.size.x, box.size.y), box.size.z)
+		var factor := DIE_SIZE / maxf(edge, 0.01)
 		model.scale = Vector3.ONE * factor
 		model.position = -box.get_center() * factor
 		model.name = "Model"

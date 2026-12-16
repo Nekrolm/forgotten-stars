@@ -24,6 +24,8 @@ const SHIP_LENGTHS := [2.6, 3.0, 4.6, 5.8]
 const SQUAD := [3, 2, 1, 1]
 ## Ширина колонны строя по уровню (наземные и корабли).
 const GROUND_WIDTH := [3.3, 3.6, 4.6, 6.0]
+## Доля ширины колонны, длиннее которой наземная модель не бывает.
+const FIT_IN_COLUMN := 0.9
 const SHIP_WIDTH := [3.4, 3.6, 5.0, 6.0]
 const FRONT := 5.6
 const WALL_X := 4.4
@@ -530,7 +532,7 @@ func _make_figure(member: Dictionary, side: int) -> Node3D:
 	var models: Array = []
 	for index in count:
 		var model := Models.unit_model(kind, unit_class, color)
-		_normalize(model, height, not ship)
+		_normalize(model, height, not ship, 0.0 if ship else GROUND_WIDTH[level] * FIT_IN_COLUMN)
 		Models.play_idle(model, _rng.randi())
 		models.append(model)
 	var footprint: float = (SHIP_WIDTH[level] * 0.45) if ship else GROUND_WIDTH[level] * 0.42
@@ -569,10 +571,14 @@ func _make_figure(member: Dictionary, side: int) -> Node3D:
 
 ## Привести модель к высоте (наземные) или длине (корабли) и поставить на землю.
 ## Размер модели — подсказка `Anchor_Scale` или габариты ([method Models.size_for_fit]).
-static func _normalize(model: Node3D, size: float, ground: bool) -> void:
+## `max_length` (если больше нуля) — предел длины в плане: длинная машина, чья подсказка
+## задаёт высоту, не вылезает из своей колонны строя.
+static func _normalize(model: Node3D, size: float, ground: bool, max_length := 0.0) -> void:
 	var box := Models.measure(model)
 	var measured := Models.size_for_fit(model, not ground)
 	var factor := size / maxf(measured, 0.01)
+	if max_length > 0.0:
+		factor = minf(factor, max_length / maxf(maxf(box.size.x, box.size.z), 0.01))
 	model.scale = Vector3.ONE * factor
 	model.position = Vector3(0, -box.position.y * factor if ground else 0.0, 0)
 
