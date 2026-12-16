@@ -1,0 +1,145 @@
+//! Подготовка партии по готовой раскладке.
+//!
+//! Сейчас поле берётся из готовой раскладки (`content/setups.toml`), см. решение 7 в
+//! `docs/decisions.md`. Полная процедура подготовки по правилам появится на этапе M3: она
+//! станет шагом розыгрыша с решениями игроков и закончится тем же вызовом [`populate`],
+//! что и готовая раскладка.
+
+use std::collections::{BTreeMap, VecDeque};
+
+use crate::board::Board;
+use crate::content::{Content, SetupDef};
+use crate::economy::{Assets, Materiel};
+use crate::engine::GameConfig;
+use crate::engine::frame::Frame;
+use crate::error::SetupError;
+use crate::event::{Event, EventKind, Visibility};
+use crate::flow::round::RoundFrame;
+use crate::modifiers::Modifiers;
+use crate::orders::OrderStacks;
+use crate::pieces::Pieces;
+use crate::player::Seat;
+use crate::rng::Rng;
+use crate::round::{Phase, RoundTrack};
+use crate::state::{GameState, ObjectiveToken, PlayerState};
+use crate::triggers::Triggers;
+
+pub(crate) fn build(
+    content: &Content,
+    config: &GameConfig,
+    events: &mut Vec<Event>,
+) -> Result<GameState, SetupError> {
+    let preset = content
+        .setup(&config.setup)
+        .ok_or_else(|| SetupError::UnknownSetup(config.setup.clone()))?;
+    for faction in &config.factions {
+        if content.faction(faction).is_none() {
+            return Err(SetupError::UnknownFaction(faction.clone()));
+        }
+    }
+    let mut wanted = config.factions.clone();
+    let mut offered = preset.factions.clone();
+    wanted.sort();
+    offered.sort();
+    if wanted != offered {
+        return Err(SetupError::FactionsMismatch {
+            setup: preset.id.clone(),
+        });
+    }
+
+    let mut rng = Rng::from_seed(config.seed);
+    let players = config.factions.len();
+    let first_player = match config.first_player {
+        Some(seat) if seat.index() < players => seat,
+        Some(seat) => return Err(SetupError::FirstPlayerNotSeated(seat)),
+        None => {
+            let bound = u32::try_from(players).expect("few players");
+            Seat(u8::try_from(rng.below(bound)).expect("few players"))
+        }
+    };
+
+    let players_state = config
+        .factions
+        .iter()
+        .enumerate()
+        .map(|(index, faction)| {
+            let def = content.faction(faction).expect("checked above");
+            let mut assets = Assets::default();
+            for (&kind, &count) in &def.start.assets {
+                for _ in 0..count {
+                    assets.gain(kind);
+                }
+            }
+            PlayerState {
+                seat: Seat(u8::try_from(index).expect("few players")),
+                faction: faction.clone(),
+                materiel: Materiel::new(def.materiel),
+                assets,
+                orders_in_hand: def.orders.clone(),
+                event_deck_orders: Vec::new(),
+                objectives_collected: 0,
+            }
+        })
+        .collect();
+
+    let mut state = GameState {
+        players: players_state,
+        round: RoundTrack::new(players, first_player),
+        phase: Phase::Planning,
+        board: preset.board(content.systems()),
+        pieces: Pieces::default(),
+        orders: OrderStacks::default(),
+        objectives: Vec::new(),
+        modifiers: Modifiers::default(),
+        triggers: Triggers::default(),
+        reactions: VecDeque::new(),
+        stack: vec![Frame::Round(RoundFrame::new())],
+        active_order: None,
+        rng,
+        finished: false,
+    };
+    populate(content, preset, &mut state);
+    events.push(Event {
+        visibility: Visibility::Public,
+        kind: EventKind::GameStarted { first_player },
+    });
+    Ok(state)
+}
+
+/// Выставить на поле силы, цели и штормы раскладки. Раскладка уже проверена загрузчиком.
+fn populate(content: &Content, preset: &SetupDef, state: &mut GameState) {
+    let seats: BTreeMap<&str, Seat> = state
+        .players
+        .iter()
+        .map(|player| (player.faction.as_str(), player.seat))
+        .collect();
+    let board: &mut Board = &mut state.board;
+    for storm in &preset.storms {
+        let system = board.system_by_tile(&storm.tile).expect("validated setup");
+        let border = board.system(system).pos.border(storm.edge);
+        board.place_storm(border);
+    }
+    for forces in &preset.forces {
+        let seat = seats[forces.faction.as_str()];
+        let faction = content.faction(&forces.faction).expect("validated setup");
+        let area = SetupDef::resolve(&state.board, &forces.area).expect("validated setup");
+        for (unit, &count) in &forces.units {
+            let class = faction.unit(unit).expect("validated setup").class;
+            for _ in 0..count {
+                state.pieces.add_unit(seat, unit, class, area);
+            }
+        }
+        for &kind in &forces.structures {
+            state.pieces.add_structure(seat, kind, area);
+        }
+    }
+    for objective in &preset.objectives {
+        state.objectives.push(ObjectiveToken {
+            owner: seats[objective.faction.as_str()],
+            area: state
+                .board
+                .world_by_id(&objective.world)
+                .expect("validated setup"),
+        });
+    }
+}
