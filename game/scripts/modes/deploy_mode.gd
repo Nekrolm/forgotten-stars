@@ -1,7 +1,8 @@
 extends InteractionMode
 ## Развёртывание: покупка отрядов (`deploy_units`), затем постройки (`deploy_structure`).
 ##
-## Витрина показывает всё, что ядро перечислило в запросе: отряды или постройки с ценой.
+## Витрина показывает всё, что ядро перечислило в запросе: отряды или постройки с ценой
+## (со скидкой тайника или замысла, когда переключатель включён: цену называет ядро).
 ## Недоступный товар серый, подсказка коротко говорит почему (причину называет ядро).
 ## Выбор товара подсвечивает области, куда его можно поставить; щелчок по области
 ## покупает. Переключатель тайника виден, только если тайник можно потратить; так же
@@ -47,6 +48,7 @@ func _item_name(item: String) -> String:
 
 func show() -> void:
 	open_bar()
+	add_upgrade_chips("deploy")
 	ctx.map.ensure_visible(ctx.map.system_center(int(request["system"])))
 	var player := own_player()
 	var assets: Dictionary = player["assets"]
@@ -147,10 +149,17 @@ func _item_options(item: String) -> Array:
 	return preferred if not preferred.is_empty() else all
 
 
+## Цена на кнопке: со скидками тайника и замысла, если они включены (цены считает ядро).
 func _price_text(offer: Dictionary) -> String:
 	var cost := int(offer["cost"])
-	if _use_cache and offer.get("cache_cost") != null:
-		return "%d → %d" % [cost, int(offer["cache_cost"])]
+	var paid: Variant = null
+	if _use_scheme and offer.get("scheme_cost") != null:
+		paid = offer.get("scheme_cache_cost") if _use_cache and offer.get("scheme_cache_cost") != null \
+			else offer["scheme_cost"]
+	elif _use_cache and offer.get("cache_cost") != null:
+		paid = offer["cache_cost"]
+	if paid != null and int(paid) != cost:
+		return "%d → %d" % [cost, int(paid)]
 	return str(cost)
 
 

@@ -31,6 +31,7 @@ func _kind() -> String:
 
 func show() -> void:
 	open_bar()
+	add_upgrade_chips("advance")
 	ctx.map.ensure_visible(ctx.map.system_center(int(request["system"])))
 	if _kind() == "orbital_strike":
 		_show_strike()

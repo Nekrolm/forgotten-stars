@@ -82,6 +82,14 @@ choir = "Crimson Choir"
 remnant = "Ashar Remnant"
 clans = "Rust Clans"
 
+# Short faction names for the turn order strip.
+
+[faction_short]
+wardens = "Wardens"
+choir = "Choir"
+remnant = "Ashar"
+clans = "Clans"
+
 # Units and ships.
 
 [unit]
@@ -666,6 +674,32 @@ setup_pick_token = "Pick whose token to place"
 setup_pick_storm = "Pick a border for your storm"
 setup_room = "{area}: {used} of {capacity}"
 cue_storm_placed = "storm"
+shop_info = "Materiel {materiel} · Command {level}"
+shop_combat = "Combat upgrades"
+shop_orders = "Order upgrades"
+shop_deck = "Your deck ({count})"
+shop_price = "{cost} materiel · level {level}"
+shop_pick_replace = "{card}: pick a pair to replace"
+shop_done = "Finish"
+scheme_prompt = "Scheme: {card}"
+scheme_use = "Use"
+scheme_not_now = "Not now"
+scheme_instead = "{card} instead"
+scheme_instead_tip = "Use your scheme instead of revealing an order"
+upgrade_use = "Use"
+upgrade_used = "Used this round"
+pick_target = "Click a highlighted target"
+scheme_enter = "Keep as scheme"
+scheme_enter_tip = "The scheme stays in play until you use it"
+scheme_replaces = "Replaces {card}"
+first_player_mark = "First player this round"
+scheme_of = "Scheme: {card}"
+own_panel_tip = "Your open information"
+turn_order = "Turn order: {order}"
+upgrades_short = "Upgrades"
+combat_spectating = "watching"
+scheme_title = "Scheme in play"
+order_upgrades_title = "Order upgrades"
 
 [phase]
 planning = "Planning"

@@ -51,6 +51,7 @@ func show() -> void:
 		return
 	var faction := String(player["faction"])
 	open_bar(tr("ability." + faction))
+	add_upgrade_chips("dominate")
 	ctx.bar.set_info(info)
 	ctx.map.ensure_visible(ctx.map.system_center(int(request["system"])))
 	var done := command_index("done")

@@ -366,12 +366,12 @@ func _build_world(node: Node3D, id: int, def: Dictionary) -> void:
 	summary.name = "Summary"
 	summary.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	summary.fixed_size = true
-	summary.pixel_size = 0.00045
-	summary.font_size = 34
-	summary.outline_size = 12
+	summary.pixel_size = 0.0004
+	summary.font_size = 30
+	summary.outline_size = 10
 	summary.no_depth_test = true
-	summary.position.y = radius * 2.0 + 1.5
-	summary.text = _summary_text(def)
+	summary.position.y = radius * 2.0 + 1.1
+	summary.text = _world_label(def)
 	node.add_child(summary)
 
 
@@ -391,6 +391,13 @@ func _build_void(node: Node3D) -> void:
 	node.add_child(dust)
 
 
+## Подпись над миром на поле: только название. Вместимость, доход, ресурс, владелец
+## и отряды — в окошке при наведении ([PlanetTip]).
+func _world_label(def: Dictionary) -> String:
+	return tr("world." + String(def["id"]))
+
+
+## Полная сводка мира: для предпросмотра системы, которую ещё не выложили.
 func _summary_text(def: Dictionary) -> String:
 	var name := tr("world." + String(def["id"]))
 	var parts: Array[String] = ["▣%d" % int(def.get("capacity", 0))]

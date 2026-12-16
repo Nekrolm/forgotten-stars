@@ -137,7 +137,27 @@ func _overview(player: Dictionary, own: bool) -> Control:
 		grid.add_child(_cell(str(row[1])))
 	if bool(player.get("eliminated", false)):
 		grid.add_child(_cell(tr("ui.eliminated"), Color(1, 0.5, 0.4)))
-	return grid
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 10)
+	column.add_child(grid)
+	# Замысел и улучшения приказов открыты всем.
+	var scheme: Variant = player.get("scheme")
+	if scheme != null:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 8)
+		row.add_child(_cell(tr("ui.scheme_title"), DIM))
+		row.add_child(SchemeChip.make(String(scheme), _names))
+		column.add_child(row)
+	var upgrades: Array = player.get("order_upgrades", [])
+	if not upgrades.is_empty():
+		column.add_child(_cell(tr("ui.order_upgrades_title"), DIM))
+		var flow := HFlowContainer.new()
+		flow.add_theme_constant_override("h_separation", 6)
+		flow.add_theme_constant_override("v_separation", 6)
+		for owned: Dictionary in upgrades:
+			flow.add_child(UpgradeChip.make(String(owned["upgrade"]), _names, bool(owned.get("used", false))))
+		column.add_child(flow)
+	return column
 
 
 func _decks(player: Dictionary, own: bool) -> Control:

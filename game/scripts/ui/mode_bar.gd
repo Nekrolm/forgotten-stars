@@ -21,6 +21,7 @@ var bottom_margin := BOTTOM_MARGIN
 @onready var _title: Label = %Title
 @onready var _info: Label = %Info
 @onready var _content: HBoxContainer = %Content
+@onready var _chips: HBoxContainer = %Chips
 @onready var _actions: HBoxContainer = %Actions
 
 var _enabled := true
@@ -36,6 +37,7 @@ func _ready() -> void:
 func open(title: String, tooltip := "") -> void:
 	_clear(_content)
 	_clear(_actions)
+	_clear(_chips)
 	_title.text = title
 	_title.tooltip_text = tooltip
 	_info.text = ""
@@ -53,6 +55,16 @@ func set_info(text: String) -> void:
 	_info.text = text
 	_info.visible = not text.is_empty()
 	_fit.call_deferred()
+
+
+## Маленькая карточка в заголовке (улучшение приказа, замысел): рядом с названием режима.
+func add_chip(chip: Control) -> void:
+	_chips.add_child(chip)
+	_fit.call_deferred()
+
+
+func chips() -> Array[Node]:
+	return _chips.get_children()
 
 
 ## Контейнер для содержимого режима.
@@ -105,6 +117,7 @@ func is_enabled() -> bool:
 func close() -> void:
 	_clear(_content)
 	_clear(_actions)
+	_clear(_chips)
 	visible = false
 
 

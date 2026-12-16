@@ -82,6 +82,14 @@ choir = "Багровый Хор"
 remnant = "Наследие Ашар"
 clans = "Ржавые кланы"
 
+# Короткие названия фракций для полосы порядка хода.
+
+[faction_short]
+wardens = "Стражи"
+choir = "Хор"
+remnant = "Ашар"
+clans = "Кланы"
+
 # Отряды и корабли.
 
 [unit]
@@ -666,6 +674,32 @@ setup_pick_token = "Выберите, чей жетон положить"
 setup_pick_storm = "Выберите границу для шторма"
 setup_room = "{area}: {used} из {capacity}"
 cue_storm_placed = "шторм"
+shop_info = "Снабжение {materiel} · Командование {level}"
+shop_combat = "Боевые улучшения"
+shop_orders = "Улучшения приказов"
+shop_deck = "Ваша колода ({count})"
+shop_price = "{cost} снабж. · ур. {level}"
+shop_pick_replace = "{card}: какую пару заменить"
+shop_done = "Закончить"
+scheme_prompt = "Замысел: {card}"
+scheme_use = "Применить"
+scheme_not_now = "Не сейчас"
+scheme_instead = "{card} вместо приказа"
+scheme_instead_tip = "Применить замысел вместо раскрытия приказа"
+upgrade_use = "Применить"
+upgrade_used = "Уже применено в этом раунде"
+pick_target = "Щёлкните по подсвеченной цели"
+scheme_enter = "Оставить замыслом"
+scheme_enter_tip = "Замысел остаётся в игре, пока вы его не примените"
+scheme_replaces = "Вытеснит «{card}»"
+first_player_mark = "Первый игрок в этом раунде"
+scheme_of = "Замысел: {card}"
+own_panel_tip = "Ваша открытая информация"
+turn_order = "Порядок хода: {order}"
+upgrades_short = "Улучш."
+combat_spectating = "наблюдение"
+scheme_title = "Замысел в игре"
+order_upgrades_title = "Улучшения приказов"
 
 [phase]
 planning = "Планирование"
