@@ -84,6 +84,10 @@ pub(crate) fn build(
                     .map(|card| card.id.clone())
                     .collect(),
                 combat_deck: content.combat_cards().deck_of(faction),
+                deck_cards: content.combat_cards().basic_of(faction),
+                order_upgrades: Vec::new(),
+                used_upgrades: Vec::new(),
+                scheme: None,
             }
         })
         .collect::<Vec<_>>();

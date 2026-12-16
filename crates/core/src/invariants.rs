@@ -10,8 +10,10 @@
 //!   исполняется, вместе дают ровно набор фракции по видам;
 //! - карты событий сохраняются: колода и взятые в руку карты вместе дают колоду фракции;
 //! - боевые карты сохраняются: боевая колода, рука, карта лицом вниз, тайный выбор и карты
-//!   на столе вместе дают боевую колоду фракции; на руке не больше пяти карт, подсмотреть
-//!   можно только карту, лежащую лицом вниз;
+//!   на столе вместе дают обе копии каждого вида из состава колоды игрока; на руке не
+//!   больше пяти карт, подсмотреть можно только карту, лежащую лицом вниз;
+//! - состав боевой колоды: пять разных видов своей фракции, десять карт; улучшения приказов
+//!   свои и без повторов, применённые в раунде есть среди купленных;
 //! - фигурок каждого вида на поле не больше, чем их есть; построек каждого вида не больше
 //!   общего запаса; у игрока построек не больше маркеров контроля; на мире не больше
 //!   построек, чем разрешено;
@@ -139,11 +141,12 @@ fn players(content: &Content, state: &GameState, errors: &mut Vec<String>) {
             cards.extend(combat.cards_of(seat));
         }
         cards.sort();
-        let mut expected = content.combat_cards().deck_of(&faction.id);
+        let mut expected = content.combat_cards().expand(&player.deck_cards);
         expected.sort();
         if cards != expected {
             errors.push(format!("{seat:?} combat cards are {cards:?}"));
         }
+        deck_composition(content, player, &faction.id, errors);
         let on_board = state
             .objectives()
             .iter()
@@ -154,6 +157,58 @@ fn players(content: &Content, state: &GameState, errors: &mut Vec<String>) {
         {
             errors.push(format!("{seat:?} has too many objective tokens"));
         }
+    }
+}
+
+/// Состав боевой колоды и купленные улучшения: свои карты без повторов, колода из десяти
+/// карт; улучшения приказов свои, без повторов; применённые в раунде — из купленных.
+fn deck_composition(
+    content: &Content,
+    player: &crate::state::PlayerState,
+    faction: &str,
+    errors: &mut Vec<String>,
+) {
+    let seat = player.seat;
+    let mut kinds = player.deck_cards.clone();
+    kinds.sort();
+    kinds.dedup();
+    if kinds.len() != player.deck_cards.len() {
+        errors.push(format!("{seat:?} has a card kind twice in the deck"));
+    }
+    if player.deck_cards.iter().any(|card| {
+        content
+            .combat_cards()
+            .card(card)
+            .is_none_or(|def| def.faction != faction)
+    }) {
+        errors.push(format!("{seat:?} has a foreign combat card"));
+    }
+    let size = content.combat_cards().expand(&player.deck_cards).len();
+    if size != crate::content::COMBAT_DECK_SIZE {
+        errors.push(format!("{seat:?} combat deck holds {size} cards"));
+    }
+    let mut upgrades = player.order_upgrades.clone();
+    upgrades.sort();
+    upgrades.dedup();
+    if upgrades.len() != player.order_upgrades.len()
+        || player.order_upgrades.iter().any(|id| {
+            content
+                .order_upgrades()
+                .upgrade(id)
+                .is_none_or(|def| def.faction != faction)
+        })
+    {
+        errors.push(format!(
+            "{seat:?} order upgrades are {:?}",
+            player.order_upgrades
+        ));
+    }
+    if player
+        .used_upgrades
+        .iter()
+        .any(|id| !player.order_upgrades.contains(id))
+    {
+        errors.push(format!("{seat:?} used an upgrade it does not own"));
     }
 }
 
@@ -357,6 +412,8 @@ fn stack(state: &GameState, errors: &mut Vec<String>) {
             // Бой кладёт наступление или приказ (отложенный бой), удар — наступление,
             // проверку вместимости — приказ, отступление или фаза обновления.
             Frame::Combat(_) | Frame::Orbital(_) | Frame::Capacity(_) => parent.is_some(),
+            // Лавку открывает приказ стратегии или способность карты события.
+            Frame::Shop(_) => matches!(parent, Some(Frame::Order(_) | Frame::EventStep(_))),
         };
         if !fits {
             errors.push(format!("step {index} lies on a wrong parent"));

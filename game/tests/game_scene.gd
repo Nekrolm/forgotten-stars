@@ -68,7 +68,7 @@ func _initialize() -> void:
 		if not shapes.has(shape):
 			failures.append("no card ability asked %s: pick other seeds" % shape)
 	for kind: String in handled:
-		if handled[kind] == "panel":
+		if handled[kind] == "panel" and not kind in ScenePlayer.PANEL_KINDS:
 			failures.append("%s was shown by the fallback panel" % kind)
 	if restarts == 0:
 		failures.append("the order restart was never tried")

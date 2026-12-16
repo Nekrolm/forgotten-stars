@@ -196,6 +196,26 @@ pub fn event(board: &Board, session: &Session, kind: &EventKind) -> Option<Strin
             who(*seat),
             at(*area)
         ),
+        EventKind::CombatCardDiscarded { seat, card } => {
+            format!("  {} discards {}", who(*seat), card.0)
+        }
+        EventKind::DamageStepRepeated { .. } => "  the damage step repeats".to_owned(),
+        EventKind::CombatUpgradePurchased {
+            seat,
+            card,
+            replaced,
+            materiel,
+        } => format!(
+            "{} buys {} instead of {} for {materiel}",
+            who(*seat),
+            card.0,
+            replaced.0
+        ),
+        EventKind::OrderUpgradePurchased {
+            seat,
+            upgrade,
+            materiel,
+        } => format!("{} buys {} for {materiel}", who(*seat), upgrade.0),
         EventKind::UnitPlaced {
             seat, kind, area, ..
         } => format!("{} places a free {kind} on {}", who(*seat), at(*area)),

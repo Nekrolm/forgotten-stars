@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use super::advance::AdvanceFrame;
 use super::deploy::DeployFrame;
 use super::dominate::DominateFrame;
-use super::strategize;
+use super::strategize::{self, ShopFrame};
 use crate::board::SystemId;
 use crate::combat;
 use crate::content::Content;
@@ -94,8 +94,10 @@ impl Step for OrderFrame {
                             return Flow::Push(Frame::Advance(AdvanceFrame::new(seat, system)));
                         }
                         OrderKind::Strategize => {
-                            if let Some(frame) = strategize::purchase_frame(ctx, seat, system) {
-                                return Flow::Push(frame);
+                            if strategize::may_purchase_upgrades(ctx.state, seat, system) {
+                                return Flow::Push(Frame::Shop(ShopFrame::strategize(
+                                    seat, system,
+                                )));
                             }
                         }
                     }

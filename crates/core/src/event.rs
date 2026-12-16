@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::board::{AreaId, Border, SystemId};
 use crate::combat::{CombatCardId, Combatant, DamageResult, RetreatBlocked, Victory};
-use crate::content::EventCardId;
+use crate::content::{EventCardId, OrderUpgradeId};
 use crate::dice::Face;
 use crate::economy::AssetKind;
 use crate::orders::OrderKind;
@@ -146,6 +146,20 @@ pub enum EventKind {
         materiel: u8,
         cache: bool,
     },
+    /// Куплено боевое улучшение: две копии `card` заменили две копии `replaced` в боевой
+    /// колоде, колода перетасована.
+    CombatUpgradePurchased {
+        seat: Seat,
+        card: CombatCardId,
+        replaced: CombatCardId,
+        materiel: u8,
+    },
+    /// Куплено улучшение приказа.
+    OrderUpgradePurchased {
+        seat: Seat,
+        upgrade: OrderUpgradeId,
+        materiel: u8,
+    },
     AssetGained {
         seat: Seat,
         kind: AssetKind,
@@ -219,6 +233,15 @@ pub enum EventKind {
         seat: Seat,
         card: CombatCardId,
         active: bool,
+    },
+    /// Открытая карта сброшена со стола и замешана в боевую колоду владельца.
+    CombatCardDiscarded {
+        seat: Seat,
+        card: CombatCardId,
+    },
+    /// Шаг урона этого раунда исполнения повторяется (способность карты).
+    DamageStepRepeated {
+        round: u8,
     },
     /// Игрок отказался от необязательной способности карты.
     CardAbilityDeclined {

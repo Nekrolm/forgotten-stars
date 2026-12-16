@@ -337,20 +337,44 @@ fn combat_cards_are_named_and_described_in_both_languages() {
 }
 
 #[test]
-fn starter_factions_have_five_basic_combat_cards_in_two_copies() {
+fn starter_factions_have_five_basic_and_nine_upgrade_combat_cards() {
     let content = Content::builtin().unwrap();
     for faction in content.factions() {
-        let cards: Vec<_> = content
-            .combat_cards()
-            .cards()
-            .iter()
-            .filter(|card| card.faction == faction.id)
-            .collect();
-        assert_eq!(cards.len(), 5, "базовых карт у {}", faction.id);
+        let cards: Vec<_> = content.combat_cards().of_faction(&faction.id).collect();
+        let basic = cards.iter().filter(|card| !card.is_upgrade()).count();
+        assert_eq!(basic, 5, "базовых карт у {}", faction.id);
+        assert_eq!(cards.len() - basic, 9, "улучшений у {}", faction.id);
         assert!(cards.iter().all(|card| card.copies == 2));
         assert_eq!(
             content.combat_cards().deck_of(&faction.id).len(),
             stars_core::content::COMBAT_DECK_SIZE
+        );
+    }
+}
+
+#[test]
+fn starter_factions_have_five_order_upgrades_named_in_both_languages() {
+    let content = Content::builtin().unwrap();
+    let ids: BTreeSet<String> = content
+        .order_upgrades()
+        .upgrades()
+        .iter()
+        .map(|upgrade| upgrade.id.0.clone())
+        .collect();
+    for faction in content.factions() {
+        let count = content.order_upgrades().of_faction(&faction.id).count();
+        assert_eq!(count, 5, "улучшений приказов у {}", faction.id);
+    }
+    for text in [TEXT_EN, TEXT_RU] {
+        assert_eq!(
+            names(text, "order_upgrade"),
+            ids,
+            "названия улучшений приказов"
+        );
+        assert_eq!(
+            names(text, "order_upgrade_text"),
+            ids,
+            "тексты улучшений приказов"
         );
     }
 }

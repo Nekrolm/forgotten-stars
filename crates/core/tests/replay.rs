@@ -5,7 +5,7 @@
 //! удар, способность фракции, карты событий). Повтор журнала обязан привести к тому же
 //! состоянию, что записано в отпечатке. Если правило меняется намеренно и партия расходится,
 //! эталон перезаписывается командой
-//! `cargo run -p stars-cli -- play --seed 23 --bots aggressive --quiet --save crates/core/tests/data/golden-duel.json`
+//! `cargo run -p stars-cli -- play --seed 4 --bots aggressive --quiet --save crates/core/tests/data/golden-duel.json`
 //! и изменение объясняется в описании pull request.
 
 use std::sync::Arc;

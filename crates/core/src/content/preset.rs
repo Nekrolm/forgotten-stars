@@ -391,6 +391,7 @@ mod tests {
             &text,
             builtin::EVENTS,
             builtin::COMBAT_CARDS,
+            builtin::ORDER_UPGRADES,
         ) {
             Err(ContentError::Setup { reason, .. }) => reason,
             other => panic!("expected a setup error, got {other:?}"),

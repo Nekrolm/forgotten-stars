@@ -8,13 +8,14 @@ mod combat;
 mod events;
 mod faction;
 mod preset;
+mod upgrades;
 
 use std::fmt;
 
 pub use combat::{
-    BASTION_REQUISITE, COMBAT_DECK_SIZE, COMBAT_HAND_SIZE, CardDuration, CardEffect, CardTrigger,
-    CombatCardCatalog, CombatCardDef, Condition, DieGain, Payment, PlaceAt, Target, TokenFace,
-    UnitAbility,
+    BASTION_REQUISITE, CARD_COPIES, COMBAT_DECK_SIZE, COMBAT_HAND_SIZE, CardDuration, CardEffect,
+    CardTrigger, CombatCardCatalog, CombatCardDef, Condition, DieGain, Payment, PlaceAt, Target,
+    TokenFace, UnitAbility,
 };
 pub use events::{
     EVENT_DECK_SIZE, EventCardDef, EventCardId, EventCardKind, EventCatalog, EventEffect,
@@ -25,6 +26,10 @@ pub use faction::{
     PromotionStep, StartDef, StructureCosts, UnitDef,
 };
 pub use preset::{AreaRef, ForcesDef, ObjectiveDef, SetupDef, StormDef, SystemPlacementDef};
+pub use upgrades::{
+    ORDER_UPGRADES_PER_FACTION, OrderUpgradeCatalog, OrderUpgradeDef, OrderUpgradeEffect,
+    OrderUpgradeId,
+};
 
 use crate::combat::CombatCardId;
 use crate::system::{CatalogError, SystemCatalog};
@@ -36,6 +41,7 @@ pub mod builtin {
     pub const SETUPS: &str = include_str!("../../../../content/setups.toml");
     pub const EVENTS: &str = include_str!("../../../../content/events.toml");
     pub const COMBAT_CARDS: &str = include_str!("../../../../content/combat.toml");
+    pub const ORDER_UPGRADES: &str = include_str!("../../../../content/order_upgrades.toml");
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -46,6 +52,7 @@ pub enum ContentError {
     Setup { setup: String, reason: String },
     Event { card: String, reason: String },
     CombatCard { card: String, reason: String },
+    OrderUpgrade { upgrade: String, reason: String },
 }
 
 impl fmt::Display for ContentError {
@@ -63,6 +70,9 @@ impl fmt::Display for ContentError {
             ContentError::CombatCard { card, reason } => {
                 write!(f, "combat card `{card}`: {reason}")
             }
+            ContentError::OrderUpgrade { upgrade, reason } => {
+                write!(f, "order upgrade `{upgrade}`: {reason}")
+            }
         }
     }
 }
@@ -77,6 +87,7 @@ pub struct Content {
     setups: Vec<SetupDef>,
     events: EventCatalog,
     combat_cards: CombatCardCatalog,
+    order_upgrades: OrderUpgradeCatalog,
 }
 
 impl Content {
@@ -87,6 +98,7 @@ impl Content {
         setups: &str,
         events: &str,
         combat_cards: &str,
+        order_upgrades: &str,
     ) -> Result<Self, ContentError> {
         let systems = SystemCatalog::from_toml(systems).map_err(ContentError::Systems)?;
         let factions = FactionCatalog::from_toml(factions)?;
@@ -106,12 +118,15 @@ impl Content {
         events.validate(&factions)?;
         let combat_cards = CombatCardCatalog::from_toml(combat_cards)?;
         combat_cards.validate(&factions)?;
+        let order_upgrades = OrderUpgradeCatalog::from_toml(order_upgrades)?;
+        order_upgrades.validate(&factions)?;
         Ok(Self {
             systems,
             factions,
             setups,
             events,
             combat_cards,
+            order_upgrades,
         })
     }
 
@@ -123,6 +138,7 @@ impl Content {
             builtin::SETUPS,
             builtin::EVENTS,
             builtin::COMBAT_CARDS,
+            builtin::ORDER_UPGRADES,
         )
     }
 
@@ -158,6 +174,20 @@ impl Content {
         self.events
             .card(id)
             .unwrap_or_else(|| panic!("unknown event card {id:?}"))
+    }
+
+    pub fn order_upgrades(&self) -> &OrderUpgradeCatalog {
+        &self.order_upgrades
+    }
+
+    /// Улучшение приказа по идентификатору.
+    ///
+    /// # Panics
+    /// Если такого улучшения нет: идентификаторы в состоянии берутся только из этих данных.
+    pub fn order_upgrade(&self, id: &OrderUpgradeId) -> &OrderUpgradeDef {
+        self.order_upgrades
+            .upgrade(id)
+            .unwrap_or_else(|| panic!("unknown order upgrade {id:?}"))
     }
 
     pub fn combat_cards(&self) -> &CombatCardCatalog {

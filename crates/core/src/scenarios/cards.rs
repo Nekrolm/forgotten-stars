@@ -18,15 +18,15 @@ use crate::player::Seat;
 use crate::state::GameState;
 use crate::testkit::{CHOIR, Scenario, WARDENS, content, kinds};
 
-struct Field {
-    scenario: Scenario,
-    osselun: AreaId,
-    ioskara: AreaId,
-    jurmund: AreaId,
+pub(super) struct Field {
+    pub scenario: Scenario,
+    pub osselun: AreaId,
+    pub ioskara: AreaId,
+    pub jurmund: AreaId,
 }
 
 /// Пустое поле с колодами, сложенными под тест (последняя карта сверху).
-fn field(wardens: &[&str], choir: &[&str]) -> Field {
+pub(super) fn field(wardens: &[&str], choir: &[&str]) -> Field {
     let mut scenario = Scenario::empty();
     scenario.combat_deck(WARDENS, wardens);
     scenario.combat_deck(CHOIR, choir);
@@ -38,16 +38,16 @@ fn field(wardens: &[&str], choir: &[&str]) -> Field {
     }
 }
 
-fn card(id: &str) -> CombatCardId {
+pub(super) fn card(id: &str) -> CombatCardId {
     CombatCardId(id.into())
 }
 
-fn play(scenario: &mut Scenario, seat: Seat, id: &str) -> Vec<EventKind> {
+pub(super) fn play(scenario: &mut Scenario, seat: Seat, id: &str) -> Vec<EventKind> {
     kinds(&scenario.play(seat, Command::PlayCombatCard { card: card(id) }))
 }
 
 /// Запрос способности карты к игроку: чья карта и варианты ответа.
-fn ability(scenario: &Scenario, seat: Seat) -> (CombatCardId, Seat, Vec<Command>) {
+pub(super) fn ability(scenario: &Scenario, seat: Seat) -> (CombatCardId, Seat, Vec<Command>) {
     let request = scenario.request(seat);
     match request.kind {
         DecisionKind::CardAbility { card, owner, .. } => (card, owner, request.options),
@@ -55,7 +55,7 @@ fn ability(scenario: &Scenario, seat: Seat) -> (CombatCardId, Seat, Vec<Command>
     }
 }
 
-fn asked_card_ability(scenario: &Scenario) -> bool {
+pub(super) fn asked_card_ability(scenario: &Scenario) -> bool {
     scenario
         .pending()
         .requests()
@@ -63,22 +63,22 @@ fn asked_card_ability(scenario: &Scenario) -> bool {
         .any(|r| matches!(r.kind, DecisionKind::CardAbility { .. }))
 }
 
-fn has(events: &[EventKind], test: impl Fn(&EventKind) -> bool) -> bool {
+pub(super) fn has(events: &[EventKind], test: impl Fn(&EventKind) -> bool) -> bool {
     events.iter().any(test)
 }
 
-fn unit(unit: crate::pieces::UnitId) -> Combatant {
+pub(super) fn unit(unit: crate::pieces::UnitId) -> Combatant {
     Combatant::Unit { unit }
 }
 
-fn tokens(scenario: &Scenario, seat: Seat) -> (u8, u8) {
+pub(super) fn tokens(scenario: &Scenario, seat: Seat) -> (u8, u8) {
     let combat = scenario.state().combat().expect("combat is under way");
     let side = combat.side(combat.role_of(seat).unwrap());
     (side.tokens.offence, side.tokens.defence)
 }
 
 /// Сколько жетонов атаки и защиты игрок получил по событиям.
-fn gained(events: &[EventKind], seat: Seat) -> (usize, usize) {
+pub(super) fn gained(events: &[EventKind], seat: Seat) -> (usize, usize) {
     let count = |face: Face| {
         events
             .iter()

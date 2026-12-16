@@ -212,6 +212,9 @@ pub struct Combat {
     pub card_choice: Option<SecretChoices<CombatCardId>>,
     /// Победитель и как он определён. Пусто, пока бой не решён.
     pub outcome: Option<(Seat, Victory)>,
+    /// Способность карты велела повторить шаг урона в этом раунде исполнения.
+    #[serde(default)]
+    pub repeat_damage: bool,
 }
 
 impl Combat {

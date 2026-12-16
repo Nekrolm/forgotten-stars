@@ -21,11 +21,12 @@ use crate::combat::{
     Combat, CombatCardId, CombatTokens, PlayedCard, ReinforcementToken, RetreatBlocked, Role,
     TotalSources, Victory,
 };
-use crate::content::Content;
-use crate::decision::{DecisionKind, DecisionRequest, Pending};
+use crate::content::{Content, EventCardId, OrderUpgradeId};
+use crate::decision::{DecisionKind, DecisionRequest, Pending, UpgradeOffer};
 use crate::dice::Face;
 use crate::economy::Assets;
 use crate::modifiers::Modifier;
+use crate::ops::strategize::{self, Pricing};
 use crate::orbital::OrbitalStrike;
 use crate::orders::OrderKind;
 use crate::pieces::{Structure, Unit, UnitClass};
@@ -60,6 +61,25 @@ pub struct PlayerView {
     /// Своих миров сейчас.
     pub friendly_worlds: u8,
     pub eliminated: bool,
+    /// Виды карт в боевой колоде: базовые и купленные улучшения, по порядку покупки.
+    pub deck_cards: Vec<CombatCardId>,
+    /// Купленные улучшения приказов и применены ли они в этом раунде.
+    pub order_upgrades: Vec<OrderUpgradeView>,
+    /// Замысел в игре у игрока.
+    pub scheme: Option<EventCardId>,
+    /// Лавка боевых карт фракции: цена, уровень и причина, если купить сейчас нельзя
+    /// (по общим правилам стратегии, без учёта того, где лежит приказ).
+    pub combat_market: Vec<UpgradeOffer>,
+    /// Лавка улучшений приказов фракции.
+    pub order_market: Vec<UpgradeOffer>,
+}
+
+/// Купленное улучшение приказа.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OrderUpgradeView {
+    pub upgrade: OrderUpgradeId,
+    /// Уже применено в этом раунде.
+    pub used: bool,
 }
 
 /// Сколько копий карты в составе колоды.
@@ -319,6 +339,34 @@ impl GameView {
                 combat_cards: combat_cards(state, player.seat),
                 friendly_worlds: crate::victory::friendly_worlds(state, player.seat),
                 eliminated: !state.round().is_active(player.seat),
+                deck_cards: player.deck_cards.clone(),
+                order_upgrades: player
+                    .order_upgrades
+                    .iter()
+                    .map(|upgrade| OrderUpgradeView {
+                        upgrade: upgrade.clone(),
+                        used: player.used_upgrades.contains(upgrade),
+                    })
+                    .collect(),
+                scheme: player.scheme.clone(),
+                combat_market: strategize::combat_market(
+                    content,
+                    state,
+                    player.seat,
+                    Pricing::default(),
+                )
+                .into_iter()
+                .map(|(offer, _)| offer)
+                .collect(),
+                order_market: strategize::order_market(
+                    content,
+                    state,
+                    player.seat,
+                    Pricing::default(),
+                )
+                .into_iter()
+                .map(|(offer, _)| offer)
+                .collect(),
             })
             .collect();
         let order_stacks = state

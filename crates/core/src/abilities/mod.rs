@@ -85,7 +85,10 @@ fn card_triggers(def: &CombatCardDef) -> impl Iterator<Item = (CardTrigger, &Car
             CardEffect::Trigger { on, then, .. } => found.push((*on, then)),
             CardEffect::If { then, .. }
             | CardEffect::May { then }
-            | CardEffect::SpendDice { then, .. } => walk(then, found),
+            | CardEffect::SpendDice { then, .. }
+            | CardEffect::DestroyOwnUnit { then }
+            | CardEffect::ForEachDie { each: then, .. }
+            | CardEffect::SpendAnyDice { each: then, .. } => walk(then, found),
             CardEffect::Choose { options } => options.iter().for_each(|o| walk(o, found)),
             CardEffect::UnlessOpponentPays {
                 reward, otherwise, ..

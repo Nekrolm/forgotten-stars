@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::board::{AreaId, Border, SystemId};
 use crate::combat::{CombatCardId, Combatant};
-use crate::content::{CardEffect, EventCardId};
+use crate::content::{CardEffect, EventCardId, OrderUpgradeId};
 use crate::dice::Face;
 use crate::economy::AssetKind;
 use crate::orders::OrderKind;
@@ -35,6 +35,21 @@ pub enum Unavailable {
     /// В активной системе нет подходящей области: для отряда — своей или ничьей области
     /// его вида, для постройки — своего мира со свободным местом.
     NoArea,
+    /// Улучшение уже у игрока: карта в боевой колоде или улучшение приказа куплено.
+    Owned,
+    /// Улучшение этого рода уже куплено в этот раз (стратегия покупает одно каждого рода).
+    Purchased,
+}
+
+/// Улучшение в лавке: требование уровня, цена с поправками и причина, если взять нельзя.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UpgradeOffer {
+    /// Боевая карта или улучшение приказа.
+    pub id: String,
+    pub level: u8,
+    /// Цена снабжением сейчас.
+    pub cost: u8,
+    pub unavailable: Option<Unavailable>,
 }
 
 /// Отряд в витрине развёртывания: цена и требования с поправками способностей.
@@ -140,6 +155,20 @@ pub enum Command {
     RoutUnit { target: Combatant },
     /// Отступить из боя одним своим отрядом (способность боевой карты).
     RetreatUnit { unit: UnitId },
+    /// Уничтожить свой отряд или жетон подкрепления в бою: плата или требование карты.
+    DestroyOwn { target: Combatant },
+    /// Выбрать отряд или жетон подкрепления противника в бою целью способности карты.
+    TargetEnemy { target: Combatant },
+    /// Сбросить свою открытую карту со стола боя.
+    DiscardCard { card: CombatCardId },
+    /// Купить боевое улучшение (или вернуть вынутую базовую карту) вместо двух копий карты
+    /// `replace` в боевой колоде.
+    BuyCombatUpgrade {
+        card: CombatCardId,
+        replace: CombatCardId,
+    },
+    /// Купить улучшение приказа.
+    BuyOrderUpgrade { upgrade: OrderUpgradeId },
     /// Закончить текущий шаг: больше ничего не покупать, не двигать и т. п.
     /// В выборе орбитального удара означает отказ от удара, в способности — отказ от неё.
     Done,
@@ -234,6 +263,17 @@ pub enum DecisionKind {
     /// без дальнейшего выбора, `Done` отказывается от неё.
     ResolveEvent {
         card: EventCardId,
+    },
+    /// Какие улучшения купить: до одного боевого и до одного улучшения приказа при
+    /// стратегии или одно по способности карты события `card`. Лавка показывает все
+    /// улучшения фракции с ценами и причинами, если взять нельзя.
+    BuyUpgrades {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        system: Option<SystemId>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        card: Option<EventCardId>,
+        combat: Vec<UpgradeOffer>,
+        orders: Vec<UpgradeOffer>,
     },
     /// Решение внутри способности боевой карты игрока `owner`. `effect` — разыгрываемая
     /// часть способности в том виде, как она описана в данных; варианты ответа зависят

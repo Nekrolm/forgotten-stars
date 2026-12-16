@@ -79,8 +79,10 @@ func effect(value: Variant) -> String:
 	if value.has("die"):
 		params["die"] = tr("ui.die_rolled") if value["die"] == "rolled" else names.face(String(value["die"]))
 	var text := Texts.fmt("effect." + tag, params)
-	if value.has("then") and tag in ["may", "if", "spend_dice", "trigger"]:
+	if value.has("then") and tag in ["may", "if", "spend_dice", "trigger", "destroy_own_unit"]:
 		text += ": " + effect(value["then"])
+	if value.has("each") and tag in ["for_each_die", "spend_any_dice"]:
+		text += ": " + effect(value["each"])
 	return text
 
 
@@ -115,7 +117,7 @@ func option_label(option: Dictionary, request: Dictionary, view: Dictionary) -> 
 			p["count"] = int(option["count"])
 		"play_combat_card":
 			p["card"] = names.combat_card(String(option["card"]))
-		"assign_damage", "rally_unit", "rout_unit":
+		"assign_damage", "rally_unit", "rout_unit", "destroy_own", "target_enemy":
 			p["target"] = names.combatant(option["target"], _combat_area(request, view))
 		"retreat":
 			p["area"] = names.area(int(option["to"]))
@@ -127,6 +129,15 @@ func option_label(option: Dictionary, request: Dictionary, view: Dictionary) -> 
 			p["with"] = names.unit_kind(String(option["with"]))
 		"choose_event_card":
 			p["card"] = names.event_card(String(option["card"]))
+		"discard_card":
+			p["card"] = names.combat_card(String(option["card"]))
+		"buy_combat_upgrade":
+			p["card"] = names.combat_card(String(option["card"]))
+			p["replace"] = names.combat_card(String(option["replace"]))
+			p["cost"] = _offer_cost(request.get("combat", []), String(option["card"]))
+		"buy_order_upgrade":
+			p["upgrade"] = names.order_upgrade(String(option["upgrade"]))
+			p["cost"] = _offer_cost(request.get("orders", []), String(option["upgrade"]))
 		"move_storm":
 			p["storm"] = names.border(option["storm"])
 			p["direction"] = tr("direction." + String(option["direction"]))
@@ -172,6 +183,10 @@ func option_tooltip(option: Dictionary) -> String:
 			return tr("combat_card_text." + String(option["card"]))
 		"choose_event_card":
 			return tr("event_text." + String(option["card"]))
+		"buy_combat_upgrade", "discard_card":
+			return tr("combat_card_text." + String(option["card"]))
+		"buy_order_upgrade":
+			return tr("order_upgrade_text." + String(option["upgrade"]))
 	return ""
 
 
@@ -195,6 +210,12 @@ func option_group(option: Dictionary) -> Array:
 		"move_unit":
 			var id := int(option["unit"])
 			return ["move:%d" % id, Texts.fmt("group.move", {"unit": names.unit(id, true)})]
+		"buy_combat_upgrade":
+			var card := String(option["card"])
+			return ["combat:" + card,
+				Texts.fmt("group.combat_upgrade", {"card": names.combat_card(card)})]
+		"buy_order_upgrade":
+			return ["order_upgrades", tr("group.order_upgrades")]
 	return ["options", tr("group.options")]
 
 
@@ -223,6 +244,14 @@ func option_refs(option: Dictionary, request: Dictionary, view: Dictionary) -> D
 			if request.has(field):
 				refs["areas"].append(int(request[field]))
 	return refs
+
+
+## Цена улучшения из лавки запроса.
+static func _offer_cost(offers: Array, id: String) -> int:
+	for offer: Dictionary in offers:
+		if String(offer.get("id", "")) == id:
+			return int(offer.get("cost", 0))
+	return 0
 
 
 ## Числа из JSON приходят дробными; в тексте они целые.
@@ -343,6 +372,10 @@ func event_params(event: Dictionary) -> Dictionary:
 			p["to"] = names.face(String(event["to"]))
 		"unit_replaced":
 			p["old"] = names.unit_kind(String(event["old_kind"]))
+		"combat_upgrade_purchased":
+			p["replaced"] = names.combat_card(String(event["replaced"]))
+		"order_upgrade_purchased":
+			p["upgrade"] = names.order_upgrade(String(event["upgrade"]))
 		"faction_ability_used":
 			p["ability"] = tr("ability." + String(event["faction"]))
 		"game_ended":

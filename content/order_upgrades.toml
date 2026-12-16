@@ -1,0 +1,109 @@
+# Улучшения приказов. Формат описан в docs/factions.md, раздел «Улучшения приказов».
+#
+# У каждой фракции пять улучшений. Купленное улучшение остаётся у игрока до конца партии
+# и применяется не чаще раза за раунд. Названия и тексты лежат в text/ru.toml и text/en.toml
+# под ключами [order_upgrade] и [order_upgrade_text].
+#
+# Улучшение: order (вид приказа; улучшения орбитального удара относятся к наступлению),
+# level (требование уровня командования), cost (цена в снабжении), effect:
+#
+#   strike_landing      — удар не останавливают бастионы; потратить count кубиков spend,
+#                         чтобы бесплатно поставить unit на мир-цель (бой после удара);
+#   strike_demolition   — удар не останавливают бастионы; потратить count кубиков spend,
+#                         чтобы противник уничтожил на мире-цели отряд или постройку;
+#   strike_volley       — ещё один брошенный кубик удара; можно перевернуть кубик from на to;
+#   strike_terror       — ещё один брошенный кубик удара; можно потратить кубик spend, чтобы
+#                         получившие урон отряды противника дрогнули;
+#   swap_structure      — при раскрытии заменить свою постройку в системе на другую;
+#   bastion_factories   — бастионы системы считаются фабриками, предел меньше на их число;
+#   reinforce_abroad    — жетон подкрепления за бой в системе без своих миров;
+#   summon_after_order  — после приказа купить отряд не выше max_level, цена ниже на 1
+#                         за каждый свой отряд discount_per в системе;
+#   extra_event_tokens  — после приказа положить на колоду событий ещё до count жетонов;
+#   cross_storms        — отряды класса class пересекают штормы во время приказа.
+
+# ---------------------------------------------------------------- Конклав Стражей
+
+[[upgrade]]
+id = "landing_under_fire"
+faction = "wardens"
+order = "advance"
+level = 2
+cost = 3
+effect = { effect = "strike_landing", spend = "defence", count = 2, unit = "plated_guard" }
+
+[[upgrade]]
+id = "searing_volley"
+faction = "wardens"
+order = "advance"
+level = 0
+cost = 1
+effect = { effect = "strike_volley", from = "morale", to = "offence" }
+
+[[upgrade]]
+id = "stronghold_refit"
+faction = "wardens"
+order = "strategize"
+level = 1
+cost = 2
+effect = { effect = "swap_structure" }
+
+[[upgrade]]
+id = "bastion_forges"
+faction = "wardens"
+order = "deploy"
+level = 1
+cost = 2
+effect = { effect = "bastion_factories" }
+
+[[upgrade]]
+id = "distant_campaign"
+faction = "wardens"
+order = "advance"
+level = 1
+cost = 2
+effect = { effect = "reinforce_abroad" }
+
+# ---------------------------------------------------------------- Багровый Хор
+
+[[upgrade]]
+id = "crushing_chorale"
+faction = "choir"
+order = "advance"
+level = 2
+cost = 3
+effect = { effect = "strike_demolition", spend = "defence", count = 2 }
+
+[[upgrade]]
+id = "orbital_wail"
+faction = "choir"
+order = "advance"
+level = 0
+cost = 1
+effect = { effect = "strike_terror", spend = "morale" }
+
+# Записано с официальным исправлением: отряд покупается после приказа, ставится в свою
+# область активной системы, скидка считается по своим послушникам в этой системе.
+[[upgrade]]
+id = "summoning_rite"
+faction = "choir"
+order = "deploy"
+level = 1
+cost = 2
+effect = { effect = "summon_after_order", max_level = 2, discount_per = "novice" }
+
+[[upgrade]]
+id = "whispered_designs"
+faction = "choir"
+order = "strategize"
+level = 1
+cost = 2
+effect = { effect = "extra_event_tokens", count = 2 }
+
+[[upgrade]]
+id = "storm_hymn"
+faction = "choir"
+order = "advance"
+level = 1
+cost = 2
+effect = { effect = "cross_storms", class = "ship" }

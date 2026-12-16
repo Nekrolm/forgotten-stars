@@ -84,6 +84,27 @@ pub(crate) fn place_free_unit(
     Some(unit)
 }
 
+/// Заменить свой отряд бесплатным отрядом другого вида в той же области. Новый отряд
+/// встаёт в строй, даже если заменённый дрогнул. Фигурку нового вида проверяет вызывающий.
+pub(crate) fn replace_unit(ctx: &mut Ctx<'_>, seat: Seat, old: UnitId, with: &str) -> UnitId {
+    let removed = ctx
+        .state
+        .pieces
+        .remove_unit(old)
+        .expect("only units on the board are replaced");
+    let class = ctx.faction(seat).unit(with).expect("own unit kind").class;
+    let unit = ctx.state.pieces.add_unit(seat, with, class, removed.area);
+    ctx.emit(EventKind::UnitReplaced {
+        seat,
+        old,
+        old_kind: removed.kind,
+        unit,
+        kind: with.to_owned(),
+        area: removed.area,
+    });
+    unit
+}
+
 /// Уничтожить отряд. Фигурка возвращается в запас владельца и может быть куплена снова.
 pub(crate) fn destroy_unit(ctx: &mut Ctx<'_>, unit: UnitId, cause: DestroyCause) {
     let removed = ctx
@@ -351,6 +372,38 @@ pub(crate) fn destroy_combatant(ctx: &mut Ctx<'_>, owner: Seat, area: AreaId, ta
         }
         Combatant::Bastion { .. } => unreachable!("cards never destroy bastions this way"),
     }
+}
+
+/// Сбросить открытую карту игрока со стола боя: она перестаёт давать значки
+/// и способности и сразу замешивается в его боевую колоду. `false`, если такой карты нет.
+pub(crate) fn discard_played(
+    ctx: &mut Ctx<'_>,
+    seat: Seat,
+    card: &crate::combat::CombatCardId,
+) -> bool {
+    let Some(side) = combat_side(ctx.state, seat) else {
+        return false;
+    };
+    // Из копий на столе сбрасывается та, что ещё действует способностями, если такая есть.
+    let index = side
+        .played
+        .iter()
+        .rposition(|p| &p.card == card && p.abilities)
+        .or_else(|| side.played.iter().rposition(|p| &p.card == card));
+    let Some(index) = index else {
+        return false;
+    };
+    let removed = side.played.remove(index);
+    let player = ctx.state.player_mut(seat);
+    player.combat_deck.push(removed.card.clone());
+    let mut deck = std::mem::take(&mut ctx.state.player_mut(seat).combat_deck);
+    ctx.state.rng.shuffle(&mut deck);
+    ctx.state.player_mut(seat).combat_deck = deck;
+    ctx.emit(EventKind::CombatCardDiscarded {
+        seat,
+        card: removed.card,
+    });
+    true
 }
 
 /// Одна грань броска: из генератора партии или, в тестах ядра, из заданных заранее.

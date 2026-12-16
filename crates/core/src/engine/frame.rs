@@ -26,6 +26,7 @@ use crate::ops::advance::AdvanceFrame;
 use crate::ops::deploy::DeployFrame;
 use crate::ops::dominate::DominateFrame;
 use crate::ops::order::OrderFrame;
+use crate::ops::strategize::ShopFrame;
 use crate::orbital::OrbitalFrame;
 use crate::player::Seat;
 use crate::state::GameState;
@@ -142,6 +143,7 @@ pub(crate) enum Frame {
     EventStep(EventStepFrame),
     FactionAbility(FactionAbilityFrame),
     Card(CardFrame),
+    Shop(ShopFrame),
 }
 
 macro_rules! dispatch {
@@ -163,6 +165,7 @@ macro_rules! dispatch {
             Frame::EventStep($frame) => $body,
             Frame::FactionAbility($frame) => $body,
             Frame::Card($frame) => $body,
+            Frame::Shop($frame) => $body,
         }
     };
 }

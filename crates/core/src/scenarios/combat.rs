@@ -769,6 +769,7 @@ fn combat_tokens_count_for_one_execution_round_and_fire_triggers() {
         round: 1,
         card_choice: None,
         outcome: None,
+        repeat_damage: false,
     });
     state
         .modifiers

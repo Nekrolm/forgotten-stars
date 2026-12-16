@@ -125,21 +125,7 @@ fn replace(ctx: &mut Ctx<'_>, seat: Seat, old: UnitId, with: &str) {
         unreachable!("replacement is offered only by the promote ability");
     };
     effects::spend_materiel(ctx, seat, *materiel);
-    let removed = ctx
-        .state
-        .pieces
-        .remove_unit(old)
-        .expect("option names a unit on the board");
-    let class = faction.unit(with).expect("validated ability").class;
-    let unit = ctx.state.pieces.add_unit(seat, with, class, removed.area);
-    ctx.emit(EventKind::UnitReplaced {
-        seat,
-        old,
-        old_kind: removed.kind,
-        unit,
-        kind: with.to_owned(),
-        area: removed.area,
-    });
+    effects::replace_unit(ctx, seat, old, with);
 }
 
 impl Step for FactionAbilityFrame {

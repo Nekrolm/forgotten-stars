@@ -15,7 +15,7 @@ use stars_core::orders::OrderKind;
 use stars_core::rng::Rng;
 use stars_core::session::Participant;
 use stars_core::view::GameView;
-use stars_core::{Command, DecisionRequest};
+use stars_core::{Command, DecisionKind, DecisionRequest};
 
 /// Выбирает любой допустимый вариант с равной вероятностью.
 #[derive(Debug, Clone)]
@@ -53,6 +53,8 @@ pub struct AggressiveBot {
 impl AggressiveBot {
     /// Из скольких раз бот выбирает предпочтительный вариант, если такой есть: 7 из 8.
     const PREFERENCE: u32 = 8;
+    /// Из скольких раз бот заходит в лавку улучшений: 1 из 4.
+    const SHOPPING: u32 = 4;
 
     pub fn new(seed: u64) -> Self {
         Self {
@@ -76,6 +78,13 @@ impl AggressiveBot {
 
 impl Participant for AggressiveBot {
     fn decide(&mut self, request: &DecisionRequest, _view: &GameView) -> Command {
+        // Снабжение нужно на отряды: в лавке улучшений бот покупает лишь иногда.
+        if matches!(request.kind, DecisionKind::BuyUpgrades { .. })
+            && request.options.contains(&Command::Done)
+            && self.rng.below(Self::SHOPPING) != 0
+        {
+            return Command::Done;
+        }
         let preferred: Vec<Command> = request
             .options
             .iter()

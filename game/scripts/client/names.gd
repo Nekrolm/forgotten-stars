@@ -138,3 +138,7 @@ func combat_card(id: String) -> String:
 
 func event_card(id: String) -> String:
 	return tr("event." + id)
+
+
+func order_upgrade(id: String) -> String:
+	return tr("order_upgrade." + id)
