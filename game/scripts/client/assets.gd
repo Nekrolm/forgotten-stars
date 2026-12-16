@@ -9,6 +9,8 @@ extends RefCounted
 ##
 ## [member overrides] — корни, которые просматриваются раньше `res://assets/`. Ими
 ## пользуются тесты: маленькие сцены, собранные в `user://`, подменяют файлы художника.
+## [member overrides_only] убирает из поиска сам `res://assets/`: тогда тест не зависит от
+## того, какие файлы художник уже положил.
 
 const ROOT := "res://assets/"
 const SCENE_EXTENSIONS := ["glb", "gltf", "tscn"]
@@ -16,6 +18,8 @@ const IMAGE_EXTENSIONS := ["png", "svg", "webp"]
 
 ## Дополнительные корни поиска (с косой чертой в конце), раньше [constant ROOT].
 static var overrides: Array = []
+## Искать только в [member overrides], без [constant ROOT].
+static var overrides_only := false
 static var _paths: Dictionary = {}
 
 
@@ -30,7 +34,8 @@ static func find(relative: String, extensions: Array) -> String:
 	if _paths.has(key):
 		return _paths[key]
 	var found := ""
-	for root: String in overrides + [ROOT]:
+	var roots: Array = overrides if overrides_only else overrides + [ROOT]
+	for root: String in roots:
 		for extension: String in extensions:
 			var path := "%s%s.%s" % [root, relative, extension]
 			# Вне проекта (корни тестов) картинки не импортированы: ищутся как файлы.
