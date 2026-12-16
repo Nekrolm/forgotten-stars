@@ -75,6 +75,8 @@ func open(for_seat: int, tab: int, view: Dictionary, names: Names, content: Dict
 		return
 	seat = for_seat
 	_view = view
+	for index in 3:
+		_tabs.set_tab_hidden(index, false)
 	_names = names
 	_content = content
 	_rebuild()
@@ -82,10 +84,26 @@ func open(for_seat: int, tab: int, view: Dictionary, names: Names, content: Dict
 	visible = true
 
 
+## Справочник фракции без партии (подготовка партии): только вкладка «Справочник».
+func open_reference(faction: String, content: Dictionary) -> void:
+	seat = -1
+	_content = content
+	if _names == null:
+		_names = Names.new()
+	_title.text = tr("faction." + faction)
+	_title.modulate = SectorMap.FACTION_COLORS.get(faction, Color.WHITE).lightened(0.4)
+	_fill(TAB_REFERENCE, _reference(faction))
+	for index in 3:
+		_tabs.set_tab_title(index, tr(["ui.tab_overview", "ui.tab_decks", "ui.tab_reference"][index]))
+		_tabs.set_tab_hidden(index, index != TAB_REFERENCE)
+	_tabs.current_tab = TAB_REFERENCE
+	visible = true
+
+
 ## Обновить, если панель открыта: вид партии сменился.
 func refresh(view: Dictionary) -> void:
 	_view = view
-	if visible:
+	if visible and seat >= 0:
 		var tab := _tabs.current_tab
 		_rebuild()
 		_tabs.current_tab = tab

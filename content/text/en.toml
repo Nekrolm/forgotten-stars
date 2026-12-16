@@ -90,6 +90,14 @@ choir = "Choir"
 remnant = "Ashar"
 clans = "Clans"
 
+# One-line faction blurbs for the game setup screen.
+
+[faction_blurb]
+wardens = "An enclosed warrior order back from the Rift border: few, steady troops strong in defence."
+choir = "A sect answering the voice in the Rift: relentless pressure, sacrifice for power, breaking enemy morale."
+remnant = "What is left of an ancient people: fragile, swift and precise, slipping away from blows."
+clans = "Scavenger nomads of wrecked fleets: many cheap, loud troops that win by numbers and spoils."
+
 # Units and ships.
 
 [unit]
@@ -451,11 +459,7 @@ continue = "Continue"
 quit = "Quit"
 language = "Русский"
 your_faction = "Your faction"
-rival_faction = "Opponent faction"
-same_faction = "Pick two different factions"
-opponent = "Opponent"
 seed = "Seed"
-players = "Players"
 setup_mode = "Sector map"
 setup_preset = "Prepared"
 setup_full = "Built by the players"
@@ -700,6 +704,17 @@ upgrades_short = "Upgrades"
 combat_spectating = "watching"
 scheme_title = "Scheme in play"
 order_upgrades_title = "Order upgrades"
+faction_reference_tip = "Faction reference: units, structures, ability"
+opponents = "Opponents"
+fewer_opponents = "One opponent fewer"
+more_opponents = "One opponent more"
+advanced = "Advanced"
+random_faction = "Random faction"
+setup_preset_tip = "A balanced ready-made sector"
+setup_full_tip = "Players lay out systems, forces, objectives and storms in turn"
+bot_random_tip = "Makes any legal move"
+bot_aggressive_tip = "Attacks whenever it can"
+seed_invalid = "The seed must be a whole number"
 
 [phase]
 planning = "Planning"

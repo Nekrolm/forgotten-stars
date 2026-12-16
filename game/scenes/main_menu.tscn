@@ -1,6 +1,8 @@
-[gd_scene load_steps=11 format=3]
+[gd_scene load_steps=13 format=3]
 
 [ext_resource type="Script" path="res://scripts/ui/main_menu.gd" id="1_script"]
+[ext_resource type="PackedScene" path="res://scenes/ui/new_game_panel.tscn" id="2_panel"]
+[ext_resource type="Script" path="res://scripts/ui/faction_panel.gd" id="3_faction"]
 
 [sub_resource type="Environment" id="env"]
 background_mode = 1
@@ -146,100 +148,10 @@ custom_minimum_size = Vector2(320, 44)
 layout_mode = 2
 text = "ui.quit"
 
-[node name="SetupPanel" type="PanelContainer" parent="UI/Margin/Column"]
+[node name="SetupPanel" parent="UI/Margin/Column" instance=ExtResource("2_panel")]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(420, 0)
 layout_mode = 2
 size_flags_horizontal = 8
-
-[node name="Pad" type="MarginContainer" parent="UI/Margin/Column/SetupPanel"]
-layout_mode = 2
-theme_override_constants/margin_left = 18
-theme_override_constants/margin_top = 16
-theme_override_constants/margin_right = 18
-theme_override_constants/margin_bottom = 16
-
-[node name="Grid" type="GridContainer" parent="UI/Margin/Column/SetupPanel/Pad"]
-layout_mode = 2
-theme_override_constants/h_separation = 16
-theme_override_constants/v_separation = 12
-columns = 2
-
-[node name="FactionLabel" type="Label" parent="UI/Margin/Column/SetupPanel/Pad/Grid"]
-layout_mode = 2
-text = "ui.your_faction"
-
-[node name="FactionOption" type="OptionButton" parent="UI/Margin/Column/SetupPanel/Pad/Grid"]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(220, 40)
-layout_mode = 2
-size_flags_horizontal = 3
-
-[node name="RivalLabel" type="Label" parent="UI/Margin/Column/SetupPanel/Pad/Grid"]
-layout_mode = 2
-text = "ui.rival_faction"
-
-[node name="RivalOption" type="OptionButton" parent="UI/Margin/Column/SetupPanel/Pad/Grid"]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(220, 40)
-layout_mode = 2
-size_flags_horizontal = 3
-
-[node name="BotLabel" type="Label" parent="UI/Margin/Column/SetupPanel/Pad/Grid"]
-layout_mode = 2
-text = "ui.opponent"
-
-[node name="BotOption" type="OptionButton" parent="UI/Margin/Column/SetupPanel/Pad/Grid"]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(220, 40)
-layout_mode = 2
-size_flags_horizontal = 3
-
-[node name="PlayersLabel" type="Label" parent="UI/Margin/Column/SetupPanel/Pad/Grid"]
-layout_mode = 2
-text = "ui.players"
-
-[node name="PlayersOption" type="OptionButton" parent="UI/Margin/Column/SetupPanel/Pad/Grid"]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(220, 40)
-layout_mode = 2
-size_flags_horizontal = 3
-
-[node name="ModeLabel" type="Label" parent="UI/Margin/Column/SetupPanel/Pad/Grid"]
-layout_mode = 2
-text = "ui.setup_mode"
-
-[node name="ModeOption" type="OptionButton" parent="UI/Margin/Column/SetupPanel/Pad/Grid"]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(220, 40)
-layout_mode = 2
-size_flags_horizontal = 3
-
-[node name="SeedLabel" type="Label" parent="UI/Margin/Column/SetupPanel/Pad/Grid"]
-layout_mode = 2
-text = "ui.seed"
-
-[node name="SeedEdit" type="LineEdit" parent="UI/Margin/Column/SetupPanel/Pad/Grid"]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(220, 40)
-layout_mode = 2
-
-[node name="BackButton" type="Button" parent="UI/Margin/Column/SetupPanel/Pad/Grid"]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 44)
-layout_mode = 2
-text = "ui.back"
-
-[node name="StartButton" type="Button" parent="UI/Margin/Column/SetupPanel/Pad/Grid"]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 44)
-layout_mode = 2
-text = "ui.start"
-
-[node name="ErrorLabel" type="Label" parent="UI/Margin/Column"]
-unique_name_in_owner = true
-layout_mode = 2
-horizontal_alignment = 2
 
 [node name="VersionLabel" type="Label" parent="UI/Margin"]
 unique_name_in_owner = true
@@ -247,3 +159,19 @@ layout_mode = 2
 size_flags_horizontal = 0
 size_flags_vertical = 8
 label_settings = SubResource("note_settings")
+
+[node name="Reference" type="PanelContainer" parent="UI"]
+unique_name_in_owner = true
+visible = false
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -300.0
+offset_top = -240.0
+offset_right = 300.0
+offset_bottom = 240.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("3_faction")
