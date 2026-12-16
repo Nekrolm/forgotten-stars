@@ -284,6 +284,9 @@ def prism(poly, depth, taper=1.0) -> np.ndarray:
     с центром на z = 0. `taper` сужает заднюю грань (+Z) к центру многоугольника."""
     p = np.asarray(poly, dtype=np.float64)
     n = len(p)
+    # Обход контура приводится к одному направлению, иначе торцы и бока смотрят в разные стороны.
+    if sum(p[i][0] * p[(i + 1) % n][1] - p[(i + 1) % n][0] * p[i][1] for i in range(n)) < 0:
+        p = p[::-1]
     center = p.mean(axis=0)
     back2 = center + (p - center) * taper
     front = np.column_stack([p, np.full(n, -depth / 2)])
@@ -344,31 +347,158 @@ def ik(a, c, l1, l2, pole) -> np.ndarray:
     return a + d * x + side * h
 
 
+def ring(r_in, r_out, h, seg=24, bevel=0.0, phase=0.0) -> np.ndarray:
+    """Плоское кольцо (шайба) вокруг оси Y на y = 0..h; `bevel` скашивает наружную кромку."""
+    b = min(bevel, h / 2, (r_out - r_in) / 2)
+    profile = [(r_in, 0), (r_out - b, 0), (r_out, b), (r_out, h - b), (r_out - b, h), (r_in, h)]
+    rings = [ring_xz(seg, r, r, y, phase) for r, y in profile]
+    return loft(rings + [rings[0]], caps=False)
+
+
+def rbox(sx, sy, sz, r, n=3) -> np.ndarray:
+    """Брус со скруглёнными рёбрами и углами, центр в начале координат; `n` — число
+    шагов скругления."""
+    half = np.array([sx, sy, sz]) / 2.0
+    inner = half - r
+    offsets = [r * math.tan(math.radians(45.0 * i / n)) for i in range(1, n + 1)]
+    tris = []
+    for axis in range(3):
+        u_axis, v_axis = (axis + 1) % 3, (axis + 2) % 3
+        us = [-inner[u_axis] - o for o in reversed(offsets)] + [-inner[u_axis], inner[u_axis]] + [inner[u_axis] + o for o in offsets]
+        vs = [-inner[v_axis] - o for o in reversed(offsets)] + [-inner[v_axis], inner[v_axis]] + [inner[v_axis] + o for o in offsets]
+        for sign in (-1.0, 1.0):
+            grid = np.zeros((len(us), len(vs), 3))
+            for i, u in enumerate(us):
+                for k, v in enumerate(vs):
+                    p = np.zeros(3)
+                    p[axis], p[u_axis], p[v_axis] = sign * half[axis], u, v
+                    core = np.clip(p, -inner, inner)
+                    d = p - core
+                    grid[i, k] = core + d / np.linalg.norm(d) * r
+            for i in range(len(us) - 1):
+                for k in range(len(vs) - 1):
+                    a, b, c, d = grid[i, k], grid[i + 1, k], grid[i + 1, k + 1], grid[i, k + 1]
+                    # Тело выпуклое: обход каждой грани — наружу от центра.
+                    for tri in ((a, b, c), (a, c, d)):
+                        outward = np.dot(np.cross(tri[1] - tri[0], tri[2] - tri[0]), tri[0] + tri[1] + tri[2]) >= 0
+                        tris.append(tri if outward else tri[::-1])
+    return solid(tris)
+
+
+def poly_circle(r, seg=24, phase=0.0, ry=None):
+    """Многоугольник-круг в плоскости XY (для `prism`)."""
+    ry = r if ry is None else ry
+    a = math.radians(phase) + np.arange(seg) * (2 * math.pi / seg)
+    return np.stack([r * np.cos(a), ry * np.sin(a)], axis=1)
+
+
+def flat(poly, depth, taper=1.0) -> np.ndarray:
+    """Пластина, лежащая на плоскости XZ: многоугольник (x, z) выдавлен вверх от y = 0 до
+    `depth`; `taper` сужает верхнюю грань. Ось +y многоугольника смотрит в −Z модели
+    («верх» рисунка — от зрителя, как на столе)."""
+    p = np.asarray(poly, dtype=np.float64)
+    t = prism(p, depth, taper)
+    # prism: XY, z от −d/2 (полный контур) до +d/2 (суженный). Кладём: z → y, y → −z.
+    out = np.stack([t[..., 0], t[..., 2] + depth / 2, -t[..., 1]], axis=-1)
+    return solid(out)
+
+
 # ---------------------------------------------------------------------------------------
 # Модель и запись glTF
 
 
+def _quat(rot) -> list:
+    """Кватернион (x, y, z, w) из углов в градусах (порядок как у `rotation`)."""
+    m = rotation(*rot)
+    trace = m[0, 0] + m[1, 1] + m[2, 2]
+    if trace > 0:
+        s = math.sqrt(trace + 1.0) * 2
+        q = [(m[2, 1] - m[1, 2]) / s, (m[0, 2] - m[2, 0]) / s, (m[1, 0] - m[0, 1]) / s, 0.25 * s]
+    elif m[0, 0] > m[1, 1] and m[0, 0] > m[2, 2]:
+        s = math.sqrt(1.0 + m[0, 0] - m[1, 1] - m[2, 2]) * 2
+        q = [0.25 * s, (m[0, 1] + m[1, 0]) / s, (m[0, 2] + m[2, 0]) / s, (m[2, 1] - m[1, 2]) / s]
+    elif m[1, 1] > m[2, 2]:
+        s = math.sqrt(1.0 + m[1, 1] - m[0, 0] - m[2, 2]) * 2
+        q = [(m[0, 1] + m[1, 0]) / s, 0.25 * s, (m[1, 2] + m[2, 1]) / s, (m[0, 2] - m[2, 0]) / s]
+    else:
+        s = math.sqrt(1.0 + m[2, 2] - m[0, 0] - m[1, 1]) * 2
+        q = [(m[0, 2] + m[2, 0]) / s, (m[1, 2] + m[2, 1]) / s, 0.25 * s, (m[1, 0] - m[0, 1]) / s]
+    return [float(v) for v in q]
+
+
+class _NodeScope:
+    def __init__(self, model, name):
+        self.model, self.name, self.previous = model, name, None
+
+    def __enter__(self):
+        self.previous = self.model.current
+        self.model.current = self.name
+        return self.model
+
+    def __exit__(self, *_):
+        self.model.current = self.previous
+
+
 class Model:
-    """Модель: части с материалами, точки привязки, приведение к размеру."""
+    """Модель: части с материалами, узлы подвижных частей, анимации, точки привязки.
+
+    Части без узла попадают в сетку `Body`. Узел (`node`) — отдельная сетка со своей точкой
+    вращения; координаты частей везде задаются в общих координатах модели, в координаты
+    узла их переводит запись файла. Анимация — ключи смещения, поворота (углы в градусах)
+    и масштаба узла относительно его положения покоя."""
 
     def __init__(self, name: str):
         self.name = name
-        self.parts: list[tuple[np.ndarray, np.ndarray, str]] = []
+        self.parts: list[tuple[np.ndarray, np.ndarray, str, str | None]] = []
         self.anchors: dict[str, tuple[float, float, float]] = {}
+        self.nodes: dict[str, dict] = {}
+        self.current: str | None = None
+        self.animations: dict[str, list] = {}
+        self.hover = False
+        self.hint: tuple[str, float] | None = None
+
+    def node(self, name: str, pivot=(0, 0, 0), parent: str | None = None):
+        """Объявить узел и вернуть область `with`, внутри которой части идут в него."""
+        if name not in self.nodes:
+            self.nodes[name] = {"pivot": np.asarray(pivot, dtype=np.float64), "parent": parent}
+        return _NodeScope(self, name)
+
+    def wrap(self, name: str, pivot=(0, 0, 0)):
+        """Собрать всю модель под один узел: части без узла переходят в него, узлы верхнего
+        уровня становятся его детьми. Нужен, чтобы качать модель целиком."""
+        self.nodes[name] = {"pivot": np.asarray(pivot, dtype=np.float64), "parent": None}
+        self.parts = [(t, n, m, name if node is None else node) for t, n, m, node in self.parts]
+        for key, spec in self.nodes.items():
+            if key != name and spec["parent"] is None:
+                spec["parent"] = name
+        return self
 
     def add(self, tris, material: str, at=(0, 0, 0), rot=(0, 0, 0), scale=1.0, smooth=38.0, sym=False):
         """Добавить часть. `sym` добавляет ещё и зеркальную копию (X → −X)."""
         t = xf(tris, at, rot, scale)
         variants = [t, mirror(t)] if sym else [t]
         for variant in variants:
-            self.parts.append((variant, vertex_normals(variant, smooth), material))
+            self.parts.append((variant, vertex_normals(variant, smooth), material, self.current))
         return self
 
     def merge(self, other: "Model", at=(0, 0, 0), rot=(0, 0, 0), scale=1.0):
         """Вставить другую модель целиком (нормали пересчитываются поворотом)."""
         matrix = rotation(*rot)
-        for tris, normals, material in other.parts:
-            self.parts.append((xf(tris, at, rot, scale), normals @ matrix.T, material))
+        for tris, normals, material, _ in other.parts:
+            self.parts.append((xf(tris, at, rot, scale), normals @ matrix.T, material, self.current))
+        return self
+
+    def animate(self, animation: str, node: str, path: str, keys):
+        """Дорожка анимации: `path` — `translation` (смещение от покоя в единицах чертежа),
+        `rotation` (углы в градусах) или `scale`; `keys` — список (время, значение)."""
+        self.animations.setdefault(animation, []).append(
+            [node, path, [float(t) for t, _ in keys], [np.broadcast_to(np.asarray(v, dtype=np.float64), (3,)).copy() for _, v in keys]])
+        return self
+
+    def nominal(self, height: float | None = None, length: float | None = None):
+        """Номинальный размер для `Anchor_Scale` в единицах чертежа: высота (y верхней точки
+        «тела» без шестов и знамён) или длина корабля. Без вызова берутся габариты."""
+        self.hint = ("y", height) if height is not None else ("z", length)
         return self
 
     def bounds(self) -> tuple[np.ndarray, np.ndarray]:
@@ -376,7 +506,17 @@ class Model:
         return points.min(axis=0), points.max(axis=0)
 
     def _apply(self, scale: float, offset: np.ndarray):
-        self.parts = [(t * scale + offset, n, m) for t, n, m in self.parts]
+        self.parts = [(t * scale + offset, n, m, node) for t, n, m, node in self.parts]
+        for spec in self.nodes.values():
+            spec["pivot"] = spec["pivot"] * scale + offset
+        for channels in self.animations.values():
+            for channel in channels:
+                if channel[1] == "translation":
+                    channel[3] = [v * scale for v in channel[3]]
+        if self.hint is not None:
+            axis, value = self.hint
+            self.hint = (axis, value * scale + (offset[1] if axis == "y" else 0.0))
+        self.anchors = {k: tuple(np.asarray(v) * scale + offset) for k, v in self.anchors.items()}
 
     def fit(self, height: float | None = None, length: float | None = None, ground=True, lift=0.0,
             center=False):
@@ -394,11 +534,22 @@ class Model:
             offset[2] = -(low[2] + high[2]) / 2 * scale
         if ground:
             offset[1] = -low[1] * scale + lift
+        self.hover = lift > 0
         self._apply(scale, offset)
         return self
 
+    def scale_anchor(self):
+        """Поставить `Anchor_Scale`: y — номинальная высота (наземные) или длина (корабли)."""
+        low, high = self.bounds()
+        if self.hint is not None:
+            value = self.hint[1]
+        else:
+            value = float(high[2] - low[2]) if self.hover else float(high[1])
+        self.anchors["Anchor_Scale"] = (0.0, float(value), 0.0)
+        return self
+
     def triangles(self) -> int:
-        return sum(len(t) for t, _, _ in self.parts)
+        return sum(len(p[0]) for p in self.parts)
 
     def finish(self):
         low, high = self.bounds()
@@ -408,42 +559,27 @@ class Model:
 
 
 def write_glb(model: Model, path: str, materials: dict) -> dict:
-    """Записать модель в двоичный glTF 2.0: одна сетка, по примитиву на материал."""
+    """Записать модель в двоичный glTF 2.0: сетка `Body` и по сетке на узел, в каждой по
+    примитиву на материал; анимации — линейные ключи смещения, поворота и масштаба узлов."""
     model.finish()
     order: list[str] = []
-    for _, _, material in model.parts:
-        if material not in order:
-            order.append(material)
+    for part in model.parts:
+        if part[2] not in order:
+            order.append(part[2])
     blob = bytearray()
-    views, accessors, primitives, gltf_materials = [], [], [], []
+    views, accessors, gltf_materials, meshes = [], [], [], []
 
-    def push(data: bytes, target: int) -> int:
+    def push(data: bytes, target: int | None) -> int:
         while len(blob) % 4:
             blob.append(0)
-        views.append({"buffer": 0, "byteOffset": len(blob), "byteLength": len(data), "target": target})
+        view = {"buffer": 0, "byteOffset": len(blob), "byteLength": len(data)}
+        if target is not None:
+            view["target"] = target
+        views.append(view)
         blob.extend(data)
         return len(views) - 1
 
     for material in order:
-        positions = np.concatenate([t.reshape(-1, 3) for t, _, m in model.parts if m == material])
-        normals = np.concatenate([n.reshape(-1, 3) for _, n, m in model.parts if m == material])
-        packed = np.round(np.concatenate([positions, normals], axis=1), 5).astype(np.float32)
-        unique, inverse = np.unique(packed, axis=0, return_inverse=True)
-        inverse = inverse.reshape(-1)
-        pos = np.ascontiguousarray(unique[:, :3])
-        nrm = unique[:, 3:].astype(np.float64)
-        nrm = (nrm / np.maximum(np.linalg.norm(nrm, axis=1, keepdims=True), 1e-9)).astype(np.float32)
-        wide = len(unique) > 65535
-        indices = inverse.astype(np.uint32 if wide else np.uint16)
-        base = len(accessors)
-        accessors.append({"bufferView": push(pos.tobytes(), 34962), "componentType": 5126, "count": len(pos),
-                          "type": "VEC3", "min": pos.min(axis=0).tolist(), "max": pos.max(axis=0).tolist()})
-        accessors.append({"bufferView": push(nrm.tobytes(), 34962), "componentType": 5126, "count": len(nrm),
-                          "type": "VEC3"})
-        accessors.append({"bufferView": push(indices.tobytes(), 34963), "componentType": 5125 if wide else 5123,
-                          "count": len(indices), "type": "SCALAR"})
-        primitives.append({"attributes": {"POSITION": base, "NORMAL": base + 1}, "indices": base + 2,
-                           "material": len(gltf_materials)})
         spec = materials[material]
         # В таблице материалов цвета заданы в sRGB, glTF хранит линейные значения.
         color = [round(c ** 2.2, 5) for c in spec["color"]] + [spec.get("alpha", 1.0)]
@@ -458,22 +594,98 @@ def write_glb(model: Model, path: str, materials: dict) -> dict:
             entry["doubleSided"] = True
         gltf_materials.append(entry)
 
-    nodes = [{"name": "Body", "mesh": 0}]
+    def mesh_for(node_name: str | None, pivot: np.ndarray):
+        primitives = []
+        for material in order:
+            chosen = [p for p in model.parts if p[2] == material and p[3] == node_name]
+            if not chosen:
+                continue
+            positions = np.concatenate([p[0].reshape(-1, 3) for p in chosen]) - pivot
+            normals = np.concatenate([p[1].reshape(-1, 3) for p in chosen])
+            packed = np.round(np.concatenate([positions, normals], axis=1), 5).astype(np.float32)
+            unique, inverse = np.unique(packed, axis=0, return_inverse=True)
+            inverse = inverse.reshape(-1)
+            pos = np.ascontiguousarray(unique[:, :3])
+            nrm = unique[:, 3:].astype(np.float64)
+            nrm = (nrm / np.maximum(np.linalg.norm(nrm, axis=1, keepdims=True), 1e-9)).astype(np.float32)
+            wide = len(unique) > 65535
+            indices = inverse.astype(np.uint32 if wide else np.uint16)
+            base = len(accessors)
+            accessors.append({"bufferView": push(pos.tobytes(), 34962), "componentType": 5126, "count": len(pos),
+                              "type": "VEC3", "min": pos.min(axis=0).tolist(), "max": pos.max(axis=0).tolist()})
+            accessors.append({"bufferView": push(nrm.tobytes(), 34962), "componentType": 5126, "count": len(nrm),
+                              "type": "VEC3"})
+            accessors.append({"bufferView": push(indices.tobytes(), 34963), "componentType": 5125 if wide else 5123,
+                              "count": len(indices), "type": "SCALAR"})
+            primitives.append({"attributes": {"POSITION": base, "NORMAL": base + 1}, "indices": base + 2,
+                               "material": order.index(material)})
+        if not primitives:
+            return None
+        meshes.append({"name": node_name or model.name, "primitives": primitives})
+        return len(meshes) - 1
+
+    nodes, roots, index_of = [], [], {}
+    body = mesh_for(None, np.zeros(3))
+    if body is not None:
+        nodes.append({"name": "Body", "mesh": body})
+        roots.append(0)
+    for name, spec in model.nodes.items():
+        parent = spec["parent"]
+        origin = model.nodes[parent]["pivot"] if parent else np.zeros(3)
+        entry = {"name": name, "translation": [round(float(v), 5) for v in spec["pivot"] - origin]}
+        mesh = mesh_for(name, spec["pivot"])
+        if mesh is not None:
+            entry["mesh"] = mesh
+        index_of[name] = len(nodes)
+        nodes.append(entry)
+    for name, spec in model.nodes.items():
+        if spec["parent"]:
+            nodes[index_of[spec["parent"]]].setdefault("children", []).append(index_of[name])
+        else:
+            roots.append(index_of[name])
     for anchor, position in model.anchors.items():
+        roots.append(len(nodes))
         nodes.append({"name": anchor, "translation": [round(float(v), 4) for v in position]})
+
+    animations = []
+    for name, channels in model.animations.items():
+        samplers, targets = [], []
+        for node, path_name, times, values in channels:
+            rest = np.asarray(nodes[index_of[node]]["translation"])
+            if path_name == "translation":
+                out = np.array([rest + v for v in values], dtype=np.float32)
+            elif path_name == "rotation":
+                out = np.array([_quat(v) for v in values], dtype=np.float32)
+                # Соседние ключи — по короткой дуге.
+                for i in range(1, len(out)):
+                    if np.dot(out[i], out[i - 1]) < 0:
+                        out[i] = -out[i]
+            else:
+                out = np.array(values, dtype=np.float32)
+            stamp = np.array(times, dtype=np.float32)
+            accessors.append({"bufferView": push(stamp.tobytes(), None), "componentType": 5126, "count": len(stamp),
+                              "type": "SCALAR", "min": [float(stamp.min())], "max": [float(stamp.max())]})
+            accessors.append({"bufferView": push(np.round(out, 5).tobytes(), None), "componentType": 5126,
+                              "count": len(out), "type": "VEC4" if path_name == "rotation" else "VEC3"})
+            samplers.append({"input": len(accessors) - 2, "output": len(accessors) - 1, "interpolation": "LINEAR"})
+            targets.append({"sampler": len(samplers) - 1, "target": {"node": index_of[node], "path": path_name}})
+        animations.append({"name": name, "samplers": samplers, "channels": targets})
+
     while len(blob) % 4:
         blob.append(0)
     document = {
         "asset": {"version": "2.0", "generator": "forgotten-stars tools/assets"},
         "scene": 0,
-        "scenes": [{"name": model.name, "nodes": list(range(len(nodes)))}],
+        "scenes": [{"name": model.name, "nodes": roots}],
         "nodes": nodes,
-        "meshes": [{"name": model.name, "primitives": primitives}],
+        "meshes": meshes,
         "materials": gltf_materials,
         "accessors": accessors,
         "bufferViews": views,
         "buffers": [{"byteLength": len(blob)}],
     }
+    if animations:
+        document["animations"] = animations
     text = json.dumps(document, separators=(",", ":"), sort_keys=True).encode("utf-8")
     text += b" " * (-len(text) % 4)
     total = 12 + 8 + len(text) + 8 + len(blob)
@@ -485,4 +697,4 @@ def write_glb(model: Model, path: str, materials: dict) -> dict:
         handle.write(bytes(blob))
     low, high = model.bounds()
     return {"triangles": model.triangles(), "bytes": total, "size": (high - low).round(3).tolist(),
-            "materials": order}
+            "materials": order, "nodes": len(model.nodes), "animations": sorted(model.animations)}
