@@ -13,6 +13,8 @@ import importlib
 import os
 import sys
 
+# Кэш байт-кода не пишем: каталог сборки остаётся чистым для git.
+sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from kit import write_glb  # noqa: E402
