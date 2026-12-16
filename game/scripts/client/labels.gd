@@ -262,6 +262,8 @@ func log_line(event: Dictionary) -> String:
 		return ""
 	if kind == "damage_assessed" and int(event["damage"]) == 0:
 		return ""
+	if kind == "materiel_gained" and int(event.get("gained", 0)) == 0:
+		return ""
 	var key := "log." + kind
 	if not Texts.has(key):
 		return ""

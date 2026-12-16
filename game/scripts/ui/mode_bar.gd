@@ -15,6 +15,8 @@ const SELECTED_COLOR := Color(1.0, 0.85, 0.3)
 ## между ними (их задаёт интерфейс, например при показе журнала).
 var reserve_left := 0.0
 var reserve_right := 0.0
+## Отступ снизу: в бою полоса встаёт над рукой карт.
+var bottom_margin := BOTTOM_MARGIN
 
 @onready var _title: Label = %Title
 @onready var _info: Label = %Info
@@ -131,6 +133,9 @@ static func style_toggle(button: BaseButton) -> void:
 func _fit() -> void:
 	if not visible:
 		return
+	# Пустые ряды не занимают места.
+	_content.visible = _content.get_child_count() > 0
+	_actions.visible = _actions.get_child_count() > 0
 	size = get_combined_minimum_size()
 	var screen := get_viewport().get_visible_rect().size
 	var left := reserve_left
@@ -138,7 +143,7 @@ func _fit() -> void:
 	if right - left < size.x:
 		left = 0.0
 		right = screen.x
-	position = Vector2(roundf(left + (right - left - size.x) / 2.0), screen.y - size.y - BOTTOM_MARGIN)
+	position = Vector2(roundf(left + (right - left - size.x) / 2.0), screen.y - size.y - bottom_margin)
 
 
 ## Обновить положение после смены занятых краёв.

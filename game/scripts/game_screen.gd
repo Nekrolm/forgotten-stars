@@ -1,15 +1,18 @@
 extends Node
-## Экран партии: связывает клиент партии, карту сектора и интерфейс.
+## Экран партии: связывает клиент партии, карту сектора, постановку боя и интерфейс.
 ##
-## Запрос решения показывает режим взаимодействия на карте ([ModeRegistry]); виды без
-## своего режима показывает общая панель решения. Партия берётся из [Launch]: новая или
-## продолжение. Если сцена запущена напрямую, начинается новая партия со случайным зерном.
+## Запрос решения показывает режим взаимодействия ([ModeRegistry]); виды без своего
+## режима показывает общая панель решения (запасной путь: в обычной партии таких нет).
+## Бой и орбитальный удар показывает постановка на карте ([CombatStage]) вместе
+## с интерфейсом боя ([CombatHud]). Партия берётся из [Launch]: новая или продолжение.
+## Если сцена запущена напрямую, начинается новая партия со случайным зерном.
 
-## Расстояние камеры, когда она подлетает к системе раскрытого приказа.
-const REVEAL_DISTANCE := 34.0
+## Сколько секунд показывать карту вокруг боя по кнопке «Отступить».
+const RETREAT_PREVIEW := 2.5
 
 @onready var client: GameClient = $GameClient
 @onready var map: SectorMap = $SectorMap
+@onready var stage: CombatStage = $CombatStage
 @onready var hud: Hud = $Hud
 
 var modes: ModeRegistry
@@ -18,10 +21,15 @@ var current_mode: InteractionMode
 ## Кто показал запросы каждого вида: имя режима или `panel`. Для тестов.
 var handled: Dictionary = {}
 
+var _preview_serial := 0
+
 
 func _ready() -> void:
 	Texts.ensure_loaded()
 	map.names = client.names
+	hud.names = client.names
+	hud.content = client.content()
+	stage.setup(map, client)
 	var context := ModeContext.new()
 	context.client = client
 	context.map = map
@@ -29,9 +37,11 @@ func _ready() -> void:
 	context.bar = hud.mode_bar
 	context.labels = client.labels
 	context.names = client.names
-	context.content = JSON.parse_string(StarsSession.content())
+	context.content = client.content()
 	context.choose = _choose
 	context.restart_order = client.restart_order
+	context.stage = stage
+	context.combat_hud = hud.combat_hud
 	modes = ModeRegistry.new(context)
 
 	client.view_changed.connect(_on_view_changed)
@@ -39,9 +49,7 @@ func _ready() -> void:
 	client.decision_requested.connect(_on_decision_requested)
 	client.decision_closed.connect(_on_decision_closed)
 	client.bot_thinking.connect(_on_bot_thinking)
-	client.game_over.connect(func(result: Dictionary) -> void:
-		_finish_mode()
-		hud.show_game_over(result, client.names))
+	client.game_over.connect(_on_game_over)
 	client.failed.connect(hud.toast)
 	var panel := hud.decision_panel
 	panel.option_chosen.connect(_choose)
@@ -51,6 +59,15 @@ func _ready() -> void:
 	hud.skip_pressed.connect(client.queue.skip)
 	hud.overview_pressed.connect(func() -> void: map.rig.overview())
 	hud.menu_pressed.connect(_on_menu)
+	hud.new_game_pressed.connect(_on_new_game)
+	hud.log_hovered.connect(_on_log_hovered)
+	hud.log_clicked.connect(_on_log_clicked)
+	hud.combat_hud.retreat_hovered.connect(_on_retreat_preview)
+	stage.opened.connect(_on_stage_opened)
+	stage.closed.connect(_on_stage_closed)
+	stage.map_toggled.connect(func(open: bool) -> void:
+		hud.combat_hud.set_map_open(open)
+		hud.refit_bars())
 	map.target_clicked.connect(_on_target_clicked)
 	map.target_hovered.connect(_on_target_hovered)
 	map.rig.right_clicked.connect(_cancel)
@@ -72,16 +89,64 @@ func _start() -> void:
 
 
 func _on_view_changed(view: Dictionary) -> void:
-	map.show_view(view, false)
+	# Постановка первой: она задаёт места фигур в строю, карта сверяет фигуры уже с ними.
+	# Самый первый вид (в том числе продолжение посреди боя) сначала строит поле.
+	var first := map.view.is_empty()
+	if first:
+		map.show_view(view, true)
+	stage.show_view(view, first)
+	map.show_view(view, first)
 	hud.update_view(view, client.names)
 
 
 func _on_event_presented(event: Dictionary, line: String, duration: float, instant: bool) -> void:
 	map.present_event(event, duration, instant)
-	if not line.is_empty():
-		hud.add_log(line, event)
+	stage.present_event(event, duration, instant)
+	hud.add_log(line, event)
+	_present_combat_event(event)
 	if not instant:
-		EventCues.present(event, map, client)
+		EventCues.present(event, map, client, hud)
+
+
+## События боя в интерфейсе боя: раскрытая карта, раунд, итог.
+var _strike_ships := 0
+
+
+func _present_combat_event(event: Dictionary) -> void:
+	var combat_hud := hud.combat_hud
+	if not combat_hud.is_open():
+		return
+	match String(event.get("event", "")):
+		"combat_card_revealed":
+			combat_hud.reveal_card(int(event["seat"]), String(event["card"]))
+		"execution_round_started":
+			combat_hud.set_round(int(event["round"]))
+		"combat_decided":
+			combat_hud.show_outcome(stage.outcome)
+		"orbital_strike_started":
+			_strike_ships = (event["ships"] as Array).size()
+			combat_hud.strike_info(int(event["seat"]), _strike_ships)
+		"dice_rolled":
+			if stage.kind == "strike":
+				combat_hud.strike_info(int(event["seat"]), _strike_ships, (event["faces"] as Array).size())
+		"orbital_strike_ended":
+			combat_hud.show_note(tr("ui.strike_done"),
+				Texts.fmt("ui.strike_damage", {"damage": int(event["damage"])}))
+		"retreat_impossible":
+			map.float_text(map.area_center(int(event["area"])),
+				tr("retreat_blocked." + String(event.get("reason", "no_area"))), Color(1.0, 0.6, 0.5), 2.0)
+
+
+func _on_stage_opened(kind: String) -> void:
+	hud.combat_hud.open(kind, stage.area, stage.seats, stage.attacker, client.human_seat(),
+		client.names, client.content())
+	hud.combat_hud.update(client.shown_view)
+	hud.set_combat(true)
+
+
+func _on_stage_closed() -> void:
+	hud.combat_hud.close()
+	hud.set_combat(false)
 
 
 func _on_decision_requested(request: Dictionary) -> void:
@@ -91,6 +156,9 @@ func _on_decision_requested(request: Dictionary) -> void:
 	if mode != current_mode:
 		_finish_mode()
 	current_mode = mode
+	# Решение вне боя посреди постановки (лишние отряды после отступления): карта вокруг.
+	if stage.is_active() and (mode == null or mode.mode_name() != "combat"):
+		stage.open_map()
 	if mode == null:
 		handled[kind] = "panel"
 		hud.decision_panel.show_request(request, client.view, client.labels)
@@ -109,6 +177,14 @@ func _on_bot_thinking(active: bool) -> void:
 	hud.set_thinking(active)
 	if active:
 		_finish_mode()
+
+
+func _on_game_over(result: Dictionary) -> void:
+	_finish_mode()
+	hud.show_game_over(result, client.names)
+	# Оконченную партию продолжать незачем.
+	if client.autosave and FileAccess.file_exists(GameClient.AUTOSAVE_PATH):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(GameClient.AUTOSAVE_PATH))
 
 
 func _finish_mode() -> void:
@@ -136,6 +212,42 @@ func _on_target_hovered(target: Dictionary) -> void:
 	hud.show_info(text)
 
 
+## Наведение на строку журнала: вспыхивает то, о чём строка (система, область, отряд).
+func _on_log_hovered(event: Dictionary) -> void:
+	if event.is_empty():
+		return
+	map.flash(EventRefs.of(event, client.shown_view), 1.2)
+
+
+## Щелчок по строке журнала: камера к месту события, если его не видно.
+func _on_log_clicked(event: Dictionary) -> void:
+	if event.is_empty() or stage.is_active():
+		return
+	var point: Variant = EventRefs.point(event, map)
+	if point != null:
+		map.ensure_visible(point)
+
+
+## Кнопка «Отступить» в бою: на время показать карту вокруг и куда отступили бы свои.
+func _on_retreat_preview(areas: Array) -> void:
+	if areas.is_empty() or not stage.is_active() or stage.is_map_open():
+		return
+	_preview_serial += 1
+	var serial := _preview_serial
+	stage.open_map()
+	map.add_highlight({"areas": areas}, "option")
+	await get_tree().create_timer(RETREAT_PREVIEW).timeout
+	if serial != _preview_serial or not stage.is_active():
+		return
+	if current_mode != null and current_mode.is_ready() and current_mode.mode_name() == "combat" \
+			and String(current_mode.request.get("decision", "")) == "retreat":
+		return
+	stage.close_map()
+	map.clear_highlight()
+	if current_mode != null and current_mode.is_ready():
+		current_mode.show()
+
+
 func _cancel() -> void:
 	if current_mode != null and current_mode.is_ready():
 		current_mode.cancel()
@@ -146,13 +258,27 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	var keycode := (event as InputEventKey).keycode
 	if keycode == KEY_ESCAPE:
-		_cancel()
+		if hud.faction_panel.visible:
+			hud.faction_panel.visible = false
+		else:
+			_cancel()
 		get_viewport().set_input_as_handled()
 	elif current_mode != null and current_mode.is_ready() and current_mode.handle_key(keycode):
 		get_viewport().set_input_as_handled()
 
 
 func _on_menu() -> void:
-	if client.is_running() and client.autosave:
+	if client.is_running() and client.autosave and not client.view.get("finished", false):
 		client.save_to(GameClient.AUTOSAVE_PATH)
 	get_tree().change_scene_to_file(Launch.MENU_SCENE)
+
+
+## Новая партия с теми же местами и новым зерном.
+func _on_new_game() -> void:
+	var seats: Array = Launch.config.get("seats", [])
+	if seats.is_empty():
+		var human := client.human_seat()
+		for player: Dictionary in client.view.get("players", []):
+			seats.append("human" if int(player["seat"]) == human else "random")
+	Launch.new_game({"seed": randi(), "seats": seats})
+	get_tree().reload_current_scene()

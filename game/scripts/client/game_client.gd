@@ -41,6 +41,7 @@ var request: Dictionary = {}
 var can_restart_order := false
 var queue: EventQueue
 
+var _content: Dictionary = {}
 var _bot_wait := 0.0
 var _game_over_sent := false
 var _thinking := false
@@ -80,6 +81,13 @@ func _after_start(answer_text: String) -> String:
 	view_changed.emit(shown_view)
 	queue.push(JSON.parse_string(session.take_events()), view)
 	return ""
+
+
+## Данные игры из моста (`StarsSession.content()`): фракции, отряды, карты.
+func content() -> Dictionary:
+	if _content.is_empty():
+		_content = JSON.parse_string(StarsSession.content())
+	return _content
 
 
 func is_running() -> bool:
