@@ -4,7 +4,8 @@ extends PanelContainer
 ## заставка перед боем, язык), графика (качество, вертикальная синхронизация, окно,
 ## масштаб интерфейса), звук (громкость общая, музыки, эффектов, интерфейса), управление
 ## (чувствительность камеры, сдвиг у края экрана, клавиши). Каждое изменение сразу
-## применяется и сохраняется ([Settings]).
+## применяется и сохраняется ([Settings]). Внизу — снова показать подсказки первой партии
+## и сбросить все настройки (второе нажатие подтверждает).
 
 signal closed
 
@@ -75,6 +76,33 @@ func _build() -> void:
 		_tabs.set_tab_title(index, tr(["settings.tab_game", "settings.tab_graphics", "settings.tab_audio",
 			"settings.tab_controls"][index]))
 	_tabs.current_tab = clampi(tab, 0, _tabs.get_tab_count() - 1)
+	var footer := HBoxContainer.new()
+	footer.add_theme_constant_override("separation", 10)
+	column.add_child(footer)
+	var replay := Button.new()
+	replay.name = "ResetHintsButton"
+	replay.text = tr("settings.reset_hints")
+	replay.tooltip_text = tr("settings.reset_hints_tip")
+	replay.pressed.connect(func() -> void:
+		Tutorial.reset_hints()
+		Settings.set_value("interface", "hints", true)
+		_build())
+	footer.add_child(replay)
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	footer.add_child(spacer)
+	var reset := Button.new()
+	reset.name = "ResetButton"
+	reset.text = tr("settings.reset")
+	reset.pressed.connect(func() -> void:
+		# Второе нажатие подтверждает: настройки сбрасываются все сразу.
+		if not reset.has_meta("armed"):
+			reset.set_meta("armed", true)
+			reset.text = tr("settings.reset_confirm")
+			return
+		Settings.reset_to_defaults()
+		_build())
+	footer.add_child(reset)
 
 
 func _grid(tab_name: String) -> GridContainer:
@@ -148,6 +176,9 @@ func _game_tab() -> Control:
 	language.item_selected.connect(func(index: int) -> void:
 		Settings.set_value("interface", "locale", locales[index]))
 	_row(grid, "settings.language", language)
+	var hints := _toggle("interface", "hints")
+	hints.toggled.connect(func(_on: bool) -> void: Settings.set_value("interface", "first_game", false))
+	_row(grid, "settings.hints", hints, tr("settings.hints_tip"))
 	return grid
 
 

@@ -306,7 +306,10 @@ func add_restart_action() -> void:
 func add_option_action(index: int, text := "", tooltip := "") -> Button:
 	var option: Dictionary = options()[index]
 	var label := text if not text.is_empty() else ctx.labels.option_label(option, request, view)
-	return ctx.bar.add_action(label, tooltip, func() -> void: submit(index))
+	var button := ctx.bar.add_action(label, tooltip, func() -> void: submit(index))
+	# По номеру варианта обучение находит кнопку совета.
+	button.set_meta("option", index)
+	return button
 
 
 ## Активные кнопки полосы как цели для тестов (без «начать заново»).

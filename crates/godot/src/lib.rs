@@ -64,6 +64,22 @@ fn gstring(text: &str) -> GString {
     GString::from(text)
 }
 
+/// Выполнить вызов ядра, поймав панику: вместо падения — ошибка `internal` в JSON.
+fn guarded(call: impl FnOnce() -> String) -> String {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(call)) {
+        Ok(answer) => answer,
+        Err(payload) => {
+            let message = payload
+                .downcast_ref::<&str>()
+                .map(|text| (*text).to_owned())
+                .or_else(|| payload.downcast_ref::<String>().cloned())
+                .unwrap_or_else(|| "unknown failure".to_owned());
+            godot_error!("rules core failure: {message}");
+            error_json("internal", &message)
+        }
+    }
+}
+
 /// Партия для клиента: место человека, боты, события и сохранение. Все методы обмениваются
 /// строками JSON; форматы описаны в `docs/client.md`, разбор и сборка — в `host.rs`.
 #[derive(GodotClass)]
@@ -74,9 +90,11 @@ struct StarsSession {
 }
 
 impl StarsSession {
+    /// Вызов партии. Паника ядра не уходит в движок: клиент получает ошибку `internal`
+    /// с понятным текстом и показывает её игроку, подробности остаются в журнале Godot.
     fn with_host(&mut self, call: impl FnOnce(&mut Host) -> String) -> GString {
         match self.host.as_mut() {
-            Some(host) => gstring(&call(host)),
+            Some(host) => gstring(&guarded(|| call(host))),
             None => gstring(&error_json("no_game", "start or resume a game first")),
         }
     }
@@ -98,14 +116,18 @@ impl StarsSession {
     /// "factions"?, "first_player"?}`. Ответ `{"ok": true}` или ошибка.
     #[func]
     fn start(&mut self, config: GString) -> GString {
-        let host = Host::start(content(), &config.to_string());
+        let config = config.to_string();
+        let host = std::panic::catch_unwind(|| Host::start(content(), &config))
+            .unwrap_or_else(|_| Err("internal failure while starting the game".to_owned()));
         self.install(host, "config")
     }
 
     /// Продолжить партию из строки, которую вернул [`StarsSession::save`].
     #[func]
     fn resume(&mut self, save: GString) -> GString {
-        let host = Host::resume(content(), &save.to_string());
+        let save = save.to_string();
+        let host = std::panic::catch_unwind(|| Host::resume(content(), &save))
+            .unwrap_or_else(|_| Err("internal failure while loading the save".to_owned()));
         self.install(host, "save")
     }
 
@@ -156,6 +178,15 @@ impl StarsSession {
             return gstring(&error_json("index", "negative option index"));
         };
         self.with_host(|host| host.submit_option(index))
+    }
+
+    /// Подсказка обучения: номер варианта текущего запроса, который выбрал бы бот
+    /// уровня «обычный» за человека, или `-1`. См. `Host::suggest`.
+    #[func]
+    fn suggest(&self) -> i64 {
+        self.host.as_ref().map_or(-1, |host| {
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| host.suggest())).unwrap_or(-1)
+        })
     }
 
     /// Начать текущий приказ человека заново (его перемещения и покупки отменяются), когда

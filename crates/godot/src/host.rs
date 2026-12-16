@@ -20,6 +20,10 @@ use stars_core::player::Seat;
 use stars_core::session::{Controller, LoggedCommand, Progress, SaveGame, Session};
 use stars_core::{Command, GameConfig, Pending, SetupMode};
 
+/// Соль зерна советчика, чтобы его случайность не совпадала со случайностью бота
+/// на том же месте в другой партии.
+const ADVISOR_SALT: u64 = 0xad71_5e00;
+
 /// Кто сидит на месте: человек за этим клиентом или бот заданного вида.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SeatKind {
@@ -75,6 +79,8 @@ struct ClientSave {
 #[derive(Debug)]
 pub struct Host {
     session: Session,
+    /// Данные игры: нужны советчику обучения ([`Host::suggest`]).
+    content: Arc<Content>,
     seats: Vec<SeatKind>,
     human: Seat,
 }
@@ -160,9 +166,10 @@ impl Host {
         };
         let controllers = controllers(&content, &seats, config.seed, &[]);
         let session =
-            Session::start(content, game_config, controllers).map_err(|e| e.to_string())?;
+            Session::start(content.clone(), game_config, controllers).map_err(|e| e.to_string())?;
         Ok(Self {
             session,
+            content,
             seats,
             human,
         })
@@ -174,9 +181,10 @@ impl Host {
         let (seats, human) = parse_seats(&save.seats)?;
         let controllers = controllers(&content, &seats, save.game.config.seed, &save.game.commands);
         let session =
-            Session::resume(content, &save.game, controllers).map_err(|e| e.to_string())?;
+            Session::resume(content.clone(), &save.game, controllers).map_err(|e| e.to_string())?;
         Ok(Self {
             session,
+            content,
             seats,
             human,
         })
@@ -286,6 +294,33 @@ impl Host {
         }
     }
 
+    /// Подсказка для обучения: номер варианта текущего запроса человека, который выбрал бы
+    /// за него бот уровня «обычный», или `-1`, если запроса нет. Бот видит то же, что
+    /// человек (вид партии его места), и не трогает случайность партии: его зерно
+    /// выводится из зерна партии, места и числа уже принятых человеком решений, поэтому
+    /// подсказка на одном и том же решении всегда одна и та же. Решает бот, клиент только
+    /// подсвечивает вариант; игрок волен выбрать другой.
+    pub fn suggest(&self) -> i64 {
+        let Some(request) = self.session.request(self.human) else {
+            return -1;
+        };
+        let view = self.session.view(self.human);
+        let made = decisions_of(self.session.log(), self.human);
+        let mut advisor = BotKind::Normal.resume(
+            &self.content,
+            self.session.config().seed ^ ADVISOR_SALT,
+            self.human.0,
+            made,
+        );
+        let command = advisor.decide(&request, &view);
+        request
+            .options
+            .iter()
+            .position(|option| *option == command)
+            .and_then(|index| i64::try_from(index).ok())
+            .unwrap_or(-1)
+    }
+
     /// Начать текущий приказ человека заново: его перемещения и покупки отменяются.
     /// Доступно, когда `status().can_restart_order`. Ответ как у [`Host::submit`]; вид партии
     /// и запрос клиент берёт заново.
@@ -345,6 +380,38 @@ mod tests {
             &format!(r#"{{"seed": {seed}, "seats": ["human", "random"]}}"#),
         )
         .unwrap()
+    }
+
+    /// Подсказка обучения всегда указывает на допустимый вариант, повторяется на том же
+    /// решении и не меняет партию; партия, где человек слушает подсказки, доходит до конца.
+    #[test]
+    fn suggestions_are_legal_and_stable() {
+        let mut host = Host::start(
+            content(),
+            r#"{"seed": 7, "seats": ["human", "easy"], "factions": ["wardens", "choir"]}"#,
+        )
+        .unwrap();
+        assert!(!host.take_events().is_empty());
+        for _ in 0..20_000 {
+            let status: Value = serde_json::from_str(&host.status()).unwrap();
+            if status["finished"] == true {
+                assert_eq!(host.suggest(), -1);
+                return;
+            }
+            if status["bot_to_move"] == true {
+                host.step_bot();
+                continue;
+            }
+            let before = host.save();
+            let index = host.suggest();
+            assert!(index >= 0, "no suggestion for {}", host.request());
+            assert_eq!(host.suggest(), index);
+            assert_eq!(host.save(), before, "a suggestion must not change the game");
+            let answer: Value =
+                serde_json::from_str(&host.submit_option(usize::try_from(index).unwrap())).unwrap();
+            assert_eq!(answer["ok"], true, "{answer}");
+        }
+        panic!("the game did not end");
     }
 
     /// Сыграть партию до конца: человек выбирает первый вариант. Возвращает число ответов

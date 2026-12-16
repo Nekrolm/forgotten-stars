@@ -427,6 +427,7 @@ func net_cue(text: String) -> void:
 func show_connection(state: String, reason := "") -> void:
 	var label: Label = _net_overlay.get_node("Column/Text")
 	var spinner: Label = _net_overlay.get_node("Column/Spinner")
+	spinner.text = "• • •"
 	match state:
 		"lost":
 			label.text = tr("net.reconnecting")
@@ -447,6 +448,29 @@ func show_connection(state: String, reason := "") -> void:
 
 func net_overlay() -> Control:
 	return _net_overlay
+
+
+## Сбой, после которого партию здесь не продолжить (мост не начал партию, ответ ядра
+## не разобрать): понятное сообщение без технических подробностей и кнопка в главное меню.
+## Подробности пишутся в журнал Godot (`user://logs/godot.log`).
+func show_error(text: String) -> void:
+	push_error("game error: " + text)
+	var label: Label = _net_overlay.get_node("Column/Text")
+	label.text = tr("ui.error_title")
+	var spinner: Label = _net_overlay.get_node("Column/Spinner")
+	spinner.text = Texts.fmt("ui.error_details", {"message": text.left(160),
+		"path": ProjectSettings.globalize_path("user://logs")})
+	spinner.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	spinner.custom_minimum_size = Vector2(420, 0)
+	spinner.visible = true
+	_net_overlay.visible = true
+	_net_overlay.reset_size()
+	var screen := get_viewport().get_visible_rect().size
+	_net_overlay.position = ((screen - _net_overlay.get_combined_minimum_size()) / 2.0).round()
+
+
+func is_error_shown() -> bool:
+	return _net_overlay.visible and _net_overlay.get_node("Column/Text").text == tr("ui.error_title")
 
 
 func _build_net_overlay() -> void:

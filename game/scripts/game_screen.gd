@@ -21,6 +21,8 @@ const BAR_CLOSERS := ["combat_started", "orbital_strike_started", "order_resolve
 
 var modes: ModeRegistry
 var animator: MapAnimator
+## Подсказки обучения и первой партии.
+var tutor: Tutor
 ## Скорость, выбранная кнопками верхней строки (множится на скорость из настроек).
 var _hud_speed := 1.0
 ## Режим, который показывает текущий или последний запрос, или `null`.
@@ -65,6 +67,7 @@ func _ready() -> void:
 	client.bot_thinking.connect(_on_bot_thinking)
 	client.game_over.connect(_on_game_over)
 	client.failed.connect(hud.toast)
+	client.fatal.connect(_on_fatal)
 	client.net_notice.connect(_on_net_notice)
 	client.presence_changed.connect(hud.set_presence)
 	client.connection_changed.connect(_on_connection_changed)
@@ -94,15 +97,27 @@ func _ready() -> void:
 	map.target_hovered.connect(_on_target_hovered)
 	map.rig.right_clicked.connect(_cancel)
 	hud.set_thinking(false)
+	tutor = Tutor.new()
+	hud.get_node("Root").add_child(tutor)
+	tutor.setup(_tutor_scope(), client, map, hud, stage)
 	apply_settings()
 	Sound.music("map")
 	_start()
 
 
+## Обучающая партия — подсказки обучения; иначе подсказки первой партии, если они включены.
+func _tutor_scope() -> String:
+	if Launch.self_test:
+		return ""
+	if Launch.tutorial:
+		return "tutorial"
+	return "hints" if bool(Settings.value("interface", "hints")) else ""
+
+
 ## Скорость показа и пауза ботов из настроек (вместе со скоростью верхней строки).
 func apply_settings() -> void:
 	client.queue.speed = _hud_speed * float(Settings.value("game", "anim_speed"))
-	client.bot_delay = float(Settings.value("game", "bot_pause"))
+	client.bot_delay = 0.0 if Launch.self_test else float(Settings.value("game", "bot_pause"))
 
 
 func _start() -> void:
@@ -117,15 +132,29 @@ func _start() -> void:
 			config = {"seed": randi(), "seats": ["human", "normal"]}
 		error = client.start_new(config)
 	if not error.is_empty():
-		hud.toast(error)
+		hud.show_error(error)
+		return
+	tutor.on_start()
 
 
 func _process(_delta: float) -> void:
+	if Launch.self_test:
+		client.queue.skip()
 	if client.remote:
 		hud.update_timers(client.timers, client.human_seat())
 
 
 ## Сетевая партия: игрок отключился, за него ходит бот, вернулся, вышло время.
+## Сбой ядра: понятное сообщение и кнопка в меню. Автосохранение не трогается: оно
+## записано до сбоя, и «Продолжить» попробует снова.
+func _on_fatal(message: String) -> void:
+	_finish_mode()
+	hud.show_error(message)
+	if Launch.self_test:
+		printerr("self-test: failure: ", message)
+		get_tree().quit(1)
+
+
 func _on_net_notice(notice: Dictionary) -> void:
 	var kind := String(notice.get("kind", ""))
 	if kind == "error":
@@ -174,6 +203,7 @@ func _on_event_presented(event: Dictionary, line: String, duration: float, insta
 	# Подсказка прежнего решения не висит, пока очередь показывает уже другое.
 	if String(event.get("event", "")) in BAR_CLOSERS and current_mode != null and not current_mode.is_ready():
 		_finish_mode()
+	tutor.on_event(event)
 	if not instant:
 		EventCues.present(event, map, client, hud)
 		Sound.play(EventSteps.sound_for(event, map, client.human_seat()))
@@ -245,9 +275,13 @@ func _on_decision_requested(request: Dictionary) -> void:
 		return
 	handled[kind] = mode.mode_name()
 	mode.begin(request, client.view)
+	tutor.on_decision(request)
+	if Launch.self_test:
+		_self_test_answer.call_deferred(request)
 
 
 func _on_decision_closed() -> void:
+	tutor.on_decision_closed()
 	hud.decision_panel.close()
 	if current_mode != null:
 		current_mode.suspend()
@@ -263,6 +297,16 @@ func _on_game_over(result: Dictionary) -> void:
 	_finish_mode()
 	Sound.music("menu")
 	hud.show_game_over(result, client.names)
+	tutor.on_game_over()
+	# Подсказки первой партии выключаются после первой доигранной партии.
+	if not Launch.tutorial and bool(Settings.value("interface", "first_game")):
+		Settings.set_value("interface", "first_game", false)
+		Settings.set_value("interface", "hints", false)
+	if Launch.self_test:
+		print("self-test: game over after %d rounds, result %s" % [int(client.view.get("round", 0)),
+			JSON.stringify(result)])
+		get_tree().quit(0)
+		return
 	# Оконченную партию продолжать незачем.
 	if client.autosave and FileAccess.file_exists(GameClient.AUTOSAVE_PATH):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(GameClient.AUTOSAVE_PATH))
@@ -274,6 +318,14 @@ func _finish_mode() -> void:
 	if current_mode != null:
 		current_mode.finish()
 	current_mode = null
+
+
+## Самопроверка: ответить советом ядра (или первым вариантом, если совета нет).
+func _self_test_answer(request: Dictionary) -> void:
+	if client.request != request:
+		return
+	var index := int(client.session.suggest()) if client.session.has_method("suggest") else -1
+	_choose(maxi(index, 0))
 
 
 func _choose(index: int) -> bool:
