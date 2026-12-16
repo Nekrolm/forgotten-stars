@@ -257,7 +257,7 @@ fn loot_the_dead_borrows_icons_from_the_enemy_deck() {
     );
     let scrapper = a.scenario.unit(CLANS, "scrapper", a.xerith);
     a.scenario.unit(REMNANT, "glass_husk", a.urquen);
-    a.scenario.script_dice("oo");
+    a.scenario.script_dice("dd");
     a.scenario.script_dice("dd");
     a.scenario.script_dice("m");
     clans_attack(&mut a, &[scrapper]);
@@ -274,6 +274,11 @@ fn loot_the_dead_borrows_icons_from_the_enemy_deck() {
     assert_eq!((side.borrowed.offence, side.borrowed.defence), (2, 1));
     // Карта вернулась в колоду противника.
     assert_eq!(a.scenario.state().player(REMNANT).combat_deck_size(), 1);
+    // Урона нет ни у кого; со вторым раундом исполнения чужие значки пропадают.
+    let events = kinds(&a.scenario.play(REMNANT, Command::Done));
+    assert!(events.contains(&EventKind::ExecutionRoundStarted { round: 2 }));
+    let combat = a.scenario.state().combat().unwrap();
+    assert!(combat.side(Role::Attacker).borrowed.is_empty());
 }
 
 #[test]
