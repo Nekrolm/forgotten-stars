@@ -228,6 +228,11 @@ impl SetupFrame {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) fn hand_for_test(&mut self, seat: Seat) -> &mut SetupHand {
+        self.hand_mut(seat)
+    }
+
     fn current(&self) -> Seat {
         self.queue[self.next]
     }

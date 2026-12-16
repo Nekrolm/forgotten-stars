@@ -496,12 +496,13 @@ fn city_options(content: &Content, state: &GameState, seat: Seat, cost: u8) -> V
         .collect()
 }
 
-/// Соперники, у которых есть что отнять: хотя бы один жетон ресурса.
+/// Соперники в партии, у которых есть что отнять: хотя бы один жетон ресурса. Выбывший
+/// жетоны держит, но в партии больше не участвует.
 fn shakedown_victims(state: &GameState, seat: Seat) -> Vec<Seat> {
     state
         .players
         .iter()
-        .filter(|player| player.seat != seat)
+        .filter(|player| player.seat != seat && state.round().is_active(player.seat))
         .filter(|player| {
             crate::economy::AssetKind::ALL
                 .into_iter()

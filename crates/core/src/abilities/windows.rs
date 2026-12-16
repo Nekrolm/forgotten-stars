@@ -232,12 +232,12 @@ pub(crate) fn storm_window(
         storm,
         direction,
     };
+    // Одновременные эффекты вне боя разыгрываются от первого игрока по часовой стрелке.
     let seats: Vec<Seat> = ctx
         .state
-        .players
-        .iter()
-        .map(|player| player.seat)
-        .filter(|&seat| seat != mover && ctx.state.round().is_active(seat))
+        .turn_order()
+        .into_iter()
+        .filter(|&seat| seat != mover)
         .collect();
     let offers = scheme_offers(
         ctx.content,

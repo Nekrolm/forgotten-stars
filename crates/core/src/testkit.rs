@@ -55,6 +55,28 @@ pub fn pair(first: &str, second: &str) -> Game {
     Game::start(content(), &config).expect("pair starts").0
 }
 
+/// Партия на троих или четверых по готовой раскладке: первая фракция на месте 0 ходит первой.
+pub fn preset(factions: &[&str]) -> Game {
+    let config = GameConfig {
+        factions: factions.iter().map(|&f| f.to_owned()).collect(),
+        setup: String::new(),
+        ..duel_config()
+    };
+    Game::start(content(), &config).expect("preset starts").0
+}
+
+/// Партия с полной процедурой подготовки: первым ходит `first`.
+pub fn full_setup(factions: &[&str], first: Seat, seed: u64) -> Game {
+    let config = GameConfig {
+        seed,
+        first_player: Some(first),
+        ..GameConfig::full(seed, factions)
+    };
+    Game::start(content(), &config)
+        .expect("full setup starts")
+        .0
+}
+
 pub fn duel_state() -> GameState {
     duel().state().clone()
 }
@@ -73,6 +95,32 @@ impl Scenario {
         Self {
             game: pair(first, second),
         }
+    }
+
+    /// Партия на троих или четверых по готовой раскладке, см. [`preset`].
+    pub fn preset(factions: &[&str]) -> Self {
+        Self {
+            game: preset(factions),
+        }
+    }
+
+    /// Партия с полной подготовкой, см. [`full_setup`].
+    pub fn full(factions: &[&str], first: Seat, seed: u64) -> Self {
+        Self {
+            game: full_setup(factions, first, seed),
+        }
+    }
+
+    /// Рука игрока в идущей подготовке.
+    pub fn setup_hand_mut(&mut self, seat: Seat) -> &mut crate::flow::SetupHand {
+        self.state_mut()
+            .stack
+            .iter_mut()
+            .find_map(|frame| match frame {
+                Frame::Setup(setup) => Some(setup.hand_for_test(seat)),
+                _ => None,
+            })
+            .expect("setup in progress")
     }
 
     /// Партия на поле раскладки без единой фигуры, без целей и без боевых карт: бой идёт
