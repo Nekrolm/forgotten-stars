@@ -82,4 +82,83 @@ mod tests {
         assert!(en.contains_key("ui.new_game"));
         assert!(flat("xx").is_none());
     }
+
+    /// Строковые литералы вида `таблица.ключ` из исходников клиента и моста.
+    fn source_literals() -> Vec<String> {
+        fn walk(dir: &std::path::Path, out: &mut String) {
+            for entry in std::fs::read_dir(dir).expect("каталог исходников") {
+                let path = entry.expect("запись каталога").path();
+                if path.is_dir() {
+                    walk(&path, out);
+                } else if path
+                    .extension()
+                    .is_some_and(|ext| ext == "gd" || ext == "tscn" || ext == "rs")
+                {
+                    out.push_str(&std::fs::read_to_string(&path).expect("исходник читается"));
+                }
+            }
+        }
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let mut text = String::new();
+        for dir in ["game/scripts", "game/scenes", "crates/godot/src"] {
+            walk(&root.join(dir), &mut text);
+        }
+        text.split('"')
+            .skip(1)
+            .step_by(2)
+            .filter(|literal| {
+                literal.contains('.')
+                    && literal.chars().all(|c| {
+                        c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '.'
+                    })
+            })
+            .map(str::to_owned)
+            .collect()
+    }
+
+    /// Ключи интерфейса и справочника, которые клиент не использует, не копятся: ключ
+    /// встречается в исходниках целиком или его начало (`"ui.role_" + ...`) — частью
+    /// составного ключа. Таблицы с ключами по данным и событиям ядра проверяют другие тесты.
+    #[test]
+    fn interface_keys_are_used() {
+        let en = flat("en").unwrap();
+        let literals = source_literals();
+        let unused: Vec<&String> = en
+            .keys()
+            .filter(|key| {
+                ["ui.", "rules.", "settings.", "action."]
+                    .iter()
+                    .any(|table| key.starts_with(table))
+            })
+            .filter(|key| {
+                // Подсказка `<ключ>_tip` к используемому ключу: `tr(key + "_tip")`.
+                let base = key.strip_suffix("_tip").unwrap_or(key);
+                !literals.iter().any(|literal| {
+                    literal == *key
+                        || literal == base
+                        || ((literal.ends_with('_') || literal.ends_with('.'))
+                            && key.starts_with(literal.as_str()))
+                })
+            })
+            .collect();
+        assert!(unused.is_empty(), "неиспользуемые ключи: {unused:?}");
+    }
+
+    /// Ключи из исходников, которых нет в файлах текстов: игрок увидел бы сырой ключ.
+    #[test]
+    fn interface_keys_exist() {
+        let en = flat("en").unwrap();
+        let missing: Vec<String> = source_literals()
+            .into_iter()
+            .filter(|literal| {
+                ["ui.", "rules.", "settings."]
+                    .iter()
+                    .any(|table| literal.starts_with(table))
+                    && !literal.ends_with('_')
+                    && !literal.ends_with('.')
+            })
+            .filter(|literal| !en.contains_key(literal))
+            .collect();
+        assert!(missing.is_empty(), "нет текстов для ключей: {missing:?}");
+    }
 }

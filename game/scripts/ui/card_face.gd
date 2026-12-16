@@ -23,7 +23,12 @@ const TITLE_COLOR := Color(0.98, 0.94, 0.84)
 const TEXT_COLOR := Color(0.88, 0.89, 0.93)
 const DIM_COLOR := Color(0.64, 0.66, 0.74)
 const PAPER := Color(0.075, 0.08, 0.11, 0.98)
-const ART_HEIGHTS := [104.0, 50.0, 62.0, 0.0]
+## Наименьшая высота картинки; картинка забирает всё место, которое не занял текст.
+const ART_HEIGHTS := [44.0, 26.0, 30.0, 0.0]
+## Название переносится не больше чем на столько строк; в узкой карточке оно в одну строку
+## и при нехватке места набирается мельче (до [constant TITLE_MIN_SIZE]).
+const TITLE_LINES := [3, 2, 2, 1]
+const TITLE_MIN_SIZE := 9
 const TITLE_SIZES := [17, 13, 12, 12]
 const TEXT_SIZES := [13, 11, 11, 11]
 const ICON_SIZES := [20.0, 15.0, 14.0, 12.0]
@@ -52,6 +57,7 @@ var data: Dictionary = {}
 var _color := Color(0.5, 0.55, 0.7)
 var _marked := false
 var _texts: Array = []
+var _title: Control
 
 ## Карты игры по видам: `combat`, `event`, `upgrade` → идентификатор → запись. Заполняет
 ## [method set_content]; по нему карточки строятся по одному идентификатору.
@@ -96,6 +102,7 @@ static func card_back(faction_id: String, is_chosen := false, back_size := BACK_
 	face.chosen = is_chosen
 	face._color = SectorMap.FACTION_COLORS.get(faction_id, Color(0.5, 0.55, 0.7))
 	face.custom_minimum_size = back_size
+	face.clip_contents = true
 	face.focus_mode = Control.FOCUS_NONE
 	face.mouse_filter = Control.MOUSE_FILTER_PASS
 	face.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
@@ -166,17 +173,25 @@ func _build() -> void:
 	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	column.add_theme_constant_override("separation", 4 if layout == Layout.FULL else 2)
 	margin.add_child(column)
-	column.add_child(_title_row())
+	_title = _title_row()
+	_title.resized.connect(queue_redraw)
+	column.add_child(_title)
 	if layout == Layout.CHIP:
 		column.add_child(_chip_row())
 		return
-	var art := CardArt.make(card, faction, Vector2(0, ART_HEIGHTS[layout]))
+	# У карт событий и улучшений приказов на руке текст длинный: картинка уступает ему место.
+	var art_min: float = ART_HEIGHTS[layout] if type == "combat" or layout != Layout.HAND else 0.0
+	var art := CardArt.make(card, faction, Vector2(0, art_min))
 	art.name = "Art"
+	art.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	column.add_child(art)
+	_add_badges(art)
 	column.add_child(_type_row())
 	var body := HBoxContainer.new()
 	body.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# Свободное место делят картинка и текст; текст прижат к верху своей части.
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.size_flags_stretch_ratio = 1.4 if layout != Layout.MINI else 0.01
 	body.add_theme_constant_override("separation", 5)
 	column.add_child(body)
 	var icons := _icon_column()
@@ -195,7 +210,7 @@ func _build() -> void:
 	elif type == "combat":
 		_combat_text(text_column)
 	else:
-		text_column.add_child(_rich(full_text(), TEXT_SIZES[layout]))
+		text_column.add_child(_rich(full_text(), TEXT_SIZES[layout] - (1 if layout == Layout.HAND else 0)))
 		if type == "event":
 			text_column.add_child(_storm_row())
 
@@ -215,15 +230,19 @@ func _title_row() -> HBoxContainer:
 	title.add_theme_font_size_override("font_size", TITLE_SIZES[layout])
 	title.add_theme_color_override("font_color", TITLE_COLOR)
 	title.add_theme_font_override("font", UiStyle.title_font())
-	if layout == Layout.FULL:
+	if TITLE_LINES[layout] > 1:
 		title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	else:
-		title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		title.clip_text = true
+		title.max_lines_visible = TITLE_LINES[layout]
 	row.add_child(title)
-	var level: Variant = data.get("level")
-	if level != null and layout != Layout.CHIP:
-		row.add_child(_badge("command", str(int(level)), Color(0.8, 0.84, 0.95)))
+	if TITLE_LINES[layout] == 1:
+		# Ширина названия известна заранее: карточка фиксированного размера.
+		var room: float = SIZES[layout].x - 10.0 - 11.0 - 4.0
+		var font_size: int = TITLE_SIZES[layout]
+		while font_size > TITLE_MIN_SIZE and UiStyle.title_font().get_string_size(title.text,
+				HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x > room:
+			font_size -= 1
+		title.add_theme_font_size_override("font_size", font_size)
+		title.clip_text = true
 	return row
 
 
@@ -245,10 +264,30 @@ func _type_row() -> HBoxContainer:
 	label.add_theme_font_size_override("font_size", 12 if layout == Layout.FULL else 10)
 	label.add_theme_color_override("font_color", _color.lightened(0.45))
 	row.add_child(label)
+	return row
+
+
+## Значки уровня и цены в правом верхнем углу картинки.
+func _add_badges(art: Control) -> void:
+	var row := HBoxContainer.new()
+	row.name = "Badges"
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_theme_constant_override("separation", 3)
+	row.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	row.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	row.offset_left = -4
+	row.offset_right = -3
+	row.offset_top = 3
+	var level: Variant = data.get("level")
+	if level != null:
+		row.add_child(_badge("command", str(int(level)), Color(0.8, 0.84, 0.95)))
 	var cost: Variant = data.get("cost")
 	if cost != null:
 		row.add_child(_badge("materiel", str(int(cost)), Glyph.COLORS["materiel"]))
-	return row
+	if row.get_child_count() == 0:
+		row.free()
+		return
+	art.add_child(row)
 
 
 ## Значки уровня и цены: значок и число на тёмной плашке.
@@ -287,7 +326,8 @@ func _icon_column() -> Control:
 	if type != "combat":
 		return null
 	var values: Dictionary = data.get("icons", {})
-	var column := VBoxContainer.new()
+	# Без текста (лавка) значки идут строкой, с текстом — столбцом слева от него.
+	var column: BoxContainer = HBoxContainer.new() if layout == Layout.MINI else VBoxContainer.new()
 	column.name = "Icons"
 	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	column.add_theme_constant_override("separation", 2)
@@ -438,9 +478,9 @@ func _draw() -> void:
 		return
 	# Полоса цвета фракции под названием: карта читается как своя на любом фоне.
 	var band := 3.0 if layout == Layout.FULL else 2.0
-	var y := 26.0 if layout == Layout.FULL else 19.0
-	if layout == Layout.CHIP:
+	if layout == Layout.CHIP or _title == null:
 		return
+	var y := (_title.get_parent() as Control).position.y + _title.position.y + _title.size.y + 1.0
 	draw_rect(Rect2(6, y, size.x - 12, band), Color(_color, 0.55))
 
 

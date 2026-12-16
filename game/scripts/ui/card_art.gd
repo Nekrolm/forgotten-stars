@@ -52,6 +52,9 @@ func _draw() -> void:
 	rng.seed = _seed
 	var w := size.x
 	var h := size.y
+	# Картинка могла уступить всё место тексту: рисовать нечего.
+	if w < 4.0 or h < 4.0:
+		return
 	var base: Color = palette[0]
 	var main: Color = palette[1]
 	var light: Color = palette[2]
