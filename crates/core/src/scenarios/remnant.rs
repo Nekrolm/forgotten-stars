@@ -241,8 +241,12 @@ fn fading_step_lets_the_defender_retreat_a_unit() {
     assert_eq!(gained(&events, REMNANT), (0, 0));
     let (_, _, options) = ability(&a.scenario, REMNANT);
     // Одинаковые отряды взаимозаменяемы: предлагается один из них.
-    assert_eq!(options, [Command::RetreatUnit { unit: husks[0] }, Command::Done]);
-    a.scenario.play(REMNANT, Command::RetreatUnit { unit: husks[0] });
+    assert_eq!(
+        options,
+        [Command::RetreatUnit { unit: husks[0] }, Command::Done]
+    );
+    a.scenario
+        .play(REMNANT, Command::RetreatUnit { unit: husks[0] });
     assert_eq!(
         a.scenario.options(REMNANT),
         [
@@ -420,7 +424,10 @@ fn lucent_tide_moves_light_units_even_into_enemy_areas() {
     let thessin = a.thessin;
     assert!(
         deferred_at(&a.scenario, thessin)
-            || has(&events, |e| matches!(e, EventKind::CombatStarted { area, .. } if *area == thessin))
+            || has(
+                &events,
+                |e| matches!(e, EventKind::CombatStarted { area, .. } if *area == thessin)
+            )
     );
 }
 
@@ -607,7 +614,10 @@ fn still_moment_routs_own_unit_to_prevent_all_damage() {
         area: a.urquen
     }));
     let first = first_round(&events);
-    assert!(!has(&first, |e| matches!(e, EventKind::UnitDestroyed { .. })));
+    assert!(!has(&first, |e| matches!(
+        e,
+        EventKind::UnitDestroyed { .. }
+    )));
 }
 
 #[test]
@@ -656,7 +666,9 @@ fn pale_ward_shifts_offence_to_defence_and_rallies_for_morale() {
         [alternative(0), alternative(1)]
     );
     a.scenario.play(REMNANT, alternative(1));
-    let convert = Command::ConvertDie { from: Face::Offence };
+    let convert = Command::ConvertDie {
+        from: Face::Offence,
+    };
     assert_eq!(
         ability(&a.scenario, REMNANT).2,
         [convert.clone(), Command::Done]
@@ -667,7 +679,10 @@ fn pale_ward_shifts_offence_to_defence_and_rallies_for_morale() {
     let rally = Command::RallyUnit {
         target: unit(routed),
     };
-    assert_eq!(ability(&a.scenario, REMNANT).2, [rally.clone(), Command::Done]);
+    assert_eq!(
+        ability(&a.scenario, REMNANT).2,
+        [rally.clone(), Command::Done]
+    );
     let events = kinds(&a.scenario.play(REMNANT, rally));
     assert!(events.contains(&EventKind::CombatantRallied {
         owner: REMNANT,
@@ -708,7 +723,9 @@ fn keen_edge_lets_the_opponent_choose_between_morale_and_a_routed_unit() {
     remnant_attacks(&mut a, &[bearer]);
     play(&mut a.scenario, REMNANT, "keen_edge");
     a.scenario.play(REMNANT, alternative(0));
-    let convert = Command::ConvertDie { from: Face::Defence };
+    let convert = Command::ConvertDie {
+        from: Face::Defence,
+    };
     a.scenario.play(REMNANT, convert.clone());
     a.scenario.play(REMNANT, convert);
     assert_eq!(dice(&a.scenario, REMNANT), (3, 0, 0));
@@ -801,7 +818,9 @@ fn blinding_flare_forbids_enemy_defence_tokens_in_attack() {
     let mut events = play(&mut a.scenario, REMNANT, "blinding_flare");
     while asked_card_ability(&a.scenario) {
         let request = a.scenario.pending().requests()[0].clone();
-        events.extend(kinds(&a.scenario.play(request.seat, request.options[0].clone())));
+        events.extend(kinds(
+            &a.scenario.play(request.seat, request.options[0].clone()),
+        ));
     }
     assert_eq!(gained(&events, REMNANT), (0, 2));
     assert_eq!(gained(&events, CLANS), (1, 0));
@@ -819,7 +838,9 @@ fn blinding_flare_forbids_nothing_in_defence() {
     let mut events = play(&mut a.scenario, REMNANT, "blinding_flare");
     while asked_card_ability(&a.scenario) {
         let request = a.scenario.pending().requests()[0].clone();
-        events.extend(kinds(&a.scenario.play(request.seat, request.options[0].clone())));
+        events.extend(kinds(
+            &a.scenario.play(request.seat, request.options[0].clone()),
+        ));
     }
     assert_eq!(gained(&events, REMNANT), (0, 0));
     assert_eq!(gained(&events, CLANS), (1, 1));
