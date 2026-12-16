@@ -35,6 +35,7 @@ func _ready() -> void:
 	Texts.ensure_loaded()
 	Settings.apply()
 	Models.set_levels(client.content())
+	CardFace.set_content(client.content())
 	animator = MapAnimator.new()
 	animator.name = "MapAnimator"
 	add_child(animator)

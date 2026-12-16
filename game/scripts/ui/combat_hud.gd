@@ -17,6 +17,7 @@ const FACES := ["offence", "defence", "morale"]
 const SOURCES := ["dice", "tokens", "cards", "units", "reinforcements", "bastion"]
 const HAND_BOTTOM := 34.0
 const DIM := Color(0.62, 0.66, 0.74)
+const HAND_SIZE: Vector2 = CardFace.SIZES[CardFace.Layout.HAND]
 
 ## Сколько места по краям занято другими панелями (журнал справа).
 var reserve_left := 0.0
@@ -101,7 +102,7 @@ func _build_preview(index: int) -> void:
 	for face: String in FACES:
 		var chip := HBoxContainer.new()
 		chip.add_theme_constant_override("separation", 4)
-		chip.add_child(FaceIcon.make(face, 18.0))
+		chip.add_child(Icons.face(face, 18.0))
 		var dash := _label("·", 18)
 		dash.modulate = DIM
 		chip.add_child(dash)
@@ -180,15 +181,15 @@ func _build_side(index: int, side: Dictionary, role: String) -> void:
 		backs.add_theme_constant_override("separation", 3)
 		var count := int(side["hand_size"])
 		for i in count:
-			var back := CardTile.card_back()
+			var back := CardFace.card_back(_faction(seat))
 			back.tooltip_text = tr("ui.card_back_tip")
 			backs.add_child(back)
 		if bool(side["card_chosen"]):
-			var chosen := CardTile.card_back(true)
+			var chosen := CardFace.card_back(_faction(seat), true)
 			chosen.tooltip_text = tr("ui.card_chosen_tip")
 			backs.add_child(chosen)
 			var chosen_label := _label(tr("ui.card_chosen"), 12)
-			chosen_label.modulate = CardTile.CHOSEN_COLOR
+			chosen_label.modulate = CardFace.CHOSEN_COLOR
 			backs.add_child(chosen_label)
 		if backs.get_child_count() > 0:
 			column.add_child(backs)
@@ -196,12 +197,12 @@ func _build_side(index: int, side: Dictionary, role: String) -> void:
 		if seen != null:
 			var seen_row := HBoxContainer.new()
 			seen_row.add_child(_label(tr("ui.card_seen"), 12))
-			seen_row.add_child(CardTile.face_up(_card(String(seen)), true))
+			seen_row.add_child(CardFace.combat(_card(String(seen)), CardFace.Layout.CHIP))
 			column.add_child(seen_row)
 	elif bool(side["card_chosen"]) and side.get("own_chosen_card") != null:
 		var mine := _label(Texts.fmt("ui.card_mine_chosen",
 			{"card": names.combat_card(String(side["own_chosen_card"]))}), 12)
-		mine.modulate = CardTile.CHOSEN_COLOR
+		mine.modulate = CardFace.CHOSEN_COLOR
 		column.add_child(mine)
 
 	var played: Array = side.get("played", [])
@@ -218,7 +219,7 @@ func _table(cards: Array) -> GridContainer:
 	grid.add_theme_constant_override("h_separation", 6)
 	grid.add_theme_constant_override("v_separation", 6)
 	for card: String in cards:
-		grid.add_child(CardTile.face_up(_card(card), true))
+		grid.add_child(CardFace.combat(_card(card), CardFace.Layout.CHIP))
 	return grid
 
 
@@ -227,7 +228,7 @@ func _total_chip(face: String, value: int, sources: Dictionary) -> Control:
 	var chip := HBoxContainer.new()
 	chip.add_theme_constant_override("separation", 4)
 	chip.mouse_filter = Control.MOUSE_FILTER_STOP
-	chip.add_child(FaceIcon.make(face, 18.0))
+	chip.add_child(Icons.face(face, 18.0))
 	chip.add_child(_label(str(value), 18))
 	var parts: Array[String] = []
 	for source: String in SOURCES:
@@ -312,16 +313,15 @@ func _build_hand(combat: Dictionary) -> void:
 		return
 	var chosen: Variant = mine.get("own_chosen_card")
 	for card: String in mine["hand"]:
-		var tile := CardTile.face_up(_card(card))
+		var tile := CardFace.combat(_card(card), CardFace.Layout.HAND)
 		tile.disabled = not _hand_enabled
 		tile.pressed.connect(func() -> void: card_pressed.emit(card))
 		_hand.add_child(tile)
 	if chosen != null:
-		var tile := CardTile.face_up(_card(String(chosen)))
+		var tile := CardFace.combat(_card(String(chosen)), CardFace.Layout.HAND)
 		tile.chosen = true
 		tile.mark(true)
 		tile.disabled = true
-		tile.tooltip_text = tr("combat_card_text." + String(chosen))
 		_hand.add_child(tile)
 	_fit_hand.call_deferred()
 
@@ -329,7 +329,7 @@ func _build_hand(combat: Dictionary) -> void:
 ## Можно ли сейчас выбрать карту с руки.
 func set_hand_enabled(enabled: bool) -> void:
 	_hand_enabled = enabled
-	for tile: CardTile in hand_buttons(true):
+	for tile: CardFace in hand_buttons(true):
 		tile.disabled = not enabled or tile.chosen
 		tile.mark(tile.chosen)
 
@@ -338,7 +338,7 @@ func set_hand_enabled(enabled: bool) -> void:
 func hand_buttons(all := false) -> Array:
 	var result := []
 	for child in _hand.get_children():
-		if child is CardTile and not child.is_queued_for_deletion() and (all or not child.chosen):
+		if child is CardFace and not child.is_queued_for_deletion() and (all or not child.chosen):
 			result.append(child)
 	return result
 
@@ -347,7 +347,7 @@ func hand_buttons(all := false) -> Array:
 func hand_height() -> float:
 	if not visible or not _hand.visible or _hand.get_child_count() == 0:
 		return 0.0
-	return CardTile.FACE_SIZE.y + HAND_BOTTOM + 10.0
+	return HAND_SIZE.y + HAND_BOTTOM + 10.0
 
 
 func _fit_hand() -> void:
@@ -360,7 +360,7 @@ func _fit_hand() -> void:
 		right = screen.x
 	_hand.size = _hand.get_combined_minimum_size()
 	_hand.position = Vector2(roundf(left + (right - left - width) / 2.0),
-		screen.y - CardTile.FACE_SIZE.y - HAND_BOTTOM)
+		screen.y - HAND_SIZE.y - HAND_BOTTOM)
 
 
 ## Пока открыта карта вокруг боя, рука и итог боя убираются, чтобы не закрывать области.
@@ -395,7 +395,7 @@ func reveal_card(seat: int, card: String, animate := false) -> void:
 	if panel.get_child_count() == 0:
 		return
 	var column := panel.get_child(0) as VBoxContainer
-	var tile := CardTile.face_up(_card(card), true)
+	var tile := CardFace.combat(_card(card), CardFace.Layout.CHIP)
 	tile.mark(true)
 	var grid: GridContainer = null
 	for child in column.get_children():
@@ -414,41 +414,41 @@ func reveal_card(seat: int, card: String, animate := false) -> void:
 
 
 ## Полёт карты на стол: рубашкой вверх, на середине пути переворот лицом.
-func _fly_card(tile: CardTile, card: String, own: bool) -> void:
+func _fly_card(tile: CardFace, card: String, own: bool) -> void:
 	tile.modulate.a = 0.0
 	var waiting: WeakRef = weakref(tile)
 	await get_tree().process_frame
 	if waiting.get_ref() == null:
 		return
 	var screen := get_viewport().get_visible_rect().size
-	var start := Vector2(screen.x / 2.0 - CardTile.FACE_SIZE.x / 2.0,
-		screen.y - CardTile.FACE_SIZE.y - HAND_BOTTOM if own else 60.0)
-	var flyer := CardTile.face_up(_card(card))
+	var start := Vector2(screen.x / 2.0 - HAND_SIZE.x / 2.0,
+		screen.y - HAND_SIZE.y - HAND_BOTTOM if own else 60.0)
+	var flyer := CardFace.combat(_card(card), CardFace.Layout.HAND)
 	flyer.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	flyer.size = CardTile.FACE_SIZE
-	flyer.pivot_offset = CardTile.FACE_SIZE / 2.0
+	flyer.size = HAND_SIZE
+	flyer.pivot_offset = HAND_SIZE / 2.0
 	flyer.position = start
 	flyer.top_level = true
 	add_child(flyer)
-	var back := CardTile.card_back(true)
+	var back := CardFace.card_back(_faction(human if own else _other(human)), true, HAND_SIZE)
 	back.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	back.custom_minimum_size = CardTile.FACE_SIZE
-	back.size = CardTile.FACE_SIZE
+	back.custom_minimum_size = HAND_SIZE
+	back.size = HAND_SIZE
 	flyer.add_child(back)
 	var target := tile.global_position
-	var target_scale := tile.size / CardTile.FACE_SIZE
+	var target_scale := tile.size / HAND_SIZE
 	var tween := flyer.create_tween()
 	tween.tween_property(flyer, "position", (start + target) / 2.0 - Vector2(0, 40), 0.25).set_ease(Tween.EASE_OUT)
 	tween.parallel().tween_property(flyer, "scale", Vector2(0.0, 1.1), 0.25)
 	tween.tween_callback(back.queue_free)
 	tween.tween_property(flyer, "scale", Vector2(1.1, 1.1), 0.2)
 	tween.tween_interval(0.15)
-	tween.tween_property(flyer, "position", target - (CardTile.FACE_SIZE - tile.size) / 2.0, 0.3).set_trans(Tween.TRANS_SINE)
+	tween.tween_property(flyer, "position", target - (HAND_SIZE - tile.size) / 2.0, 0.3).set_trans(Tween.TRANS_SINE)
 	tween.parallel().tween_property(flyer, "scale", target_scale, 0.3)
 	# Плитка на столе могла уйти (вид партии перестроил панель): держим её слабой ссылкой.
 	var tile_ref: WeakRef = weakref(tile)
 	tween.tween_callback(func() -> void:
-		var placed := tile_ref.get_ref() as CardTile
+		var placed := tile_ref.get_ref() as CardFace
 		if placed != null:
 			placed.modulate.a = 1.0
 		flyer.queue_free())
@@ -460,8 +460,8 @@ func discard_card(seat: int, card: String) -> void:
 	if index < 0 or not visible:
 		return
 	var panel: PanelContainer = _sides[index]
-	for tile in panel.find_children("*", "CardTile", true, false):
-		var card_tile := tile as CardTile
+	for tile in panel.find_children("*", "CardFace", true, false):
+		var card_tile := tile as CardFace
 		if card_tile.card == card and not card_tile.back and card_tile.modulate.a > 0.5:
 			var tween := card_tile.create_tween().set_parallel(true)
 			tween.tween_property(card_tile, "modulate:a", 0.15, 0.4)
@@ -481,7 +481,7 @@ func _build_rounds() -> void:
 	for index in 4:
 		var label := _label(tr("ui.round_prep") if index == 0 else str(index), 15)
 		if index == _round:
-			label.modulate = CardTile.CHOSEN_COLOR
+			label.modulate = CardFace.CHOSEN_COLOR
 		elif index < _round:
 			label.modulate = Color(0.45, 0.48, 0.55)
 		else:

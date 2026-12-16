@@ -164,7 +164,7 @@ func _menus_open() -> void:
 		rules.card_faction = faction
 		rules.show_section("cards")
 		await process_frame
-		var tiles := rules._body.find_children("*", "CardTile", true, false)
+		var tiles := rules._body.find_children("*", "CardFace", true, false)
 		if tiles.size() < 5:
 			failures.append("the card list of %s shows %d cards" % [faction, tiles.size()])
 	menu.queue_free()

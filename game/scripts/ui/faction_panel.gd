@@ -189,7 +189,7 @@ func _decks(player: Dictionary, own: bool) -> Control:
 	for entry: Dictionary in player.get("combat_cards", []):
 		var row := HBoxContainer.new()
 		row.add_child(_cell("%d×" % int(entry["count"]), DIM))
-		row.add_child(CardTile.face_up(_card(String(entry["card"])), true))
+		row.add_child(CardFace.combat(_card(String(entry["card"])), CardFace.Layout.CHIP))
 		grid.add_child(row)
 	column.add_child(grid)
 	var note := _cell(tr("ui.combat_deck_note"), DIM)

@@ -553,7 +553,7 @@ func show_game_over(result: Dictionary, with_names: Names) -> void:
 		var seat := int(standing["seat"])
 		var faction := _faction_id(seat)
 		var winner := winners.has(seat)
-		var color := CardTile.CHOSEN_COLOR if winner else Color(0.9, 0.92, 0.96)
+		var color := CardFace.CHOSEN_COLOR if winner else Color(0.9, 0.92, 0.96)
 		var stats: Dictionary = _stats_by_seat.get(seat, {})
 		var holder := CenterContainer.new()
 		holder.add_child(FactionMark.make(faction, 20.0))

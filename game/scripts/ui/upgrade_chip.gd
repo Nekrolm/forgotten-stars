@@ -25,23 +25,35 @@ static func make(upgrade_id: String, names: Names, used := false) -> UpgradeChip
 	style.set_corner_radius_all(4)
 	style.set_content_margin_all(4)
 	chip.add_theme_stylebox_override("panel", style)
+	var row := HBoxContainer.new()
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_theme_constant_override("separation", 4)
+	var order := String((CardFace.catalog["upgrade"] as Dictionary).get(upgrade_id, {}).get("order", ""))
+	if not order.is_empty() and not used:
+		row.add_child(Icons.order(order, 13.0, COLOR))
 	var title := Label.new()
 	title.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	title.text = ("✓ " if used else "▲ ") + names.order_upgrade(upgrade_id)
+	title.text = ("✓ " if used else "") + names.order_upgrade(upgrade_id)
 	title.add_theme_font_size_override("font_size", 12)
 	title.add_theme_color_override("font_color", Color(0.55, 0.6, 0.62) if used else Color(0.85, 1.0, 0.95))
-	chip.add_child(title)
+	row.add_child(title)
+	chip.add_child(row)
 	chip.set_meta("used", used)
 	return chip
 
 
+## Наведение: карта улучшения целиком, под ней — отметка «применено в этом раунде».
 func _make_custom_tooltip(for_text: String) -> Object:
 	if for_text.is_empty():
 		return null
-	var label := Label.new()
-	label.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-	label.text = for_text
-	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	label.custom_minimum_size = Vector2(320, 0)
-	return label
+	var box := VBoxContainer.new()
+	var face := CardFace.of("upgrade", upgrade, CardFace.Layout.FULL)
+	face.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(face)
+	if get_meta("used", false):
+		var label := Label.new()
+		label.text = TranslationServer.translate("ui.upgrade_used")
+		label.add_theme_color_override("font_color", Color(0.6, 0.65, 0.7))
+		box.add_child(label)
+	return box

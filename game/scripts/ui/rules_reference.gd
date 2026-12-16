@@ -229,51 +229,41 @@ func _cards() -> void:
 			show_section("cards"))
 		tabs.add_child(button)
 	_body.add_child(tabs)
-	var cards: Array = content.get("combat_cards", []).filter(func(card: Dictionary) -> bool:
-		return String(card.get("faction", "")) == card_faction)
+	# Все карты фракции одним оформлением ([CardFace]); наведение увеличивает карту.
+	var cards: Array = _of_faction("combat_cards")
 	cards.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		return _number(a, "level") < _number(b, "level"))
 	_subheading(tr("rules.combat_cards"))
-	_body.add_child(_card_grid(cards))
+	_body.add_child(_card_flow(cards.map(func(card: Dictionary) -> CardFace:
+		return CardFace.combat(card, CardFace.Layout.HAND))))
+	var upgrades: Array = _of_faction("order_upgrades")
+	upgrades.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return _number(a, "level") < _number(b, "level"))
+	_subheading(tr("rules.order_upgrades"))
+	_body.add_child(_card_flow(upgrades.map(func(card: Dictionary) -> CardFace:
+		return CardFace.order_upgrade(card, CardFace.Layout.HAND))))
 	for kind: String in ["tactic", "scheme"]:
 		_subheading(tr("rules.event_" + kind))
-		for card: Dictionary in content.get("event_cards", []):
-			if String(card.get("faction", "")) != card_faction or String(card.get("kind", "")) != kind:
-				continue
-			var row := VBoxContainer.new()
-			var title := Label.new()
-			title.text = tr("event." + String(card["id"]))
-			title.add_theme_font_size_override("font_size", 14)
-			title.add_theme_color_override("font_color", Color(0.85, 0.75, 1.0))
-			row.add_child(title)
-			_paragraph(tr("event_text." + String(card["id"])), row).add_theme_font_size_override("font_size", 13)
-			_body.add_child(row)
+		var events: Array = _of_faction("event_cards").filter(func(card: Dictionary) -> bool:
+			return String(card.get("kind", "")) == kind)
+		_body.add_child(_card_flow(events.map(func(card: Dictionary) -> CardFace:
+			return CardFace.event(card, CardFace.Layout.HAND))))
 
 
-func _card_grid(cards: Array) -> GridContainer:
-	var grid := GridContainer.new()
-	grid.columns = 2
-	grid.add_theme_constant_override("h_separation", 12)
-	grid.add_theme_constant_override("v_separation", 8)
-	for card: Dictionary in cards:
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 8)
-		row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		row.add_child(CardTile.face_up(card, true))
-		var text := VBoxContainer.new()
-		text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var level := _number(card, "level")
-		var head := Label.new()
-		head.text = tr("combat_card." + String(card["id"]))
-		if level > 0:
-			head.text += "  " + Texts.fmt("rules.card_level", {"level": level, "cost": _number(card, "cost")})
-		head.add_theme_font_size_override("font_size", 14)
-		text.add_child(head)
-		_paragraph(tr("combat_card_short." + String(card["id"])), text).add_theme_font_size_override("font_size", 12)
-		row.add_child(text)
-		row.custom_minimum_size.x = 300
-		grid.add_child(row)
-	return grid
+func _of_faction(table: String) -> Array:
+	return content.get(table, []).filter(func(card: Dictionary) -> bool:
+		return String(card.get("faction", "")) == card_faction)
+
+
+func _card_flow(faces: Array) -> HFlowContainer:
+	var flow := HFlowContainer.new()
+	flow.add_theme_constant_override("h_separation", 10)
+	flow.add_theme_constant_override("v_separation", 10)
+	for face: CardFace in faces:
+		face.focus_mode = Control.FOCUS_NONE
+		face.mouse_filter = Control.MOUSE_FILTER_PASS
+		flow.add_child(face)
+	return flow
 
 
 func _icons() -> void:
@@ -284,12 +274,12 @@ func _icons() -> void:
 	grid.add_theme_constant_override("v_separation", 8)
 	_body.add_child(grid)
 	for face: String in ["offence", "defence", "morale"]:
-		_icon_row(grid, FaceIcon.make(face, 22.0), tr("face." + face), tr("rules.icon_" + face))
+		_icon_row(grid, Icons.face(face, 22.0), tr("face." + face), tr("rules.icon_" + face))
 	for asset: String in ["materiel", "forge", "cache", "reinforcement", "any", "capacity", "objective"]:
-		_icon_row(grid, Icons.make("resources", asset, asset if asset != "capacity" else "dot", 22.0, Glyph.COLORS.get(asset, Color.WHITE)),
+		_icon_row(grid, Icons.resource(asset, 22.0, Glyph.COLORS.get(asset, Color.WHITE)),
 			tr("rules.icon_name_" + asset), tr("rules.icon_" + asset))
 	for structure: String in ["bastion", "city", "factory"]:
-		_icon_row(grid, Icons.make("structures", structure, structure, 22.0, Color(0.85, 0.87, 0.92)),
+		_icon_row(grid, Icons.structure(structure, 22.0, Color(0.85, 0.87, 0.92)),
 			tr("structure." + structure), tr("rules.icon_" + structure))
 	for mark: Array in [["★", "first_player"], ["◆", "scheme"], ["▲", "upgrade"]]:
 		var label := Label.new()

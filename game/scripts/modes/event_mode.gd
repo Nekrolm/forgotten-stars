@@ -7,11 +7,6 @@ extends InteractionMode
 ## его, щелчок по призраку сдвигает. Способность: подсвечены области из вариантов, щелчок
 ## по области применяет способность (если вариантов в области несколько — кнопки выбора).
 
-const ARROWS := {
-	"north": "↑", "north_east": "↗", "east": "→", "south_east": "↘",
-	"south": "↓", "south_west": "↙", "west": "←", "north_west": "↖",
-}
-
 var _storm := -1
 var _area := -1
 
@@ -56,52 +51,16 @@ func show() -> void:
 			_refresh_ability()
 
 
-## Карточка карты события: название, текст, указатель шторма. Если `action` задан,
-## под текстом лежит кнопка на всю карточку: щелчок по карте выбирает её.
+## Карта события ([CardFace]): название, вид, текст, указатель шторма. Если `action`
+## задан, щелчок по карте выбирает её; иначе карта только показывается.
 func _card(card: String, action := Callable()) -> Control:
-	var box := PanelContainer.new()
-	box.custom_minimum_size = Vector2(220, 0)
+	var face := CardFace.of("event", card, CardFace.Layout.FULL)
 	if action.is_valid():
-		var button := Button.new()
-		button.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-		button.pressed.connect(action)
-		box.add_child(button)
-	var arrows: Array[String] = []
-	var names: Array[String] = []
-	for direction in ctx.event_card(card).get("storm", []):
-		arrows.append(ARROWS.get(String(direction), "?"))
-		names.append(tr("direction." + String(direction)))
-	box.tooltip_text = Texts.fmt("ui.card_storm_tip", {"directions": ", ".join(names)})
-	for child in box.get_children():
-		(child as Control).tooltip_text = box.tooltip_text
-	var pad := MarginContainer.new()
-	pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	for side in ["left", "right", "top", "bottom"]:
-		pad.add_theme_constant_override("margin_" + side, 10)
-	var column := VBoxContainer.new()
-	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	column.add_theme_constant_override("separation", 4)
-	pad.add_child(column)
-	var title := _label(ctx.names.event_card(card), 17, ModeBar.SELECTED_COLOR)
-	column.add_child(title)
-	var text := _label(tr("event_text." + card), 14, Color(0.85, 0.87, 0.92))
-	text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	text.custom_minimum_size = Vector2(200, 0)
-	column.add_child(text)
-	column.add_child(_label(Texts.fmt("ui.card_storm", {"arrows": " ".join(arrows)}), 14,
-		Color(0.75, 0.6, 1.0)))
-	box.add_child(pad)
-	return box
-
-
-func _label(text: String, size: int, color: Color) -> Label:
-	var label := Label.new()
-	label.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	label.text = text
-	label.add_theme_font_size_override("font_size", size)
-	label.add_theme_color_override("font_color", color)
-	return label
+		face.pressed.connect(action)
+	else:
+		face.disabled = true
+		face.mouse_filter = Control.MOUSE_FILTER_PASS
+	return face
 
 
 # --- Шторм ---------------------------------------------------------------------------------
