@@ -45,7 +45,7 @@ impl Step for RoundFrame {
         Flow::Push(match phase {
             Phase::Planning => Frame::Planning(PlanningFrame::new(ctx.state)),
             Phase::Operations => Frame::Operations(OperationsFrame::new(ctx.state)),
-            Phase::Refresh => Frame::Refresh(RefreshFrame),
+            Phase::Refresh => Frame::Refresh(RefreshFrame::new()),
         })
     }
 

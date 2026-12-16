@@ -123,6 +123,7 @@ fn any_icon_is_skipped_when_every_kind_is_full() {
         scenario.give(WARDENS, kind, 3);
     }
     let n03 = scenario.system("n03");
+    scenario.set_materiel(WARDENS, 0);
     scenario.reveal(WARDENS, n03, OrderKind::Dominate);
     let events = scenario.play(WARDENS, Command::Execute);
     assert!(

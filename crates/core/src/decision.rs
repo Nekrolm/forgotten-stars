@@ -7,12 +7,14 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::board::{AreaId, SystemId};
+use crate::board::{AreaId, Border, SystemId};
 use crate::combat::{CombatCardId, Combatant};
+use crate::content::EventCardId;
 use crate::economy::AssetKind;
 use crate::orders::OrderKind;
 use crate::pieces::{StructureKind, UnitId};
 use crate::player::Seat;
+use crate::storm::Direction;
 
 /// Ответ игрока на запрос решения.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -56,9 +58,33 @@ pub enum Command {
     Retreat { to: AreaId },
     /// Ударить кораблями из пустоты по соседнему вражескому миру.
     OrbitalStrike { from: AreaId, target: AreaId },
+    /// Заплатить и заменить свой отряд отрядом другого вида из запаса (способность фракции).
+    ReplaceUnit { unit: UnitId, with: String },
+    /// Оставить одну из взятых карт событий.
+    ChooseEventCard { card: EventCardId },
+    /// Передвинуть шторм в направлении с карты события.
+    MoveStorm { storm: Border, direction: Direction },
+    /// Поставить бесплатные отряды на мир (способность карты).
+    PlaceUnits {
+        unit: String,
+        area: AreaId,
+        count: u8,
+    },
+    /// Взять с мира ресурс или снабжение (способность карты).
+    WorldBounty { world: AreaId, take: Bounty },
     /// Закончить текущий шаг: больше ничего не покупать, не двигать и т. п.
-    /// В выборе орбитального удара означает отказ от удара.
+    /// В выборе орбитального удара означает отказ от удара, в способности — отказ от неё.
     Done,
+}
+
+/// Что взять с мира по способности карты.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "take", content = "kind", rename_all = "snake_case")]
+pub enum Bounty {
+    /// Жетон ресурса по значку мира.
+    Asset(AssetKind),
+    /// Снабжение по доходу мира.
+    Materiel,
 }
 
 /// О чём спрашивает запрос решения. Нужен клиенту, чтобы показать подходящий интерфейс.
@@ -117,6 +143,23 @@ pub enum DecisionKind {
     /// Проводить ли орбитальный удар после наступления и чем.
     OrbitalStrike {
         system: SystemId,
+    },
+    /// Применять ли способность фракции при господстве и как.
+    FactionAbility {
+        system: SystemId,
+    },
+    /// Какую из взятых карт событий оставить. Сами карты видны только в вариантах ответа.
+    ChooseEventCard {
+        drawn: u8,
+    },
+    /// Какой шторм и куда двинуть по указателю карты.
+    MoveStorm {
+        card: EventCardId,
+    },
+    /// Применять ли способность карты события и как. `Execute` применяет способность
+    /// без дальнейшего выбора, `Done` отказывается от неё.
+    ResolveEvent {
+        card: EventCardId,
     },
 }
 

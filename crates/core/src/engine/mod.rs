@@ -32,7 +32,31 @@ pub struct GameConfig {
     /// Первый игрок. Если не задан, выбирается случайно, как в правилах.
     #[serde(default)]
     pub first_player: Option<Seat>,
+    /// Варианты правил партии.
+    #[serde(default)]
+    pub rules: RuleFlags,
 }
+
+impl GameConfig {
+    /// Партия по готовой раскладке с правилами по умолчанию и случайным первым игроком.
+    pub fn new(seed: u64, setup: &str, factions: &[&str]) -> Self {
+        Self {
+            seed,
+            setup: setup.to_owned(),
+            factions: factions.iter().map(|&f| f.to_owned()).collect(),
+            first_player: None,
+            rules: RuleFlags::default(),
+        }
+    }
+}
+
+/// Варианты правил: неофициальные исправления и спорные трактовки, каждое отдельным флагом
+/// (см. `docs/architecture.md`, «Варианты правил»). По умолчанию действует бумажный текст
+/// с исправлениями FAQ 1.1. Флаги записываются в сохранение. Пока ни один вариант не
+/// реализован, структура пуста: флаги появятся на этапе M3.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RuleFlags {}
 
 /// Партия: данные игры и состояние. Единственный способ изменить состояние — [`Game::apply`].
 #[derive(Debug, Clone)]
@@ -109,6 +133,11 @@ impl Game {
         self.state.stack.push(frame);
         driver::drive(&self.content, &mut self.state, &mut events);
         Ok(events)
+    }
+
+    /// Итог партии, когда она окончена.
+    pub fn result(&self) -> Option<&crate::victory::GameResult> {
+        self.state.result()
     }
 
     /// Партия глазами игрока, без скрытой информации.

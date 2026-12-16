@@ -93,6 +93,32 @@ pub struct FactionDef {
     #[serde(rename = "unit")]
     pub units: Vec<UnitDef>,
     pub start: StartDef,
+    /// Способность фракции на втором шаге приказа господства.
+    #[serde(default)]
+    pub dominate: Option<DominateAbility>,
+}
+
+/// Одна ступень замены: отряд вида `from` заменяется отрядом вида `to` из запаса.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PromotionStep {
+    pub from: String,
+    pub to: String,
+}
+
+/// Способность фракции при господстве. Описание правил в `docs/factions.md`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "ability", rename_all = "snake_case", deny_unknown_fields)]
+pub enum DominateAbility {
+    /// Заплатить снабжение и заменить один свой отряд активной системы на отряд следующей
+    /// ступени из запаса. Новый отряд встаёт в строй.
+    Promote {
+        materiel: u8,
+        steps: Vec<PromotionStep>,
+    },
+    /// Переместить один свой отряд заданного вида с мира активной системы на свой или
+    /// ничей мир соседней системы.
+    Relocate { unit: String },
 }
 
 impl FactionDef {
@@ -164,6 +190,7 @@ impl FactionCatalog {
             }
             validate_roster(faction).map_err(invalid)?;
             validate_start(faction).map_err(invalid)?;
+            validate_ability(faction).map_err(invalid)?;
         }
         Ok(())
     }
@@ -192,6 +219,33 @@ fn validate_roster(faction: &FactionDef) -> Result<(), String> {
         ));
     }
     Ok(())
+}
+
+fn validate_ability(faction: &FactionDef) -> Result<(), String> {
+    let ground = |id: &str| {
+        faction
+            .unit(id)
+            .filter(|unit| unit.class == UnitClass::Ground)
+            .map(|_| ())
+            .ok_or_else(|| format!("dominate ability needs own ground unit `{id}`"))
+    };
+    match &faction.dominate {
+        None => Ok(()),
+        Some(DominateAbility::Promote { materiel, steps }) => {
+            if *materiel > MAX_MATERIEL || steps.is_empty() {
+                return Err("promotion needs steps and a sane price".into());
+            }
+            for step in steps {
+                ground(&step.from)?;
+                ground(&step.to)?;
+                if step.from == step.to {
+                    return Err(format!("promotion of `{}` into itself", step.from));
+                }
+            }
+            Ok(())
+        }
+        Some(DominateAbility::Relocate { unit }) => ground(unit),
+    }
 }
 
 fn validate_start(faction: &FactionDef) -> Result<(), String> {
@@ -356,5 +410,24 @@ mod tests {
                 .to_string()
                 .contains("duplicate unit id")
         );
+    }
+
+    #[test]
+    fn dominate_ability_must_name_own_ground_units() {
+        let promote = "\n[faction.dominate]\nability = \"promote\"\nmateriel = 1\nsteps = [{ from = \"g0\", to = \"g1\" }]\n";
+        FactionCatalog::from_toml(&format!("{VALID}{promote}")).unwrap();
+        for bad in [
+            promote.replace("to = \"g1\"", "to = \"s0\""),
+            promote.replace("to = \"g1\"", "to = \"g0\""),
+            promote.replace("to = \"g1\"", "to = \"nobody\""),
+            "\n[faction.dominate]\nability = \"relocate\"\nunit = \"s0\"\n".to_owned(),
+        ] {
+            assert!(
+                FactionCatalog::from_toml(&format!("{VALID}{bad}")).is_err(),
+                "{bad}"
+            );
+        }
+        let relocate = "\n[faction.dominate]\nability = \"relocate\"\nunit = \"g0\"\n";
+        FactionCatalog::from_toml(&format!("{VALID}{relocate}")).unwrap();
     }
 }

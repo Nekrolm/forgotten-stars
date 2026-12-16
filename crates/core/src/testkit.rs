@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use crate::board::{AreaId, SystemId};
-use crate::content::Content;
+use crate::content::{Content, EventCardId};
 use crate::decision::{Command, DecisionKind, DecisionRequest, Pending};
 use crate::dice::Face;
 use crate::economy::{AssetKind, Materiel};
@@ -11,6 +11,7 @@ use crate::engine::frame::Frame;
 use crate::engine::{Game, GameConfig, driver};
 use crate::event::{Event, EventKind};
 use crate::flow::operations::OperationsFrame;
+use crate::flow::refresh::RefreshFrame;
 use crate::flow::round::RoundFrame;
 use crate::orders::{OrderKind, OrderStacks, OrderToken};
 use crate::pieces::{StructureId, StructureKind, UnitClass, UnitId};
@@ -32,6 +33,7 @@ pub fn duel_config() -> GameConfig {
         setup: "duel".into(),
         factions: vec!["wardens".into(), "choir".into()],
         first_player: Some(WARDENS),
+        rules: Default::default(),
     }
 }
 
@@ -154,6 +156,45 @@ impl Scenario {
         driver::drive(&game.content, &mut game.state, &mut Vec::new());
     }
 
+    /// Начать фазу обновления текущего раунда. Возвращает события до первого решения.
+    pub fn start_refresh(&mut self) -> Vec<Event> {
+        let state = self.state_mut();
+        state.orders = OrderStacks::default();
+        state.phase = Phase::Refresh;
+        state.stack = vec![
+            Frame::Round(RoundFrame::during(Phase::Refresh)),
+            Frame::Refresh(RefreshFrame::new()),
+        ];
+        let mut events = Vec::new();
+        let game = &mut self.game;
+        driver::drive(&game.content, &mut game.state, &mut events);
+        events
+    }
+
+    /// Разложить колоду событий игрока: последняя карта сверху. Остальные карты фракции
+    /// кладутся под указанные в порядке данных.
+    pub fn stack_event_deck(&mut self, seat: Seat, top_last: &[&str]) {
+        let faction = self.state().player(seat).faction.clone();
+        let content = self.game.content.clone();
+        let mut deck: Vec<EventCardId> = content
+            .events()
+            .deck_of(&faction)
+            .map(|card| card.id.clone())
+            .filter(|id| !top_last.contains(&id.0.as_str()))
+            .collect();
+        deck.extend(top_last.iter().map(|&id| EventCardId(id.to_owned())));
+        self.state_mut().player_mut(seat).event_deck = deck;
+    }
+
+    /// Положить жетоны приказов из запаса на колоду событий игрока.
+    pub fn defer_tokens(&mut self, seat: Seat, kinds: &[OrderKind]) {
+        let player = self.state_mut().player_mut(seat);
+        for &kind in kinds {
+            *player.orders_in_hand.get_mut(&kind).expect("token kind") -= 1;
+            player.event_deck_orders.push(kind);
+        }
+    }
+
     /// Задать грани следующих брошенных кубиков: `o` атака, `d` защита, `m` боевой дух.
     /// В бою первым бросает атакующий, затем защитник.
     pub fn script_dice(&mut self, faces: &str) {
@@ -185,6 +226,26 @@ impl Scenario {
             events.extend(self.play(seat, Command::Done));
         }
         events
+    }
+
+    /// Доиграть фазу обновления: на каждый запрос отказ от необязательного, иначе первый
+    /// вариант. Останавливается на планировании следующего раунда или в конце партии.
+    pub fn finish_refresh(&mut self) -> Vec<Event> {
+        let mut events = Vec::new();
+        loop {
+            let Some(request) = self.pending().requests().first().cloned() else {
+                return events;
+            };
+            if matches!(request.kind, DecisionKind::PlaceOrder { .. }) {
+                return events;
+            }
+            let command = if request.options.contains(&Command::Done) {
+                Command::Done
+            } else {
+                request.options[0].clone()
+            };
+            events.extend(self.play(request.seat, command));
+        }
     }
 
     /// Ждёт ли ядро от игрока решения такого рода.

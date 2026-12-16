@@ -14,7 +14,7 @@ pub(crate) fn may_purchase_upgrades(ctx: &Ctx<'_>, seat: Seat, system: SystemId)
     ctx.state.is_present_in_system(seat, system)
 }
 
-/// Шаг покупки улучшений. ЗАГЛУШКА: улучшений ещё нет, поэтому всегда `None`. Когда они
+/// Шаг покупки улучшений. Улучшения появятся на этапе M3, пока всегда `None`. Когда они
 /// появятся, здесь будет шаг с решением «что купить» для игроков, которым покупка доступна.
 pub(crate) fn purchase_frame(ctx: &Ctx<'_>, seat: Seat, system: SystemId) -> Option<Frame> {
     if !may_purchase_upgrades(ctx, seat, system) {

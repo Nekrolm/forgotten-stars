@@ -5,14 +5,17 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::board::{AreaId, SystemId};
+use crate::board::{AreaId, Border, SystemId};
 use crate::combat::{CombatCardId, Combatant, DamageResult, Victory};
+use crate::content::EventCardId;
 use crate::dice::Face;
 use crate::economy::AssetKind;
 use crate::orders::OrderKind;
 use crate::pieces::{StructureId, StructureKind, UnitId};
 use crate::player::Seat;
 use crate::round::Phase;
+use crate::storm::Direction;
+use crate::victory::GameResult;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "to", content = "seat", rename_all = "snake_case")]
@@ -60,6 +63,16 @@ pub enum DestroyCause {
     OrbitalStrike,
     /// Захваченную постройку нечем отметить: у победителя кончились маркеры контроля.
     NoControlMarker,
+}
+
+/// Откуда взялся бесплатный отряд.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "source", content = "id", rename_all = "snake_case")]
+pub enum PlacementSource {
+    /// Способность карты события.
+    EventCard(EventCardId),
+    /// Способность фракции.
+    Faction(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -260,8 +273,104 @@ pub enum EventKind {
         area: AreaId,
         cause: DestroyCause,
     },
+    /// Игрок применил способность фракции при господстве.
+    FactionAbilityUsed {
+        seat: Seat,
+        faction: String,
+    },
+    /// Отряд заменён отрядом другого вида; новый отряд в строю.
+    UnitReplaced {
+        seat: Seat,
+        old: UnitId,
+        old_kind: String,
+        unit: UnitId,
+        kind: String,
+        area: AreaId,
+    },
+    /// Бесплатный отряд поставлен способностью.
+    UnitPlaced {
+        seat: Seat,
+        unit: UnitId,
+        kind: String,
+        area: AreaId,
+        source: PlacementSource,
+    },
+    MaterielSpent {
+        seat: Seat,
+        amount: u8,
+    },
+    /// Игрок получил снабжение. `gained` меньше `amount`, если излишек сверх 14 сгорел.
+    MaterielGained {
+        seat: Seat,
+        amount: u8,
+        gained: u8,
+    },
+    /// Игрок забрал жетон своей цели со своего мира.
+    ObjectiveCollected {
+        seat: Seat,
+        area: AreaId,
+        total: u8,
+    },
+    /// Дрогнувшие отряды игрока снова в строю.
+    UnitsRallied {
+        seat: Seat,
+        units: Vec<UnitId>,
+    },
+    /// Жетоны приказов вернулись с колоды событий в запас.
+    OrdersReturned {
+        seat: Seat,
+        count: u8,
+    },
+    /// Игрок взял карты событий. Какие, видит только он.
+    EventCardsDrawn {
+        seat: Seat,
+        count: u8,
+    },
+    /// Личное событие: взятые карты.
+    OwnEventCardsDrawn {
+        cards: Vec<EventCardId>,
+    },
+    /// Игрок оставил и показал карту события.
+    EventCardChosen {
+        seat: Seat,
+        card: EventCardId,
+    },
+    /// Приказов на колоде не было: открыта верхняя карта, только ради шторма.
+    EventCardRevealed {
+        seat: Seat,
+        card: EventCardId,
+    },
+    StormMoved {
+        seat: Seat,
+        from: Border,
+        to: Border,
+        direction: Direction,
+    },
+    /// Ни один шторм нельзя сдвинуть по указателю карты.
+    StormStayed {
+        seat: Seat,
+        card: EventCardId,
+    },
+    /// Способность карты события применена; дальше идут её события.
+    EventCardResolved {
+        seat: Seat,
+        card: EventCardId,
+    },
+    /// Взятые карты вернулись в колоду, колода перетасована.
+    EventDeckShuffled {
+        seat: Seat,
+    },
+    FirstPlayerPassed {
+        seat: Seat,
+    },
+    /// У игрока не осталось своих миров: его фигуры и жетоны сняты с поля.
+    PlayerEliminated {
+        seat: Seat,
+    },
     RoundEnded {
         round: u8,
     },
-    GameEnded,
+    GameEnded {
+        result: GameResult,
+    },
 }

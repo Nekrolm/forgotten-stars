@@ -59,6 +59,7 @@ fn deferred_order_goes_to_event_deck_without_effect() {
 fn executed_order_returns_to_hand() {
     let mut scenario = Scenario::duel();
     let home = scenario.system("home-wardens");
+    scenario.set_materiel(WARDENS, 0);
     scenario.reveal(WARDENS, home, OrderKind::Dominate);
     let in_hand = scenario.state().player(WARDENS).orders_in_hand[&OrderKind::Dominate];
     let events = scenario.play(WARDENS, Command::Execute);
@@ -158,7 +159,8 @@ fn round_ends_when_no_orders_remain_and_tokens_come_back() {
     let in_hand = scenario.state().player(WARDENS).orders_in_hand[&OrderKind::Strategize];
     scenario.start_operations(WARDENS, &[(WARDENS, home, OrderKind::Strategize)]);
     scenario.play(WARDENS, Command::RevealOrder { system: home });
-    // Заглушка обновления вернула жетон с колоды событий и начала второй раунд.
+    // Фаза обновления вернула жетон с колоды событий и начала второй раунд.
+    scenario.finish_refresh();
     let state = scenario.state();
     assert_eq!(state.round().round(), 2);
     assert_eq!(state.round().first_player(), CHOIR);

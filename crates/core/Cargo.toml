@@ -8,10 +8,8 @@ publish.workspace = true
 
 [dependencies]
 serde.workspace = true
-toml = "1.2.3"
-
-[dev-dependencies]
 serde_json.workspace = true
+toml = "1.2.3"
 
 [lints]
 workspace = true

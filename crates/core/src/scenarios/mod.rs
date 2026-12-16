@@ -9,13 +9,17 @@
 //!
 //! Штормы (║) лежат между n01 и n02 и между n03 и n04.
 
+mod abilities;
 mod advance;
 mod capacity;
 mod combat;
 mod deploy;
 mod dominate;
 mod engine;
+mod events;
 mod operations;
 mod orbital;
 mod planning;
+mod refresh;
+mod victory;
 mod view;

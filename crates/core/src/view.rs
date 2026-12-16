@@ -1,6 +1,7 @@
 //! Партия глазами одного игрока: всё открытое и ничего скрытого.
 //!
-//! Скрыты лица чужих приказов и лица своих приказов, лежащих не сверху стопки (по правилам
+//! Скрыты порядок и состав колод событий (виден размер) и взятые карты событий, пока игрок
+//! не показал оставленную. Скрыты лица чужих приказов и лица своих приказов, лежащих не сверху стопки (по правилам
 //! их нельзя смотреть), состав чужого запаса приказов и ответы на тайные одновременные
 //! выборы. Запросы решений игрок видит только свои; про остальных видно лишь, от кого
 //! и какого решения ждут.
@@ -13,7 +14,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::board::{AreaId, Board, SystemId};
+use crate::board::{AreaId, Board, Border, SystemId};
 use crate::combat::{
     Combat, CombatCardId, CombatTokens, PlayedCard, ReinforcementToken, Role, Victory,
 };
@@ -28,6 +29,7 @@ use crate::pieces::{Structure, Unit};
 use crate::player::Seat;
 use crate::round::Phase;
 use crate::state::{GameState, ObjectiveToken};
+use crate::victory::GameResult;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PlayerView {
@@ -42,6 +44,11 @@ pub struct PlayerView {
     pub event_deck_orders: Vec<OrderKind>,
     pub objectives_collected: u8,
     pub command_level: u8,
+    /// Сколько карт в колоде событий. Порядок и состав колоды скрыты.
+    pub event_deck_size: u8,
+    /// Своих миров сейчас.
+    pub friendly_worlds: u8,
+    pub eliminated: bool,
 }
 
 /// Жетон приказа в стопке. Вид известен, только если это свой верхний приказ.
@@ -150,7 +157,11 @@ pub struct GameView {
     pub phase: Phase,
     pub first_player: Seat,
     pub finished: bool,
+    /// Итог партии, когда она окончена.
+    pub result: Option<GameResult>,
     pub board: Board,
+    /// Штормы, уже передвинутые в этой фазе обновления.
+    pub moved_storms: Vec<Border>,
     pub units: Vec<Unit>,
     pub structures: Vec<Structure>,
     pub objectives: Vec<ObjectiveToken>,
@@ -187,6 +198,9 @@ impl GameView {
                 event_deck_orders: player.event_deck_orders.clone(),
                 objectives_collected: player.objectives_collected,
                 command_level: state.pieces().command_level(player.seat),
+                event_deck_size: u8::try_from(player.event_deck_size()).unwrap_or(u8::MAX),
+                friendly_worlds: crate::victory::friendly_worlds(state, player.seat),
+                eliminated: !state.round().is_active(player.seat),
             })
             .collect();
         let order_stacks = state
@@ -213,7 +227,9 @@ impl GameView {
             phase: state.phase(),
             first_player: state.round().first_player(),
             finished: state.is_finished(),
+            result: state.result().cloned(),
             board: state.board().clone(),
+            moved_storms: state.moved_storms().iter().copied().collect(),
             units: state.pieces().units().cloned().collect(),
             structures: state.pieces().structures().cloned().collect(),
             objectives: state.objectives().to_vec(),

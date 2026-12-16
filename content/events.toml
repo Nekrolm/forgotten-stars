@@ -1,0 +1,131 @@
+# Карты событий. Формат описан в docs/factions.md, раздел «Карты событий».
+#
+# У каждой фракции своя колода из восьми карт. Пока колоды урезаны, как задумано
+# в стартовом наборе (docs/roadmap.md): у каждой карты есть указатель движения шторма
+# (два направления из восьми), а способность есть только у нескольких простейших тактик.
+# Названия и тексты карт лежат в text/ru.toml и text/en.toml под ключами [event]
+# и [event_text].
+#
+# Способности (effect):
+#   place_free_units — поставить бесплатные отряды на свой мир, один вариант на выбор;
+#                      world: any (любой свой мир), with_own_structure (свой мир со своей
+#                      постройкой), system_without_kind (свой мир в системе без своих
+#                      отрядов этого вида);
+#   world_bounty     — свой мир: ресурсы по его значку или снабжение по его доходу;
+#   gain_assets      — получить перечисленные жетоны ресурсов.
+
+# ---------------------------------------------------------------- Конклав Стражей
+
+[[event]]
+id = "garrison_call"
+faction = "wardens"
+kind = "tactic"
+storm = ["north", "east"]
+
+[event.effect]
+effect = "place_free_units"
+choices = [
+    { unit = "plated_guard", count = 1, world = "with_own_structure" },
+    { unit = "watcher", count = 1, world = "any" },
+]
+
+[[event]]
+id = "tithe"
+faction = "wardens"
+kind = "tactic"
+storm = ["south", "west"]
+effect = { effect = "world_bounty" }
+
+[[event]]
+id = "signal_fire"
+faction = "wardens"
+kind = "tactic"
+storm = ["north_east", "south_west"]
+
+[[event]]
+id = "quiet_watch"
+faction = "wardens"
+kind = "tactic"
+storm = ["east", "south"]
+
+[[event]]
+id = "star_chart"
+faction = "wardens"
+kind = "tactic"
+storm = ["north_west", "south_east"]
+
+[[event]]
+id = "orders_vow"
+faction = "wardens"
+kind = "tactic"
+storm = ["west", "north"]
+
+[[event]]
+id = "beacon_ray"
+faction = "wardens"
+kind = "tactic"
+storm = ["east", "west"]
+
+[[event]]
+id = "long_vigil"
+faction = "wardens"
+kind = "tactic"
+storm = ["north", "south"]
+
+# ---------------------------------------------------------------- Багровый Хор
+
+[[event]]
+id = "new_voices"
+faction = "choir"
+kind = "tactic"
+storm = ["south", "east"]
+
+[event.effect]
+effect = "place_free_units"
+choices = [
+    { unit = "novice", count = 2, world = "system_without_kind" },
+    { unit = "novice", count = 1, world = "any" },
+]
+
+[[event]]
+id = "gifts_of_the_flock"
+faction = "choir"
+kind = "tactic"
+storm = ["north", "west"]
+effect = { effect = "gain_assets", assets = ["forge", "reinforcement"] }
+
+[[event]]
+id = "discordant_chorus"
+faction = "choir"
+kind = "tactic"
+storm = ["north_east", "north_west"]
+
+[[event]]
+id = "rift_echo"
+faction = "choir"
+kind = "tactic"
+storm = ["south_east", "south_west"]
+
+[[event]]
+id = "crimson_sermon"
+faction = "choir"
+kind = "tactic"
+storm = ["west", "south"]
+
+[[event]]
+id = "ash_hymn"
+faction = "choir"
+kind = "tactic"
+storm = ["east", "north"]
+
+[[event]]
+id = "void_hum"
+faction = "choir"
+kind = "tactic"
+storm = ["north", "south"]
+
+[[event]]
+id = "cracked_mask"
+faction = "choir"
+kind = "tactic"
+storm = ["east", "west"]
