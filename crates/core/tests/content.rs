@@ -477,3 +477,38 @@ fn icon_marks_match_between_languages() {
         }
     }
 }
+
+/// Библия мира `docs/setting.md` называет всё так же, как файлы текстов: у каждого
+/// идентификатора фракции, способности, отряда, карты, улучшения и мира есть строка
+/// с русским названием перед `(`идентификатор`` и английским названием в той же строке.
+#[test]
+fn setting_names_match_the_texts() {
+    let setting = include_str!("../../../docs/setting.md");
+    let ru: toml::Table = TEXT_RU.parse().unwrap();
+    let en: toml::Table = TEXT_EN.parse().unwrap();
+    let mut missing = Vec::new();
+    for table in [
+        "faction",
+        "ability",
+        "unit",
+        "combat_card",
+        "order_upgrade",
+        "event",
+        "world",
+    ] {
+        let ru_names = ru[table].as_table().unwrap();
+        for (id, ru_name) in ru_names {
+            let ru_name = ru_name.as_str().unwrap();
+            let en_name = en[table][id.as_str()].as_str().unwrap();
+            let found = setting.lines().any(|line| {
+                (line.contains(&format!("{ru_name} (`{id}`"))
+                    || line.contains(&format!("{ru_name} / {en_name} (`{id}`")))
+                    && line.contains(en_name)
+            });
+            if !found {
+                missing.push(format!("{table}.{id}: {ru_name} / {en_name}"));
+            }
+        }
+    }
+    assert!(missing.is_empty(), "нет в docs/setting.md: {missing:#?}");
+}

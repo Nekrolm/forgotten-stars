@@ -1360,7 +1360,7 @@ fn vanishing_light_needs_a_friendly_neighbour() {
     );
 }
 
-/// «Предвиденный путь»: в конце планирования свой жетон в стопке перекладывается наверх
+/// «Смещённый отблеск»: в конце планирования свой жетон в стопке перекладывается наверх
 /// или вниз.
 fn plan_with_scheme(scenario: &mut Scenario) {
     give_scheme(scenario, REMNANT, "foreseen_path");
