@@ -10,6 +10,9 @@ var hud: Hud
 var bar: ModeBar
 var labels: Labels
 var names: Names
+## Постановка боя на карте и интерфейс боя (часть 3).
+var stage: CombatStage
+var combat_hud: CombatHud
 ## Данные игры из моста (`StarsSession.content()`): фракции, карты событий.
 var content: Dictionary = {}
 ## Ответ на текущий запрос вариантом с этим номером. Задаёт экран партии.

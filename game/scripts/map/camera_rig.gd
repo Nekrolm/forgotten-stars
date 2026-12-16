@@ -64,6 +64,29 @@ func focus(point: Vector3, new_distance := -1.0, instant := false) -> void:
 		_apply(1.0)
 
 
+## Навести камеру на точку с заданными расстоянием, поворотом и наклоном: так камера
+## переносит игрока на постановку боя.
+func frame(point: Vector3, new_distance: float, new_yaw: float, new_pitch: float, instant := false) -> void:
+	_yaw = new_yaw
+	_pitch = clampf(new_pitch, min_pitch, max_pitch)
+	focus(point, new_distance, instant)
+	if instant:
+		yaw = _yaw
+		pitch = _pitch
+		_apply(1.0)
+
+
+## Куда смотрит камера сейчас (желаемое положение): чтобы вернуть её после боя.
+func snapshot() -> Dictionary:
+	return {"target": _target, "distance": _distance, "yaw": _yaw, "pitch": _pitch}
+
+
+func restore(state: Dictionary, instant := false) -> void:
+	if state.is_empty():
+		return
+	frame(state["target"], state["distance"], state["yaw"], state["pitch"], instant)
+
+
 ## Показать весь сектор.
 func overview(instant := false) -> void:
 	_yaw = 0.0

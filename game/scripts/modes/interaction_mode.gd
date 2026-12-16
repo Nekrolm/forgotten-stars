@@ -92,7 +92,7 @@ func is_ready() -> bool:
 	return not _waiting and not request.is_empty()
 
 
-## Щелчок по карте: `{"type": "area"|"unit"|"stack"|"marker", "id"}`.
+## Щелчок по карте: `{"type": "area"|"unit"|"stack"|"marker"|"die"|"token"|"structure", "id"}`.
 func pick(target: Dictionary) -> void:
 	if not is_ready() or target.is_empty():
 		return
@@ -105,6 +105,12 @@ func pick(target: Dictionary) -> void:
 			pick_stack(int(target["id"]))
 		"marker":
 			pick_marker(String(target["id"]))
+		"die":
+			pick_die(target)
+		"token":
+			pick_token(int(target["seat"]), int(target["id"]))
+		"structure":
+			pick_structure(int(target["id"]))
 
 
 func pick_area(_area: int) -> void:
@@ -123,6 +129,21 @@ func pick_stack(_system: int) -> void:
 
 
 func pick_marker(_key: String) -> void:
+	pass
+
+
+## Щелчок по кубику на постановке боя: `{"seat", "index", "face"}`.
+func pick_die(_target: Dictionary) -> void:
+	pass
+
+
+## Щелчок по жетону подкрепления на постановке боя.
+func pick_token(_seat: int, _id: int) -> void:
+	pass
+
+
+## Щелчок по постройке (бастиону на постановке боя).
+func pick_structure(_id: int) -> void:
 	pass
 
 

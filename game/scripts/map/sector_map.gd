@@ -70,12 +70,26 @@ var _glows: Array = []
 var _pulses: Array = []
 ## Системы, где лицо своего верхнего приказа показано постоянно (иначе — при наведении).
 var _face_systems: Array = []
+## Системы, где сейчас видно лицо приказа: сводки их миров спрятаны.
+var _faces_shown: Dictionary = {}
+var _summaries_far := true
 var _hover: Dictionary = {}
 ## Метки режимов: ключ → `{"node", "a", "b"}`, отрезок для попадания мышью.
 var _markers: Dictionary = {}
 var _arrows: Array = []
 var _storm_material: StandardMaterial3D
 var _time := 0.0
+## Постановка боя (часть 3): фигуры, которые стоят не в слотах своей области, а в строю
+## сторон боя. Номер отряда (постройки) → точка карты.
+var staged_units: Dictionary = {}
+var staged_structures: Dictionary = {}
+## Видимая часть карты: системы и области (пустые списки — всё видно). Бой показывает
+## только свою область, отступление — систему боя и соседние.
+var _focus_systems: Array = []
+var _focus_areas: Array = []
+## Дополнительный поиск цели под мышью (кубики, жетоны подкрепления на постановке боя):
+## `Callable(point: Vector2) -> Dictionary`, пустой словарь — ничего.
+var extra_picker: Callable
 
 @onready var _systems_root: Node3D = $Systems
 @onready var _storms_root: Node3D = $Storms
@@ -133,6 +147,10 @@ func area_center(area: int) -> Vector3:
 	return system_center(int(data["system"])) + Vector3(offset.x, 0.0, offset.y)
 
 
+func area_system(area: int) -> int:
+	return int(view["board"]["areas"][area]["system"])
+
+
 func is_world(area: int) -> bool:
 	return view["board"]["areas"][area]["def"]["kind"] == "world"
 
@@ -179,6 +197,8 @@ func show_view(new_view: Dictionary, instant := true) -> void:
 	_sync_areas()
 	_sync_orders()
 	_sync_pieces(instant)
+	if has_focus():
+		_apply_focus()
 
 
 func _build_board() -> void:
@@ -478,6 +498,7 @@ func _sync_orders() -> void:
 				label.visible = _face_systems.has(int(stack["system"])) \
 					or (_hover.get("type") == "stack" and int(_hover["id"]) == int(stack["system"]))
 				disc.add_child(label)
+	_refresh_faces()
 
 
 func _sync_pieces(instant: bool) -> void:
@@ -507,10 +528,11 @@ func _sync_pieces(instant: bool) -> void:
 				node.scale = Vector3.ONE * PIECE_SCALE
 				_pieces_root.add_child(node)
 				_units[id] = node
-			var target := slot_position(area, index, list.size())
+			var target: Vector3 = staged_units.get(id, slot_position(area, index, list.size()))
 			_place(node, target, instant)
 			_set_routed(node, bool(unit["routed"]), String(unit["class"]))
 			node.set_meta("area", area)
+			node.visible = staged_units.has(id) or is_area_shown(area)
 	for id: int in _units.keys():
 		if not seen.has(id):
 			(_units[id] as Node3D).queue_free()
@@ -541,8 +563,10 @@ func _sync_pieces(instant: bool) -> void:
 				_pieces_root.add_child(node)
 				_structures[id] = node
 			# Постройки стоят на вершине мира, несколько — в ряд.
-			node.position = top + Vector3((index - (list.size() - 1) * 0.5) * 0.6 * PIECE_SCALE, 0, 0)
+			var spot := top + Vector3((index - (list.size() - 1) * 0.5) * 0.6 * PIECE_SCALE, 0, 0)
+			_place(node, staged_structures.get(id, spot), instant)
 			node.set_meta("area", area)
+			node.visible = staged_structures.has(id) or is_area_shown(area)
 	for id: int in _structures.keys():
 		if not structures_seen.has(id):
 			(_structures[id] as Node3D).queue_free()
@@ -584,6 +608,101 @@ func system_node(id: int) -> Node3D:
 	return _systems.get(id)
 
 
+# --- Видимая часть карты -------------------------------------------------------------------
+
+## Показать только эти системы, а в них, если `areas` не пуст, только эти области.
+## Стопки приказов и штормы при этом прячутся: на постановке боя они не нужны.
+func set_focus(systems: Array, areas: Array = []) -> void:
+	_focus_systems = systems.duplicate()
+	_focus_areas = areas.duplicate()
+	_apply_focus()
+
+
+## Снова показать всю карту.
+func clear_focus() -> void:
+	set_focus([], [])
+
+
+func has_focus() -> bool:
+	return not _focus_systems.is_empty()
+
+
+## Видна ли область при текущем фокусе.
+func is_area_shown(area: int) -> bool:
+	if _focus_systems.is_empty():
+		return true
+	if not _focus_areas.is_empty():
+		return _focus_areas.has(area)
+	var areas: Array = view.get("board", {}).get("areas", [])
+	return area >= 0 and area < areas.size() and _focus_systems.has(int(areas[area]["system"]))
+
+
+func _apply_focus() -> void:
+	var focused := not _focus_systems.is_empty()
+	for id: int in _systems:
+		var node: Node3D = _systems[id]
+		node.visible = not focused or _focus_systems.has(id)
+		for part in ["OrderSpot", "Orders"]:
+			(node.get_node(part) as Node3D).visible = not focused
+	for id: int in _areas:
+		(_areas[id] as Node3D).visible = is_area_shown(id)
+	_storms_root.visible = not focused or _focus_areas.is_empty()
+	_refresh_summaries()
+	for id: int in _units:
+		var node: Node3D = _units[id]
+		node.visible = staged_units.has(id) or is_area_shown(int(node.get_meta("area", -1)))
+	for id: int in _structures:
+		var node: Node3D = _structures[id]
+		node.visible = staged_structures.has(id) or is_area_shown(int(node.get_meta("area", -1)))
+
+
+## Поставить фигуру на постановку боя (или снять, если `point == null`) и передвинуть её.
+func stage_unit(id: int, point: Variant, duration := 0.4) -> void:
+	if point == null:
+		staged_units.erase(id)
+	else:
+		staged_units[id] = point
+	var node: Node3D = _units.get(id)
+	if node == null:
+		return
+	if point != null:
+		node.visible = true
+		_tween_to(node, point, duration)
+
+
+func stage_structure(id: int, point: Variant, duration := 0.4) -> void:
+	if point == null:
+		staged_structures.erase(id)
+	else:
+		staged_structures[id] = point
+	var node: Node3D = _structures.get(id)
+	if node != null and point != null:
+		node.visible = true
+		_tween_to(node, point, duration)
+
+
+## Снять всю постановку: фигуры вернутся в слоты при следующей сверке с видом партии.
+func unstage_all() -> void:
+	staged_units.clear()
+	staged_structures.clear()
+
+
+func _tween_to(node: Node3D, point: Vector3, duration: float) -> void:
+	if duration <= 0.0 or not node.is_inside_tree():
+		node.position = point
+		return
+	var tween := node.create_tween()
+	tween.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	tween.tween_property(node, "position", point, duration)
+
+
+## Узнать или сбросить, что отряд дрогнул, не дожидаясь вида партии (показ события).
+func show_routed(id: int, routed: bool) -> void:
+	var node: Node3D = _units.get(id)
+	if node != null:
+		_set_routed(node, routed, String(names.unit_info(id).get("class", "ground")) if names != null else "ground")
+
+
 # --- Подсветка, метки и показ событий ------------------------------------------------------
 
 ## Подсветить системы, области, отряды и стопки приказов, сняв прежнюю подсветку:
@@ -609,6 +728,13 @@ func add_highlight(refs: Dictionary, style := "option") -> void:
 			var material := ring.material_override as StandardMaterial3D
 			if material != null:
 				material.albedo_color = color
+			ring.visible = true
+			_highlighted.append(ring)
+	for structure: int in refs.get("structures", []):
+		var node: Node3D = _structures.get(structure)
+		if node != null:
+			var ring := node.get_node("Highlight") as MeshInstance3D
+			(ring.material_override as StandardMaterial3D).albedo_color = color
 			ring.visible = true
 			_highlighted.append(ring)
 	for system: int in refs.get("stacks", []):
@@ -648,12 +774,27 @@ func show_faces(systems: Array) -> void:
 
 
 func _refresh_faces() -> void:
+	_faces_shown.clear()
 	for id: int in _systems:
 		var hovered: bool = _hover.get("type") == "stack" and int(_hover["id"]) == id
 		for token in (_systems[id] as Node3D).get_node("Orders").get_children():
 			var face := token.get_node_or_null("Face") as Label3D
 			if face != null:
 				face.visible = _face_systems.has(id) or hovered
+				if face.visible:
+					_faces_shown[id] = true
+	_refresh_summaries()
+
+
+## Сводки миров видны в стратегическом масштабе, кроме систем, где показано лицо приказа:
+## иначе надпись приказа ложится на название мира.
+func _refresh_summaries() -> void:
+	var areas: Array = view.get("board", {}).get("areas", [])
+	for id: int in _areas:
+		var summary := (_areas[id] as Node3D).get_node_or_null("Summary") as Label3D
+		if summary != null and id < areas.size():
+			summary.visible = _summaries_far and _focus_areas.is_empty() \
+				and not _faces_shown.has(int(areas[id]["system"]))
 
 
 ## Метка на границе систем (например, куда встанет шторм). По метке можно щёлкнуть:
@@ -784,6 +925,33 @@ func present_event(event: Dictionary, duration: float, instant: bool) -> void:
 		_pulse_system(int(event["system"]), duration)
 
 
+## Ненадолго подсветить системы, области и отряды (наведение на строку журнала).
+func flash(refs: Dictionary, seconds := 1.2) -> void:
+	for area: int in refs.get("areas", []):
+		_pulse_area(area, seconds)
+	for system: int in refs.get("systems", []):
+		_pulse_system(system, seconds)
+	for unit: int in refs.get("units", []):
+		var node: Node3D = _units.get(unit)
+		if node == null:
+			continue
+		var ring := node.get_node("Highlight") as MeshInstance3D
+		if ring.visible:
+			continue
+		(ring.material_override as StandardMaterial3D).albedo_color = STYLE_COLORS["source"]
+		ring.visible = true
+		_pulses.append([ring, seconds])
+
+
+## Середина границы систем (для подсказок о шторме).
+func border_center(border: Dictionary) -> Vector3:
+	var x := float(border["x"])
+	var y := float(border["y"])
+	if String(border["line"]) == "vertical":
+		return Vector3((x - 0.5) * PITCH, 0.0, y * PITCH)
+	return Vector3(x * PITCH, 0.0, (y - 0.5) * PITCH)
+
+
 func _pulse_area(area: int, duration: float) -> void:
 	var node: Node3D = _areas.get(area)
 	if node == null:
@@ -830,11 +998,8 @@ func _process(delta: float) -> void:
 
 func _on_zoom_changed(distance: float) -> void:
 	# Сводки миров нужны в стратегическом масштабе; на крупном плане они мешают.
-	var show := distance > 9.0
-	for node: Node3D in _areas.values():
-		var summary := node.get_node_or_null("Summary") as Label3D
-		if summary != null:
-			summary.visible = show
+	_summaries_far = distance > 9.0
+	_refresh_summaries()
 
 
 # --- Мышь ----------------------------------------------------------------------------------
@@ -874,6 +1039,11 @@ func _unhandled_input(event: InputEvent) -> void:
 func target_at(point: Vector2) -> Dictionary:
 	var camera := rig.camera
 	var area := _area_at(point)
+	if extra_picker.is_valid():
+		var extra: Dictionary = extra_picker.call(point)
+		if not extra.is_empty():
+			extra["area"] = area
+			return extra
 	var best := {}
 	var best_distance := INF
 	for key: String in _markers:
@@ -890,6 +1060,8 @@ func target_at(point: Vector2) -> Dictionary:
 		return best
 	for id: int in _units:
 		var node: Node3D = _units[id]
+		if not node.visible:
+			continue
 		var anchor := node.get_node_or_null("Anchor_Center") as Node3D
 		var at := anchor.global_position if anchor != null else node.global_position
 		if camera.is_position_behind(at):
@@ -899,6 +1071,8 @@ func target_at(point: Vector2) -> Dictionary:
 			best = {"type": "unit", "id": id, "area": int(node.get_meta("area", area))}
 			best_distance = distance
 	for id: int in _systems:
+		if has_focus():
+			break
 		var at := system_center(id) + Vector3(0, 0.3, 0)
 		if camera.is_position_behind(at):
 			continue
@@ -923,4 +1097,7 @@ func _area_at(point: Vector2) -> int:
 	if hit.is_empty():
 		return -1
 	var collider := hit["collider"] as Node
-	return int(collider.get_meta("area", -1)) if collider != null else -1
+	if collider == null:
+		return -1
+	var area := int(collider.get_meta("area", -1))
+	return area if is_area_shown(area) else -1

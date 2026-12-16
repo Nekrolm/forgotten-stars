@@ -1,9 +1,10 @@
-[gd_scene load_steps=5 format=3]
+[gd_scene load_steps=6 format=3]
 
 [ext_resource type="Script" path="res://scripts/game_screen.gd" id="1_game"]
 [ext_resource type="Script" path="res://scripts/client/game_client.gd" id="2_client"]
 [ext_resource type="PackedScene" path="res://scenes/map/sector_map.tscn" id="3_map"]
 [ext_resource type="PackedScene" path="res://scenes/ui/hud.tscn" id="4_hud"]
+[ext_resource type="PackedScene" path="res://scenes/combat/combat_stage.tscn" id="5_stage"]
 
 [node name="Game" type="Node"]
 script = ExtResource("1_game")
@@ -12,5 +13,7 @@ script = ExtResource("1_game")
 script = ExtResource("2_client")
 
 [node name="SectorMap" parent="." instance=ExtResource("3_map")]
+
+[node name="CombatStage" parent="." instance=ExtResource("5_stage")]
 
 [node name="Hud" parent="." instance=ExtResource("4_hud")]

@@ -3,8 +3,9 @@ extends RefCounted
 ## Реестр режимов взаимодействия: какой режим отвечает на какой вид решения.
 ##
 ## На каждый режим один экземпляр: он живёт, пока идут запросы его видов, и может
-## отвечать на них подряд. Виды без своего режима (сейчас — решения боя) показывает
-## общая панель решения. Новый режим добавляется строкой в [constant MODES].
+## отвечать на них подряд. Своего режима сейчас нет только у видов, которых ядро ещё
+## не порождает: их показывает общая панель решения. Новый режим добавляется строкой
+## в [constant MODES].
 
 ## Скрипт режима → виды решений (`DecisionKind` ядра), которые он показывает.
 const MODES := {
@@ -15,6 +16,9 @@ const MODES := {
 	"res://scripts/modes/dominate_mode.gd": ["choose_asset", "faction_ability"],
 	"res://scripts/modes/capacity_mode.gd": ["destroy_excess"],
 	"res://scripts/modes/event_mode.gd": ["choose_event_card", "move_storm", "resolve_event"],
+	"res://scripts/modes/combat_mode.gd": [
+		"commit_reinforcements", "choose_combat_card", "assign_damage", "retreat", "card_ability",
+	],
 }
 
 var _by_kind: Dictionary = {}
