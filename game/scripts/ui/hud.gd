@@ -71,6 +71,11 @@ var _banner: Control
 var settings_panel: SettingsPanel
 var rules_reference: RulesReference
 var _game_menu: PanelContainer
+## Сетевая партия: кто за местами (место → `{"name", "human", "connected", "bot"}`),
+## часы хода в верхней строке и окно потерянной связи.
+var _presence: Dictionary = {}
+var _timer_label: Label
+var _net_overlay: PanelContainer
 
 
 func _ready() -> void:
@@ -115,6 +120,15 @@ func _ready() -> void:
 	settings_panel.closed.connect(func() -> void: settings_closed.emit())
 	rules_reference = load("res://scenes/ui/rules_reference.tscn").instantiate()
 	$Root.add_child(rules_reference)
+	_timer_label = Label.new()
+	_timer_label.name = "TimerLabel"
+	_timer_label.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	_timer_label.mouse_filter = Control.MOUSE_FILTER_PASS
+	_timer_label.visible = false
+	var thinking: Control = %ThinkingLabel
+	thinking.get_parent().add_child(_timer_label)
+	thinking.get_parent().move_child(_timer_label, thinking.get_index() + 1)
+	_build_net_overlay()
 
 
 func toggle_log() -> void:
@@ -279,8 +293,8 @@ func _update_players(human: int) -> void:
 	var key := ""
 	for seat: int in seats:
 		var player: Dictionary = view["players"][seat]
-		key += "%d:%s:%s:%s:%s;" % [seat, player["faction"], player.get("eliminated", false),
-			waiting.has(seat), player.get("scheme")]
+		key += "%d:%s:%s:%s:%s:%s;" % [seat, player["faction"], player.get("eliminated", false),
+			waiting.has(seat), player.get("scheme"), _presence.get(seat, {})]
 	key += str(view.get("first_player"))
 	if key == _players_key:
 		return
@@ -313,8 +327,15 @@ func _update_players(human: int) -> void:
 			tip += "\n" + Texts.fmt("ui.scheme_of", {"card": names.event_card(String(player["scheme"]))})
 		if eliminated:
 			tip += "\n" + tr("ui.eliminated")
+		var mark := _presence_mark(seat)
+		if not mark.is_empty():
+			text += " " + String(mark["glyph"])
+			tip += "\n" + String(mark["tip"])
+			button.text = text
 		button.tooltip_text = tip + "\n" + tr("ui.opponent_tip" if seat != human else "ui.own_panel_tip")
 		var font := color.lightened(0.5) if not eliminated else Color(0.45, 0.47, 0.52)
+		if not mark.is_empty() and mark.get("dim", false):
+			font = font.lerp(Color(0.5, 0.52, 0.56), 0.6)
 		button.add_theme_color_override("font_color", font)
 		button.add_theme_color_override("font_hover_color", font.lightened(0.3))
 		var style := StyleBoxFlat.new()
@@ -336,6 +357,129 @@ func _update_players(human: int) -> void:
 		_players.add_child(button)
 		names_in_order.append(names.faction(seat))
 	_players.tooltip_text = Texts.fmt("ui.turn_order", {"order": " → ".join(names_in_order)})
+
+
+## Сетевая партия: кто за местами. Полоса игроков перестраивается с отметками.
+func set_presence(presence: Array) -> void:
+	_presence = {}
+	for item: Dictionary in presence:
+		_presence[int(item["seat"])] = item
+	_players_key = ""
+	if not view.is_empty() and names != null:
+		_update_players(names.human)
+
+
+## Отметка места в полосе игроков: человек на связи — точка, отключился — пустой кружок,
+## за человека ходит бот — шестерёнка; у мест ботов отметки нет. Имя — в подсказке.
+func _presence_mark(seat: int) -> Dictionary:
+	var item: Dictionary = _presence.get(seat, {})
+	if item.is_empty() or not item.get("human", false):
+		return {}
+	var name := String(item.get("name", ""))
+	if item.get("bot") != null:
+		return {"glyph": "⚙", "dim": true,
+			"tip": Texts.fmt("net.tip_bot_plays", {"name": name, "bot": tr("ui.bot_" + String(item["bot"]))})}
+	if not item.get("connected", false):
+		return {"glyph": "○", "dim": true, "tip": Texts.fmt("net.tip_away", {"name": name})}
+	return {"glyph": "●", "tip": Texts.fmt("net.tip_online", {"name": name})}
+
+
+## Часы хода в верхней строке: только когда они идут. Показываются свои, если ждут
+## этого игрока, иначе часы того, кого ждут.
+func update_timers(timers: Array, human: int) -> void:
+	if _timer_label == null:
+		return
+	if timers.is_empty():
+		_timer_label.visible = false
+		return
+	var shown: Dictionary = timers[0]
+	for item: Dictionary in timers:
+		if int(item["seat"]) == human:
+			shown = item
+	var turn := int(item_ms(shown, "turn_ms") / 1000.0)
+	var reserve := int(item_ms(shown, "reserve_ms") / 1000.0)
+	var text := "⏱ %d:%02d" % [turn / 60, turn % 60]
+	if reserve > 0 or turn == 0:
+		text += "  +%d:%02d" % [reserve / 60, reserve % 60]
+	_timer_label.text = text
+	var own := int(shown["seat"]) == human
+	var urgent := own and turn == 0 and reserve < 30
+	_timer_label.add_theme_color_override("font_color",
+		Color(1.0, 0.55, 0.45) if urgent else (Color(0.95, 0.85, 0.55) if own else Color(0.7, 0.72, 0.78)))
+	_timer_label.tooltip_text = Texts.fmt("net.timer_tip", {"who": names.seat(int(shown["seat"]))}) \
+		if names != null else ""
+	_timer_label.visible = true
+
+
+static func item_ms(item: Dictionary, key: String) -> float:
+	return maxf(float(item.get(key, 0)), 0.0)
+
+
+## Короткое сообщение сети: надпись сверху и строка журнала.
+func net_cue(text: String) -> void:
+	cue(text, 2.4)
+	_entries.append({"text": text, "event": {}, "style": "net"})
+	_render()
+
+
+## Окно связи: `lost` — идёт переподключение, `back` — убрать, `closed` — партия здесь
+## окончена (причина коротко) и кнопка в главное меню.
+func show_connection(state: String, reason := "") -> void:
+	var label: Label = _net_overlay.get_node("Column/Text")
+	var spinner: Label = _net_overlay.get_node("Column/Spinner")
+	match state:
+		"lost":
+			label.text = tr("net.reconnecting")
+			spinner.visible = true
+			_net_overlay.visible = true
+		"closed":
+			var key := "net.closed_" + reason
+			label.text = tr(key) if Texts.has(key) else tr("net.closed")
+			spinner.visible = false
+			_net_overlay.visible = true
+		_:
+			_net_overlay.visible = false
+	if _net_overlay.visible:
+		_net_overlay.reset_size()
+		var screen := get_viewport().get_visible_rect().size
+		_net_overlay.position = ((screen - _net_overlay.get_combined_minimum_size()) / 2.0).round()
+
+
+func net_overlay() -> Control:
+	return _net_overlay
+
+
+func _build_net_overlay() -> void:
+	_net_overlay = PanelContainer.new()
+	_net_overlay.name = "NetOverlay"
+	_net_overlay.visible = false
+	_net_overlay.add_theme_stylebox_override("panel", FactionPanel.opaque_style())
+	var column := VBoxContainer.new()
+	column.name = "Column"
+	column.add_theme_constant_override("separation", 10)
+	_net_overlay.add_child(column)
+	var text := Label.new()
+	text.name = "Text"
+	text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	text.custom_minimum_size = Vector2(320, 0)
+	text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	text.add_theme_font_size_override("font_size", 20)
+	column.add_child(text)
+	var spinner := Label.new()
+	spinner.name = "Spinner"
+	spinner.text = "• • •"
+	spinner.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	spinner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	spinner.add_theme_color_override("font_color", Color(0.7, 0.72, 0.78))
+	column.add_child(spinner)
+	var button := Button.new()
+	button.name = "MenuButton"
+	button.text = "ui.main_menu"
+	button.custom_minimum_size = Vector2(220, 40)
+	button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	button.pressed.connect(func() -> void: menu_pressed.emit())
+	column.add_child(button)
+	$Root.add_child(_net_overlay)
 
 
 ## Открыть открытую информацию места на вкладке (сводка, колоды, справочник).
@@ -426,6 +570,8 @@ func _line_text(entry: Dictionary, id: String, nested: bool) -> String:
 			text = "[color=#9fb4d8]— %s —[/color]" % text
 		"alert":
 			text = "[color=#ff9a7a]%s[/color]" % text
+		"net":
+			text = "[color=%s]%s[/color]" % [LOG_DIM, text]
 	if nested:
 		text = "   [color=%s][font_size=13]%s[/font_size][/color]" % [LOG_DIM, text]
 	return "[url=e%s]%s[/url]" % [id, text]

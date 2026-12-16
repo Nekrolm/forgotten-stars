@@ -13,7 +13,7 @@ func show() -> void:
 	match String(request["decision"]):
 		"choose_player":
 			for index in options().size():
-				var seat := int(options()[index]["seat"])
+				var seat := int(options()[index]["player"])
 				var button := add_option_action(index, ctx.names.faction(seat), "")
 				button.add_theme_color_override("font_color", ctx.map.faction_color(seat).lightened(0.45))
 		"lose_asset":

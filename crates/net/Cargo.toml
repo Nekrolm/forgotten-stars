@@ -1,0 +1,16 @@
+[package]
+name = "stars-net"
+description = "Сетевая игра: протокол, сервер партии с лобби, клиент; без типов Godot"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+stars-core.workspace = true
+stars-ai.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

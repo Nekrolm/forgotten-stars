@@ -65,6 +65,9 @@ func _ready() -> void:
 	client.bot_thinking.connect(_on_bot_thinking)
 	client.game_over.connect(_on_game_over)
 	client.failed.connect(hud.toast)
+	client.net_notice.connect(_on_net_notice)
+	client.presence_changed.connect(hud.set_presence)
+	client.connection_changed.connect(_on_connection_changed)
 	var panel := hud.decision_panel
 	panel.option_chosen.connect(_choose)
 	panel.option_hovered.connect(map.highlight)
@@ -104,7 +107,9 @@ func apply_settings() -> void:
 
 func _start() -> void:
 	var error := ""
-	if not Launch.save_text.is_empty():
+	if Launch.net != null:
+		error = client.attach_remote(Launch.net)
+	elif not Launch.save_text.is_empty():
 		error = client.resume(Launch.save_text)
 	else:
 		var config := Launch.config
@@ -113,6 +118,37 @@ func _start() -> void:
 		error = client.start_new(config)
 	if not error.is_empty():
 		hud.toast(error)
+
+
+func _process(_delta: float) -> void:
+	if client.remote:
+		hud.update_timers(client.timers, client.human_seat())
+
+
+## Сетевая партия: игрок отключился, за него ходит бот, вернулся, вышло время.
+func _on_net_notice(notice: Dictionary) -> void:
+	var kind := String(notice.get("kind", ""))
+	if kind == "error":
+		# Отказ сервера в ответе (запрос уже закрыт) показывать незачем: клиент сам
+		# возьмёт свежий запрос.
+		return
+	var key := "net.notice_" + kind
+	if not Texts.has(key):
+		return
+	# О себе игрок узнаёт из окна связи, а не из подсказки.
+	if notice.get("seat") != null and int(notice["seat"]) == client.human_seat():
+		return
+	var who := String(notice.get("name", ""))
+	if notice.get("seat") != null:
+		var seat := client.names.seat(int(notice["seat"]))
+		who = seat if who.is_empty() else "%s (%s)" % [who, seat]
+	hud.net_cue(Texts.fmt(key, {"name": who}))
+
+
+func _on_connection_changed(state: String, reason: String) -> void:
+	hud.show_connection(state, reason)
+	if state == "back":
+		hud.net_cue(tr("net.reconnected"))
 
 
 func _on_view_changed(view: Dictionary) -> void:
@@ -230,6 +266,8 @@ func _on_game_over(result: Dictionary) -> void:
 	# Оконченную партию продолжать незачем.
 	if client.autosave and FileAccess.file_exists(GameClient.AUTOSAVE_PATH):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(GameClient.AUTOSAVE_PATH))
+	if client.remote and Launch.net_host != null and FileAccess.file_exists(Launch.NET_SAVE):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(Launch.NET_SAVE))
 
 
 func _finish_mode() -> void:
@@ -331,11 +369,17 @@ func _unhandled_input(event: InputEvent) -> void:
 func _on_menu() -> void:
 	if client.is_running() and client.autosave and not client.view.get("finished", false):
 		client.save_to(GameClient.AUTOSAVE_PATH)
+	# Сетевая партия: уходим со своего места; свой сервер останавливается с сохранением.
+	Launch.end_network()
 	get_tree().change_scene_to_file(Launch.MENU_SCENE)
 
 
-## Новая партия с теми же местами, фракциями и видом поля и новым зерном.
+## Новая партия с теми же местами, фракциями и видом поля и новым зерном. После сетевой
+## партии — главное меню: новый стол собирается в лобби.
 func _on_new_game() -> void:
+	if client.remote:
+		_on_menu()
+		return
 	var settings: Dictionary = Launch.config.duplicate()
 	var seats: Array = settings.get("seats", [])
 	if seats.is_empty():

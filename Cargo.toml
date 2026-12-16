@@ -1,8 +1,8 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/ai", "crates/cli", "crates/godot"]
+members = ["crates/core", "crates/ai", "crates/net", "crates/cli", "crates/godot"]
 # `cargo build` и `cargo test` без флагов не трогают тяжёлую обвязку Godot.
-default-members = ["crates/core", "crates/ai", "crates/cli"]
+default-members = ["crates/core", "crates/ai", "crates/net", "crates/cli"]
 
 [workspace.package]
 version = "0.1.0"
@@ -13,6 +13,7 @@ publish = false
 [workspace.dependencies]
 stars-core = { path = "crates/core" }
 stars-ai = { path = "crates/ai" }
+stars-net = { path = "crates/net" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 

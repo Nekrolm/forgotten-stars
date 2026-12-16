@@ -2,6 +2,7 @@
 //! сохранения повтором. Правил здесь нет: всё решает ядро, консоль только печатает.
 
 mod format;
+mod net;
 mod tournament;
 
 use std::collections::BTreeMap;
@@ -29,6 +30,11 @@ usage:
   stars batch [--games N] [--seed N] [--players N] [--bots A,B,..] [--factions A,B,..]
               [--setup preset|full] [--check]
   stars replay FILE
+  stars serve [--port N] [--bind ADDR] [--players N] [--seats open,open,normal,..] [--setup preset|full]
+              [--seed N] [--password P] [--timer SECS] [--reserve SECS] [--grace SECS]
+              [--takeover BOT] [--save FILE] [--resume FILE] [--bot-pace MS]
+  stars join ADDRESS:PORT [--name N] [--password P] [--token T] [--seat N] [--faction F]
+             [--bot BOT] [--quiet]
   stars tournament [--seeds N] [--seed N] [--players N] [--bots A,B,..] [--factions A,B,..]
                    [--setup preset|full|both] [--csv FILE] [--json FILE] [--check] [--quiet]
 
@@ -41,7 +47,11 @@ Factions rotate through every ordered set of the --factions pool (default all fo
 The table goes to stdout, one CSV row per game and seat to --csv, a JSON summary to --json
 factions: different names out of wardens, choir, remnant, clans by seats from 0; by default
 the first N of them in this order
-setup: preset (a ready-made layout, default) or full (players build the board)";
+setup: preset (a ready-made layout, default) or full (players build the board)
+serve: a dedicated server (default port 7777, all networks); open seats wait for players,
+the game starts when every seat is taken and everyone is ready; exits after the game.
+Traffic is not encrypted. replay also takes a network save of serve --save.
+join: a client whose seat is played by a bot (default random)";
 
 const FACTIONS: [&str; 4] = ["wardens", "choir", "remnant", "clans"];
 
@@ -58,6 +68,8 @@ fn main() -> ExitCode {
         Some((&"batch", rest)) => Options::parse(rest).and_then(|o| batch(&o)),
         Some((&"replay", [file])) => replay_file(file),
         Some((&"tournament", rest)) => run_tournament(rest),
+        Some((&"serve", rest)) => content().and_then(|content| net::serve(rest, content)),
+        Some((&"join", rest)) => content().and_then(|content| net::join(rest, &content)),
         _ => Err(String::new()),
     };
     match result {
@@ -409,7 +421,14 @@ fn batch(options: &Options) -> Result<(), String> {
 
 fn replay_file(path: &str) -> Result<(), String> {
     let text = std::fs::read_to_string(path).map_err(|error| format!("{path}: {error}"))?;
-    let save: SaveGame = serde_json::from_str(&text).map_err(|error| format!("{path}: {error}"))?;
+    // Сохранение сетевой партии (`stars serve --save`) несёт сохранение ядра в поле `game`.
+    let mut value: serde_json::Value =
+        serde_json::from_str(&text).map_err(|error| format!("{path}: {error}"))?;
+    if value.get("game").is_some_and(serde_json::Value::is_object) {
+        value = value["game"].take();
+    }
+    let save: SaveGame =
+        serde_json::from_value(value).map_err(|error| format!("{path}: {error}"))?;
     if save.core_version != stars_core::VERSION {
         println!(
             "note: saved by core {}, this is {}",

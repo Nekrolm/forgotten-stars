@@ -1,8 +1,9 @@
 extends Node3D
 ## Главное меню: трёхмерная сцена (космос с туманностями, мир с облаками и спутником,
 ## на переднем плане корабль одной из фракций, медленный дрейф камеры) и пункты меню:
-## новая игра, продолжить, настройки, справочник правил, выход. Сетевой игры в меню нет,
-## пока её нет в игре: лишних неактивных пунктов не показываем.
+## продолжить, новая игра, сетевая игра, настройки, справочник правил, выход.
+## «Сетевая игра» открывает [NetPanel] (создать стол или подключиться), затем лобби
+## ([LobbyPanel]); когда партия начинается, клиент и свой сервер уходят в [Launch].
 ##
 ## Корабль — модель отряда через [Models] (файл художника, если он есть, иначе заглушка).
 ## «Новая игра» открывает подготовку партии ([NewGamePanel]); справочник фракции —
@@ -31,6 +32,8 @@ var _camera_base: Transform3D
 @onready var _continue: Button = %ContinueButton
 @onready var _settings: SettingsPanel = %Settings
 @onready var _rules: RulesReference = %Rules
+var _net: NetPanel
+var _lobby: LobbyPanel
 
 
 func _ready() -> void:
@@ -41,6 +44,7 @@ func _ready() -> void:
 	%RulesButton.pressed.connect(func() -> void: _rules.open(_content))
 	%QuitButton.pressed.connect(func() -> void: get_tree().quit())
 	_continue.pressed.connect(_on_continue)
+	_build_network()
 	# Пока открыты настройки или справочник, заголовок и пункты меню не мешают читать.
 	for overlay: Control in [_settings, _rules]:
 		overlay.visibility_changed.connect(func() -> void:
@@ -106,13 +110,111 @@ func _notification(what: int) -> void:
 func _refresh_texts() -> void:
 	_version_label.text = Texts.fmt("ui.core_version", {"version": StarsCore.version()})
 	_setup.refresh_texts()
+	_net.refresh_texts()
 	_continue.visible = FileAccess.file_exists(GameClient.AUTOSAVE_PATH)
 
 
 func _show_setup(visible_setup: bool) -> void:
-	_main.visible = not visible_setup
-	_setup.visible = visible_setup
+	show_page("setup" if visible_setup else "main")
+
+
+## Какая часть меню видна: `main`, `setup`, `net` или `lobby`.
+func show_page(page: String) -> void:
+	_main.visible = page == "main"
+	_setup.visible = page == "setup"
+	_net.visible = page == "net"
+	_lobby.visible = page == "lobby"
 	_reference.visible = false
+	if page == "net":
+		_net.can_resume = FileAccess.file_exists(Launch.NET_SAVE)
+		_net.refresh_texts()
+
+
+func _build_network() -> void:
+	var button := Button.new()
+	button.name = "NetworkButton"
+	button.text = "net.title"
+	button.custom_minimum_size = Vector2(320, 44)
+	_main.add_child(button)
+	_main.move_child(button, %NewGameButton.get_index() + 1)
+	button.pressed.connect(show_page.bind("net"))
+	var column := _setup.get_parent()
+	_net = NetPanel.new()
+	_net.name = "NetPanel"
+	_net.size_flags_horizontal = Control.SIZE_SHRINK_END
+	column.add_child(_net)
+	_lobby = LobbyPanel.new()
+	_lobby.name = "LobbyPanel"
+	_lobby.size_flags_horizontal = Control.SIZE_SHRINK_END
+	column.add_child(_lobby)
+	_net.back_pressed.connect(show_page.bind("main"))
+	_net.host_requested.connect(host_game)
+	_net.join_requested.connect(join_game)
+	_lobby.closed.connect(_on_lobby_closed)
+	_lobby.game_started.connect(_on_network_started)
+
+
+func net_panel() -> NetPanel:
+	return _net
+
+
+func lobby_panel() -> LobbyPanel:
+	return _lobby
+
+
+## Создать стол: свой сервер в этом процессе и свой клиент к нему (с ключом хозяина).
+func host_game(options: Dictionary) -> void:
+	var host := StarsNetHost.new()
+	var server := {"port": int(options["port"]), "password": String(options.get("password", "")),
+		"autosave": ProjectSettings.globalize_path(Launch.NET_SAVE)}
+	if options.get("resume", false):
+		server["resume"] = ProjectSettings.globalize_path(Launch.NET_SAVE)
+	else:
+		server["room"] = options["room"]
+	var answer: Dictionary = JSON.parse_string(host.start(JSON.stringify(server)))
+	if not answer.get("ok", false):
+		_net.show_error(Texts.fmt("net.host_failed", {"message": answer.get("error", {}).get("message", "")}))
+		return
+	var client := StarsNetClient.new()
+	client.open(JSON.stringify({"address": "127.0.0.1", "port": int(answer["port"]),
+		"name": String(options["name"]), "password": String(options.get("password", "")),
+		"host_key": String(answer["host_key"])}))
+	_lobby.open(client, host, {})
+	show_page("lobby")
+
+
+## Подключиться к чужому столу. Сохранённый токен места для этого адреса возвращает
+## за стол, если партия там уже идёт.
+func join_game(options: Dictionary) -> void:
+	var settings := {"address": String(options["address"]), "port": int(options["port"]),
+		"name": String(options["name"]), "password": String(options.get("password", ""))}
+	var token := NetPanel.token_for(settings["address"], settings["port"])
+	if not token.is_empty():
+		settings["token"] = token
+	var client := StarsNetClient.new()
+	var answer: Dictionary = JSON.parse_string(client.open(JSON.stringify(settings)))
+	if not answer.get("ok", false):
+		_net.show_error(String(answer.get("error", {}).get("message", "")))
+		return
+	_lobby.open(client, null, settings)
+	show_page("lobby")
+
+
+func _on_lobby_closed(reason: String, message: String) -> void:
+	show_page("net")
+	if reason.is_empty() and message.is_empty():
+		return
+	var key := "net.closed_" + reason
+	if not reason.is_empty() and Texts.has(key):
+		_net.show_error(tr(key))
+	else:
+		_net.show_error(Texts.fmt("net.connect_failed", {"message": message}))
+
+
+func _on_network_started() -> void:
+	Launch.network_game(_lobby.client, _lobby.host)
+	_lobby.release()
+	get_tree().change_scene_to_file(Launch.GAME_SCENE)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -123,8 +225,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			_rules.visible = false
 		elif _reference.visible:
 			_reference.visible = false
-		elif _setup.visible:
-			_show_setup(false)
+		elif _setup.visible or _net.visible:
+			show_page("main")
 
 
 func _on_start(config: Dictionary) -> void:

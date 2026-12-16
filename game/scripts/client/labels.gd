@@ -183,7 +183,7 @@ func option_label(option: Dictionary, request: Dictionary, view: Dictionary) -> 
 				faces.append(names.face(face))
 			p["dice"] = ", ".join(faces)
 		"choose_player":
-			p["who"] = names.seat(int(option["seat"]))
+			p["who"] = names.seat(int(option["player"]))
 		"choose_area":
 			p["area"] = names.area(int(option["area"]))
 		"execute_as":
