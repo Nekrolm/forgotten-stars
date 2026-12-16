@@ -16,6 +16,7 @@ pub mod dice;
 pub mod economy;
 pub mod error;
 pub mod event;
+pub mod invariants;
 pub mod modifiers;
 pub mod orbital;
 pub mod orders;
@@ -23,9 +24,12 @@ pub mod pieces;
 pub mod player;
 pub mod rng;
 pub mod round;
+pub mod session;
 pub mod state;
+pub mod storm;
 pub mod system;
 pub mod triggers;
+pub mod victory;
 pub mod view;
 
 mod abilities;
@@ -34,7 +38,6 @@ mod engine;
 mod flow;
 mod ops;
 mod setup;
-mod victory;
 
 #[cfg(test)]
 mod scenarios;
@@ -43,7 +46,7 @@ mod testkit;
 
 pub use combat::{CombatOutcome, CombatSetup};
 pub use decision::{Command, DecisionKind, DecisionRequest, Pending};
-pub use engine::{Game, GameConfig};
+pub use engine::{Game, GameConfig, RuleFlags};
 pub use error::{RuleError, SetupError};
 pub use event::{Event, EventKind, Visibility};
 pub use flow::order_systems;

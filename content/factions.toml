@@ -6,6 +6,7 @@
 # cost (цена в снабжении), forge (нужен ли жетон кузни сверх цены, по умолчанию нет),
 # strength (боевая сила: сколько кубиков даёт в бою), health (здоровье), morale (боевой дух),
 # figures (сколько фигурок этого вида есть у фракции).
+# [faction.dominate] — способность фракции при господстве, см. docs/factions.md.
 
 # ---------------------------------------------------------------- Конклав Стражей
 
@@ -84,6 +85,16 @@ figures = 2
 units = { watcher = 4, plated_guard = 1, lantern_frigate = 1 }
 structures = { factory = 1 }
 
+# Посвящение: за 1 снабжения заменить в активной системе дозорных на латника
+# или латника на осадный ковчег из запаса.
+[faction.dominate]
+ability = "promote"
+materiel = 1
+steps = [
+    { from = "watcher", to = "plated_guard" },
+    { from = "plated_guard", to = "siege_ark" },
+]
+
 # ---------------------------------------------------------------- Багровый Хор
 
 [[faction]]
@@ -160,3 +171,9 @@ figures = 2
 [faction.start]
 units = { novice = 2, blade_cantor = 2, herald_corvette = 1 }
 structures = { factory = 1 }
+
+# Паломничество: перевести послушников с мира активной системы на свой или ничей мир
+# соседней системы.
+[faction.dominate]
+ability = "relocate"
+unit = "novice"

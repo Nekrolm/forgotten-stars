@@ -1,17 +1,22 @@
-//! Данные игры из `content/`: системы, фракции, готовые раскладки.
+//! Данные игры из `content/`: системы, фракции, готовые раскладки, карты событий.
 //!
 //! Каждый файл разбирается и проверяется сам по себе, затем [`Content`] проверяет связи
 //! между ними: раскладка ссылается на существующие системы, фракции и отряды. Тексты для
 //! игрока ядру не нужны, их наличие проверяет тест содержимого `tests/content.rs`.
 
+mod events;
 mod faction;
 mod preset;
 
 use std::fmt;
 
+pub use events::{
+    EVENT_DECK_SIZE, EventCardDef, EventCardId, EventCardKind, EventCatalog, EventEffect,
+    FreeUnitsChoice, PlacementWorld,
+};
 pub use faction::{
-    BastionDef, FactionCatalog, FactionDef, MAX_UNIT_LEVEL, ORDER_TOKENS, StartDef, StructureCosts,
-    UnitDef,
+    BastionDef, DominateAbility, FactionCatalog, FactionDef, MAX_UNIT_LEVEL, ORDER_TOKENS,
+    PromotionStep, StartDef, StructureCosts, UnitDef,
 };
 pub use preset::{AreaRef, ForcesDef, ObjectiveDef, SetupDef, StormDef, SystemPlacementDef};
 
@@ -22,6 +27,7 @@ pub mod builtin {
     pub const SYSTEMS: &str = include_str!("../../../../content/systems.toml");
     pub const FACTIONS: &str = include_str!("../../../../content/factions.toml");
     pub const SETUPS: &str = include_str!("../../../../content/setups.toml");
+    pub const EVENTS: &str = include_str!("../../../../content/events.toml");
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -30,6 +36,7 @@ pub enum ContentError {
     Parse { file: &'static str, message: String },
     Faction { faction: String, reason: String },
     Setup { setup: String, reason: String },
+    Event { card: String, reason: String },
 }
 
 impl fmt::Display for ContentError {
@@ -43,6 +50,7 @@ impl fmt::Display for ContentError {
                 write!(f, "faction `{faction}`: {reason}")
             }
             ContentError::Setup { setup, reason } => write!(f, "setup `{setup}`: {reason}"),
+            ContentError::Event { card, reason } => write!(f, "event card `{card}`: {reason}"),
         }
     }
 }
@@ -55,11 +63,17 @@ pub struct Content {
     systems: SystemCatalog,
     factions: FactionCatalog,
     setups: Vec<SetupDef>,
+    events: EventCatalog,
 }
 
 impl Content {
     /// Разобрать и проверить данные из текстов TOML.
-    pub fn from_toml(systems: &str, factions: &str, setups: &str) -> Result<Self, ContentError> {
+    pub fn from_toml(
+        systems: &str,
+        factions: &str,
+        setups: &str,
+        events: &str,
+    ) -> Result<Self, ContentError> {
         let systems = SystemCatalog::from_toml(systems).map_err(ContentError::Systems)?;
         let factions = FactionCatalog::from_toml(factions)?;
         let setups = preset::parse(setups)?;
@@ -74,16 +88,24 @@ impl Content {
         for setup in &setups {
             preset::validate(setup, &systems, &factions)?;
         }
+        let events = EventCatalog::from_toml(events)?;
+        events.validate(&factions)?;
         Ok(Self {
             systems,
             factions,
             setups,
+            events,
         })
     }
 
     /// Данные из `content/` этого репозитория.
     pub fn builtin() -> Result<Self, ContentError> {
-        Self::from_toml(builtin::SYSTEMS, builtin::FACTIONS, builtin::SETUPS)
+        Self::from_toml(
+            builtin::SYSTEMS,
+            builtin::FACTIONS,
+            builtin::SETUPS,
+            builtin::EVENTS,
+        )
     }
 
     pub fn systems(&self) -> &SystemCatalog {
@@ -104,5 +126,19 @@ impl Content {
 
     pub fn setup(&self, id: &str) -> Option<&SetupDef> {
         self.setups.iter().find(|setup| setup.id == id)
+    }
+
+    pub fn events(&self) -> &EventCatalog {
+        &self.events
+    }
+
+    /// Карта события по идентификатору.
+    ///
+    /// # Panics
+    /// Если такой карты нет: идентификаторы в состоянии берутся только из этих данных.
+    pub fn event(&self, id: &EventCardId) -> &EventCardDef {
+        self.events
+            .card(id)
+            .unwrap_or_else(|| panic!("unknown event card {id:?}"))
     }
 }

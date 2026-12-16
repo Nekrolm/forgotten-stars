@@ -5,7 +5,7 @@
 //! станет шагом розыгрыша с решениями игроков и закончится тем же вызовом [`populate`],
 //! что и готовая раскладка.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use crate::board::Board;
 use crate::content::{Content, SetupDef};
@@ -78,9 +78,19 @@ pub(crate) fn build(
                 orders_in_hand: def.orders.clone(),
                 event_deck_orders: Vec::new(),
                 objectives_collected: 0,
+                event_deck: content
+                    .events()
+                    .deck_of(faction)
+                    .map(|card| card.id.clone())
+                    .collect(),
             }
         })
-        .collect();
+        .collect::<Vec<_>>();
+    let mut players_state = players_state;
+    // Колоды событий тасуются по порядку мест.
+    for player in &mut players_state {
+        rng.shuffle(&mut player.event_deck);
+    }
 
     let mut state = GameState {
         players: players_state,
@@ -98,10 +108,12 @@ pub(crate) fn build(
         combat: None,
         deferred_combats: VecDeque::new(),
         orbital: None,
+        moved_storms: BTreeSet::new(),
         rng,
         #[cfg(test)]
         dice_script: VecDeque::new(),
         finished: false,
+        result: None,
     };
     populate(content, preset, &mut state);
     events.push(Event {

@@ -119,3 +119,51 @@ strategize = "Strategize"
 forge = "Forge"
 cache = "Cache"
 reinforcement = "Reinforcement"
+
+# Faction abilities on a dominate order, keyed by faction id.
+
+[ability]
+wardens = "Ordination"
+choir = "Pilgrimage"
+
+[ability_text]
+wardens = "Pay 1 materiel to replace Watchers in the active system with Plated Guard from your supply, or Plated Guard with a Siege Ark. The new unit stands ready."
+choir = "Move one Novices unit from a world in the active system to a friendly or uncontrolled world in an adjacent system."
+
+# Event cards: names and texts.
+
+[event]
+garrison_call = "Garrison Call"
+tithe = "Tithe"
+signal_fire = "Signal Fire"
+quiet_watch = "Quiet Watch"
+star_chart = "Star Chart"
+orders_vow = "Vow of the Order"
+beacon_ray = "Beacon Ray"
+long_vigil = "Long Vigil"
+new_voices = "New Voices"
+gifts_of_the_flock = "Gifts of the Flock"
+discordant_chorus = "Discordant Chorus"
+rift_echo = "Rift Echo"
+crimson_sermon = "Crimson Sermon"
+ash_hymn = "Ash Hymn"
+void_hum = "Hum of the Void"
+cracked_mask = "Cracked Mask"
+
+[event_text]
+garrison_call = "Tactic. Place free Plated Guard on a friendly world with your structure, or free Watchers on any friendly world."
+tithe = "Tactic. Choose a friendly world and gain either its asset or materiel equal to its income."
+signal_fire = "Tactic. Storm movement only."
+quiet_watch = "Tactic. Storm movement only."
+star_chart = "Tactic. Storm movement only."
+orders_vow = "Tactic. Storm movement only."
+beacon_ray = "Tactic. Storm movement only."
+long_vigil = "Tactic. Storm movement only."
+new_voices = "Tactic. Place two free Novices units on a friendly world in a system that has none yet, or one on any friendly world."
+gifts_of_the_flock = "Tactic. Gain a forge token and a reinforcement token."
+discordant_chorus = "Tactic. Storm movement only."
+rift_echo = "Tactic. Storm movement only."
+crimson_sermon = "Tactic. Storm movement only."
+ash_hymn = "Tactic. Storm movement only."
+void_hum = "Tactic. Storm movement only."
+cracked_mask = "Tactic. Storm movement only."

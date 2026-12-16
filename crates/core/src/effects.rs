@@ -5,10 +5,11 @@
 
 use crate::board::AreaId;
 use crate::combat::Combatant;
+use crate::content::FactionDef;
 use crate::dice::{DicePool, DieSpec, Face};
 use crate::economy::AssetKind;
 use crate::engine::frame::Ctx;
-use crate::event::{DestroyCause, EventKind};
+use crate::event::{DestroyCause, EventKind, PlacementSource};
 use crate::modifiers;
 use crate::pieces::{StructureId, UnitId};
 use crate::player::Seat;
@@ -21,6 +22,66 @@ pub(crate) fn gain_asset(ctx: &mut Ctx<'_>, seat: Seat, kind: AssetKind) {
     } else {
         ctx.emit(EventKind::AssetAtLimit { seat, kind });
     }
+}
+
+/// Получить снабжение. Излишек сверх 14 сгорает.
+pub(crate) fn gain_materiel(ctx: &mut Ctx<'_>, seat: Seat, amount: u8) {
+    let materiel = &mut ctx.state.player_mut(seat).materiel;
+    let before = materiel.amount();
+    materiel.gain(amount);
+    let gained = materiel.amount() - before;
+    ctx.emit(EventKind::MaterielGained {
+        seat,
+        amount,
+        gained,
+    });
+}
+
+/// Потратить снабжение. Вызывающий проверяет, что его хватает.
+pub(crate) fn spend_materiel(ctx: &mut Ctx<'_>, seat: Seat, amount: u8) {
+    ctx.state
+        .player_mut(seat)
+        .materiel
+        .spend(amount)
+        .expect("caller checks the price");
+    ctx.emit(EventKind::MaterielSpent { seat, amount });
+}
+
+/// Есть ли у игрока в запасе фигурка этого вида отряда.
+pub(crate) fn figure_available(
+    state: &GameState,
+    faction: &FactionDef,
+    seat: Seat,
+    kind: &str,
+) -> bool {
+    faction
+        .unit(kind)
+        .is_some_and(|unit| state.pieces.figures_on_board(seat, kind) < usize::from(unit.figures))
+}
+
+/// Поставить бесплатный отряд из запаса: без оплаты и без проверки уровня командования,
+/// но только при наличии фигурки. `None`, если фигурок не осталось.
+pub(crate) fn place_free_unit(
+    ctx: &mut Ctx<'_>,
+    seat: Seat,
+    kind: &str,
+    area: AreaId,
+    source: PlacementSource,
+) -> Option<UnitId> {
+    let faction = ctx.faction(seat);
+    if !figure_available(ctx.state, faction, seat, kind) {
+        return None;
+    }
+    let class = faction.unit(kind).expect("checked above").class;
+    let unit = ctx.state.pieces.add_unit(seat, kind, class, area);
+    ctx.emit(EventKind::UnitPlaced {
+        seat,
+        unit,
+        kind: kind.to_owned(),
+        area,
+        source,
+    });
+    Some(unit)
 }
 
 /// Уничтожить отряд. Фигурка возвращается в запас владельца и может быть куплена снова.

@@ -1,11 +1,12 @@
 //! Полное состояние партии. Клиенту оно не отдаётся: для него есть [`crate::view`].
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use serde::{Deserialize, Serialize};
 
-use crate::board::{AreaId, Board, SystemId};
+use crate::board::{AreaId, Board, Border, SystemId};
 use crate::combat::{Combat, CombatSetup};
+use crate::content::EventCardId;
 #[cfg(test)]
 use crate::dice::Face;
 use crate::economy::{Assets, Materiel};
@@ -18,6 +19,7 @@ use crate::player::Seat;
 use crate::rng::Rng;
 use crate::round::{Phase, RoundTrack};
 use crate::triggers::{Reaction, Triggers};
+use crate::victory::GameResult;
 
 /// Запасы и жетоны одного игрока.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -32,6 +34,16 @@ pub struct PlayerState {
     pub event_deck_orders: Vec<OrderKind>,
     /// Сколько своих целей игрок собрал.
     pub objectives_collected: u8,
+    /// Колода карт событий: последняя карта сверху. Порядок скрыт от всех, в вид партии
+    /// попадает только размер. Карты, взятые в фазе обновления, лежат в шаге розыгрыша.
+    pub(crate) event_deck: Vec<EventCardId>,
+}
+
+impl PlayerState {
+    /// Сколько карт в колоде событий.
+    pub fn event_deck_size(&self) -> usize {
+        self.event_deck.len()
+    }
 }
 
 /// Жетон цели на поле. Собрать его может только фракция-владелец.
@@ -65,6 +77,8 @@ pub struct GameState {
     pub(crate) deferred_combats: VecDeque<CombatSetup>,
     /// Идущий орбитальный удар.
     pub(crate) orbital: Option<OrbitalStrike>,
+    /// Штормы, уже передвинутые в этой фазе обновления (по их новому месту).
+    pub(crate) moved_storms: BTreeSet<Border>,
     pub(crate) rng: Rng,
     /// Заранее заданные грани кубиков для тестов ядра, см. `effects::roll_dice`.
     /// В обычной сборке поля нет.
@@ -72,6 +86,8 @@ pub struct GameState {
     #[serde(skip)]
     pub(crate) dice_script: VecDeque<Face>,
     pub(crate) finished: bool,
+    /// Итог партии, когда она окончена.
+    pub(crate) result: Option<GameResult>,
 }
 
 impl GameState {
@@ -133,6 +149,14 @@ impl GameState {
 
     pub fn is_finished(&self) -> bool {
         self.finished
+    }
+
+    pub fn result(&self) -> Option<&GameResult> {
+        self.result.as_ref()
+    }
+
+    pub fn moved_storms(&self) -> &BTreeSet<Border> {
+        &self.moved_storms
     }
 
     /// Места игроков, которые ещё в партии, в порядке хода текущего раунда.

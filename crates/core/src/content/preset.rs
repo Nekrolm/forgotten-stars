@@ -385,7 +385,7 @@ mod tests {
             "no `{replace}` in setups"
         );
         let text = builtin::SETUPS.replacen(replace, with, 1);
-        match Content::from_toml(builtin::SYSTEMS, builtin::FACTIONS, &text) {
+        match Content::from_toml(builtin::SYSTEMS, builtin::FACTIONS, &text, builtin::EVENTS) {
             Err(ContentError::Setup { reason, .. }) => reason,
             other => panic!("expected a setup error, got {other:?}"),
         }

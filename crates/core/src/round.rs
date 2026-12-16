@@ -55,6 +55,12 @@ impl RoundTrack {
         self.round
     }
 
+    /// Перейти сразу к раунду: для тестов ядра.
+    #[cfg(test)]
+    pub(crate) fn set_round(&mut self, round: u8) {
+        self.round = round;
+    }
+
     pub fn first_player(&self) -> Seat {
         self.first_player
     }

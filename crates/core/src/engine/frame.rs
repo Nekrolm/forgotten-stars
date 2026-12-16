@@ -11,11 +11,13 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::abilities::FactionAbilityFrame;
 use crate::combat::{CombatFrame, CombatOutcome, DamageFrame, RetreatFrame};
 use crate::content::{Content, FactionDef};
 use crate::decision::{Command, DecisionRequest};
 use crate::event::{Event, EventKind, Visibility};
 use crate::flow::capacity::CapacityFrame;
+use crate::flow::events::EventStepFrame;
 use crate::flow::operations::OperationsFrame;
 use crate::flow::planning::PlanningFrame;
 use crate::flow::refresh::RefreshFrame;
@@ -136,6 +138,8 @@ pub(crate) enum Frame {
     Orbital(OrbitalFrame),
     Capacity(CapacityFrame),
     Refresh(RefreshFrame),
+    EventStep(EventStepFrame),
+    FactionAbility(FactionAbilityFrame),
 }
 
 macro_rules! dispatch {
@@ -154,6 +158,8 @@ macro_rules! dispatch {
             Frame::Orbital($frame) => $body,
             Frame::Capacity($frame) => $body,
             Frame::Refresh($frame) => $body,
+            Frame::EventStep($frame) => $body,
+            Frame::FactionAbility($frame) => $body,
         }
     };
 }

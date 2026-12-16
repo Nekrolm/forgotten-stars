@@ -250,3 +250,43 @@ fn starter_factions_follow_their_sheets() {
         assert_eq!(ships, 1, "стартовых кораблей у {}", faction.id);
     }
 }
+
+#[test]
+fn event_cards_and_abilities_are_named_and_described_in_both_languages() {
+    let content = Content::builtin().unwrap();
+    let cards: BTreeSet<String> = content
+        .events()
+        .cards()
+        .iter()
+        .map(|card| card.id.0.clone())
+        .collect();
+    let factions: BTreeSet<String> = content
+        .factions()
+        .iter()
+        .filter(|f| f.dominate.is_some())
+        .map(|f| f.id.clone())
+        .collect();
+    for text in [TEXT_EN, TEXT_RU] {
+        assert_eq!(names(text, "event"), cards, "названия карт событий");
+        assert_eq!(names(text, "event_text"), cards, "тексты карт событий");
+        assert_eq!(names(text, "ability"), factions, "названия способностей");
+        assert_eq!(names(text, "ability_text"), factions, "тексты способностей");
+    }
+}
+
+#[test]
+fn starter_factions_have_an_ability_and_a_reduced_event_deck() {
+    let content = Content::builtin().unwrap();
+    for faction in content.factions() {
+        assert!(faction.dominate.is_some(), "способность {}", faction.id);
+        let deck: Vec<_> = content.events().deck_of(&faction.id).collect();
+        assert_eq!(deck.len(), stars_core::content::EVENT_DECK_SIZE);
+        // Урезанная колода: у каждой карты указатель шторма, способность у нескольких тактик.
+        let tactics = deck.iter().filter(|card| card.effect.is_some()).count();
+        assert!(
+            (2..deck.len()).contains(&tactics),
+            "тактик у {}: {tactics}",
+            faction.id
+        );
+    }
+}

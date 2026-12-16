@@ -54,6 +54,18 @@ impl OrderFrame {
     }
 }
 
+impl OrderFrame {
+    /// Владелец и вид жетона, если жетон сейчас в руках у шага: снят со стопки и ещё не
+    /// вернулся ни в запас, ни на колоду событий. Нужно проверке инвариантов.
+    pub(crate) fn held_token(&self) -> Option<(Seat, OrderKind)> {
+        matches!(
+            self.stage,
+            Stage::Decide | Stage::Execute | Stage::DeferredCombats | Stage::Executed
+        )
+        .then_some((self.seat, self.kind))
+    }
+}
+
 impl Step for OrderFrame {
     fn run(&mut self, ctx: &mut Ctx<'_>) -> Flow {
         let (seat, system) = (self.seat, self.system);

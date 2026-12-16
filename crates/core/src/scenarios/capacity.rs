@@ -13,6 +13,8 @@ fn both_players_choose_independently_and_in_any_order() {
     let kelemna = scenario.world("kelemna");
     let cantor = scenario.unit(CHOIR, "blade_cantor", kelemna);
     let home = scenario.system("home-wardens");
+    // Без снабжения способность фракции нечем оплатить, и приказ не задаёт о ней вопроса.
+    scenario.set_materiel(WARDENS, 0);
     scenario.reveal(WARDENS, home, OrderKind::Dominate);
     scenario.play(WARDENS, Command::Execute);
 
@@ -44,6 +46,8 @@ fn identical_excess_units_are_removed_without_asking() {
     let kelemna = scenario.world("kelemna");
     scenario.units(CHOIR, "novice", kelemna, 2);
     let home = scenario.system("home-wardens");
+    // Без снабжения способность фракции нечем оплатить, и приказ не задаёт о ней вопроса.
+    scenario.set_materiel(WARDENS, 0);
     scenario.reveal(WARDENS, home, OrderKind::Dominate);
     scenario.play(WARDENS, Command::Execute);
     assert_eq!(scenario.state().pieces().unit_count(CHOIR, kelemna), 2);
@@ -56,6 +60,8 @@ fn routed_and_fresh_units_are_different_choices() {
     let extra = scenario.unit(WARDENS, "watcher", varnketh);
     scenario.state_mut().pieces.unit_mut(extra).unwrap().routed = true;
     let home = scenario.system("home-wardens");
+    // Без снабжения способность фракции нечем оплатить, и приказ не задаёт о ней вопроса.
+    scenario.set_materiel(WARDENS, 0);
     scenario.reveal(WARDENS, home, OrderKind::Dominate);
     scenario.play(WARDENS, Command::Execute);
     assert_eq!(scenario.options(WARDENS).len(), 2);

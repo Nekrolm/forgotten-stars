@@ -1,32 +1,23 @@
 //! Партии целиком через открытый интерфейс ядра: запрос решения, команда, события, вид.
 //!
-//! Игроков заменяет случайный выбор из допустимых вариантов. Бой и орбитальный удар
-//! настоящие; пока обновление и победа стоят заглушками, партия идёт восемь раундов
-//! и заканчивается без победителя.
+//! Игроков заменяет случайный выбор из допустимых вариантов. Массовые прогоны с ботами
+//! и проверкой инвариантов после каждой команды лежат в `crates/ai/tests`.
 
 use std::sync::Arc;
 
 use stars_core::content::Content;
-use stars_core::economy::{AssetKind, MAX_ASSETS_PER_KIND, MAX_MATERIEL};
 use stars_core::event::visible_to;
-use stars_core::modifiers::unit_capacity;
-use stars_core::pieces::AreaStatus;
 use stars_core::player::Seat;
 use stars_core::rng::Rng;
 use stars_core::view::GameView;
-use stars_core::{Command, DecisionKind, Event, EventKind, Game, GameConfig, Pending};
+use stars_core::{Command, Event, EventKind, Game, GameConfig, Pending};
 
 fn content() -> Arc<Content> {
     Arc::new(Content::builtin().expect("builtin content"))
 }
 
 fn config(seed: u64) -> GameConfig {
-    GameConfig {
-        seed,
-        setup: "duel".into(),
-        factions: vec!["wardens".into(), "choir".into()],
-        first_player: None,
-    }
+    GameConfig::new(seed, "duel", &["wardens", "choir"])
 }
 
 /// Сыграть партию случайными ходами. Возвращает журнал команд и все события.
@@ -89,56 +80,40 @@ fn play(
     panic!("game did not finish");
 }
 
-/// Инварианты, которые держатся между приказами.
+/// Инварианты ядра после каждой команды.
 fn invariants(game: &Game) {
-    let state = game.state();
-    for player in state.players() {
-        assert!(player.materiel.amount() <= MAX_MATERIEL);
-        for kind in AssetKind::ALL {
-            assert!(player.assets.count(kind) <= MAX_ASSETS_PER_KIND);
-        }
-    }
-    let Pending::Decisions(requests) = game.pending() else {
-        return;
-    };
-    let between_orders = requests.iter().all(|r| {
-        matches!(
-            r.kind,
-            DecisionKind::PlaceOrder { .. } | DecisionKind::RevealOrder
-        )
-    });
-    if !between_orders {
-        return;
-    }
-    assert!(state.combat().is_none());
-    assert!(state.orbital_strike().is_none());
-    assert_eq!(state.deferred_combats().count(), 0);
-    for area in state.board().areas() {
-        for player in state.players() {
-            let seat = player.seat;
-            assert_ne!(state.pieces().status(area.id, seat), AreaStatus::Contested);
-            let count = state.pieces().unit_count(seat, area.id);
-            assert!(count <= usize::from(unit_capacity(state, seat, area.id)));
-        }
-        for unit in state.pieces().units_in(area.id) {
-            assert_eq!(
-                area.is_void(),
-                unit.class == stars_core::pieces::UnitClass::Ship
-            );
-        }
+    if let Err(errors) = stars_core::invariants::check(game) {
+        panic!("{errors:#?}");
     }
 }
 
 #[test]
-fn random_games_run_eight_rounds_and_keep_invariants() {
+fn random_games_end_with_a_result_and_keep_invariants() {
     for seed in 0..20 {
         let (log, events) = random_game(seed, invariants);
         assert!(!log.is_empty());
-        let rounds = events
-            .iter()
-            .filter(|e| matches!(e.kind, EventKind::RoundEnded { .. }))
-            .count();
-        assert_eq!(rounds, 8, "seed {seed}");
+        assert_ends_once(&events, seed);
+    }
+}
+
+/// Партия заканчивается ровно один раз и не позже восьмого раунда.
+fn assert_ends_once(events: &[Event], seed: u64) {
+    let rounds = events
+        .iter()
+        .filter(|e| matches!(e.kind, EventKind::RoundEnded { .. }))
+        .count();
+    assert!(rounds <= 8, "seed {seed}: {rounds} rounds");
+    let ends: Vec<_> = events
+        .iter()
+        .filter_map(|e| match &e.kind {
+            EventKind::GameEnded { result } => Some(result),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(ends.len(), 1, "seed {seed}");
+    assert!(!ends[0].winners.is_empty(), "seed {seed}");
+    if rounds == 8 {
+        assert_eq!(ends[0].reason, stars_core::victory::EndReason::RoundLimit);
     }
 }
 
@@ -149,11 +124,7 @@ fn aggressive_random_games_fight_finish_and_keep_invariants() {
         let (log, events) = aggressive_game(seed, invariants);
         assert!(!log.is_empty());
         let count = |test: fn(&EventKind) -> bool| events.iter().filter(|e| test(&e.kind)).count();
-        assert_eq!(
-            count(|e| matches!(e, EventKind::RoundEnded { .. })),
-            8,
-            "seed {seed}"
-        );
+        assert_ends_once(&events, seed);
         let started = count(|e| matches!(e, EventKind::CombatStarted { .. }));
         assert_eq!(
             started,
