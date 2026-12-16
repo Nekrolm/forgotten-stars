@@ -394,6 +394,13 @@ fn build_plan_with(
                 if defence >= threat {
                     break;
                 }
+                // Перекладывать оборону с одной угрожаемой области на другую незачем.
+                let source = movers[i].unit.area;
+                if ctx.know.owners(source).contains(&ctx.know.me)
+                    && ctx.know.threat(source, ctx.know.me) > 0
+                {
+                    continue;
+                }
                 let cost = leaving.cost(movers[i].unit);
                 let power = ctx.know.unit_power(movers[i].unit);
                 let gain = worth * power.min(threat - defence) / threat.max(1) / 3 - cost;
