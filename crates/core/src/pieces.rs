@@ -134,6 +134,10 @@ impl Pieces {
         self.units.get(&id)
     }
 
+    pub(crate) fn unit_mut(&mut self, id: UnitId) -> Option<&mut Unit> {
+        self.units.get_mut(&id)
+    }
+
     pub fn remove_unit(&mut self, id: UnitId) -> Option<Unit> {
         self.units.remove(&id)
     }

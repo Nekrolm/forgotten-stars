@@ -1,0 +1,202 @@
+//! Команды игроков и запросы решений.
+//!
+//! Ядро само перечисляет все допустимые команды в запросе решения. Клиент подсвечивает
+//! только их, бот выбирает из них, а проверка команды сводится к поиску в этом списке.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+use crate::board::{AreaId, SystemId};
+use crate::economy::AssetKind;
+use crate::orders::OrderKind;
+use crate::pieces::{StructureKind, UnitId};
+use crate::player::Seat;
+
+/// Ответ игрока на запрос решения.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "command", rename_all = "snake_case")]
+pub enum Command {
+    /// Положить приказ лицом вниз на систему.
+    PlaceOrder { system: SystemId, kind: OrderKind },
+    /// Раскрыть свой приказ сверху стопки на системе.
+    RevealOrder { system: SystemId },
+    /// Исполнить раскрытый приказ.
+    Execute,
+    /// Не исполнять раскрытый приказ, а положить жетон на колоду событий.
+    Defer,
+    /// Купить отряд и поставить его в область.
+    BuyUnit {
+        unit: String,
+        area: AreaId,
+        /// Потратить тайник: цена ниже на 2.
+        cache: bool,
+        /// Потратить кузню, чтобы снизить требование уровня командования на 1.
+        forge_for_level: bool,
+    },
+    BuyStructure {
+        structure: StructureKind,
+        area: AreaId,
+        cache: bool,
+    },
+    /// Выбрать вид жетона за значок «на выбор».
+    ChooseAsset { kind: AssetKind },
+    /// Переместить отряд в область.
+    MoveUnit { unit: UnitId, to: AreaId },
+    /// Уничтожить свой отряд, например сверх вместимости.
+    DestroyUnit { unit: UnitId },
+    /// Закончить текущий шаг: больше ничего не покупать, не двигать и т. п.
+    Done,
+}
+
+/// О чём спрашивает запрос решения. Нужен клиенту, чтобы показать подходящий интерфейс.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "decision", rename_all = "snake_case")]
+pub enum DecisionKind {
+    PlaceOrder {
+        /// Сколько приказов игроку осталось положить в этой фазе, включая этот.
+        remaining: u8,
+    },
+    RevealOrder,
+    ExecuteOrDefer {
+        system: SystemId,
+        kind: OrderKind,
+    },
+    DeployUnits {
+        system: SystemId,
+        /// Сколько отрядов ещё можно купить по этому приказу.
+        remaining: u8,
+    },
+    DeployStructure {
+        system: SystemId,
+    },
+    ChooseAsset {
+        world: AreaId,
+    },
+    MoveShips {
+        system: SystemId,
+    },
+    MoveGroundUnits {
+        system: SystemId,
+    },
+    DestroyExcess {
+        area: AreaId,
+        excess: u8,
+    },
+}
+
+/// Запрос решения к одному игроку.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DecisionRequest {
+    pub seat: Seat,
+    #[serde(flatten)]
+    pub kind: DecisionKind,
+    /// Все допустимые ответы. Список не бывает пустым.
+    pub options: Vec<Command>,
+}
+
+/// Чего ядро ждёт сейчас.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "state", content = "requests", rename_all = "snake_case")]
+pub enum Pending {
+    /// Решения нужны от одного или нескольких игроков. Если запросов несколько,
+    /// игроки отвечают независимо и в любом порядке.
+    Decisions(Vec<DecisionRequest>),
+    GameOver,
+}
+
+impl Pending {
+    pub fn requests(&self) -> &[DecisionRequest] {
+        match self {
+            Pending::Decisions(requests) => requests,
+            Pending::GameOver => &[],
+        }
+    }
+
+    pub fn for_seat(&self, seat: Seat) -> Option<&DecisionRequest> {
+        self.requests().iter().find(|request| request.seat == seat)
+    }
+}
+
+/// Тайный одновременный выбор нескольких игроков, например боевой карты.
+///
+/// Ответы копятся здесь и не попадают в вид партии, пока не ответят все. Шаг розыгрыша,
+/// который владеет таким выбором, выдаёт запрос каждому из [`SecretChoices::awaiting`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SecretChoices<T> {
+    expected: Vec<Seat>,
+    answers: BTreeMap<Seat, T>,
+}
+
+impl<T> SecretChoices<T> {
+    pub fn new(expected: Vec<Seat>) -> Self {
+        Self {
+            expected,
+            answers: BTreeMap::new(),
+        }
+    }
+
+    /// Кто ещё не ответил.
+    pub fn awaiting(&self) -> Vec<Seat> {
+        self.expected
+            .iter()
+            .copied()
+            .filter(|seat| !self.answers.contains_key(seat))
+            .collect()
+    }
+
+    /// Принять ответ. `false`, если от этого игрока ответа не ждали или он уже ответил.
+    pub fn submit(&mut self, seat: Seat, answer: T) -> bool {
+        if !self.awaiting().contains(&seat) {
+            return false;
+        }
+        self.answers.insert(seat, answer);
+        true
+    }
+
+    pub fn is_complete(&self) -> bool {
+        self.awaiting().is_empty()
+    }
+
+    /// Забрать все ответы, когда ответили все. До этого `None`.
+    pub fn reveal(&mut self) -> Option<BTreeMap<Seat, T>> {
+        self.is_complete()
+            .then(|| std::mem::take(&mut self.answers))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn secret_choices_reveal_only_when_everyone_answered() {
+        let mut choices = SecretChoices::new(vec![Seat(0), Seat(1)]);
+        assert_eq!(choices.awaiting(), [Seat(0), Seat(1)]);
+        // Порядок ответов не важен.
+        assert!(choices.submit(Seat(1), "b"));
+        assert!(!choices.submit(Seat(1), "again"));
+        assert!(!choices.submit(Seat(2), "stranger"));
+        assert_eq!(choices.reveal(), None);
+        assert!(choices.submit(Seat(0), "a"));
+        let answers = choices.reveal().unwrap();
+        assert_eq!(answers[&Seat(0)], "a");
+        assert_eq!(answers[&Seat(1)], "b");
+    }
+
+    #[test]
+    fn commands_serialize_with_a_tag() {
+        let json = serde_json::to_string(&Command::RevealOrder {
+            system: SystemId(3),
+        })
+        .unwrap();
+        assert_eq!(json, r#"{"command":"reveal_order","system":3}"#);
+        let back: Command = serde_json::from_str(&json).unwrap();
+        assert_eq!(
+            back,
+            Command::RevealOrder {
+                system: SystemId(3)
+            }
+        );
+    }
+}
