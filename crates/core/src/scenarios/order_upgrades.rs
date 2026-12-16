@@ -15,11 +15,11 @@ use crate::player::Seat;
 use crate::system::Quadrant;
 use crate::testkit::{CHOIR, Scenario, WARDENS, kinds};
 
-fn id(upgrade: &str) -> OrderUpgradeId {
+pub(super) fn id(upgrade: &str) -> OrderUpgradeId {
     OrderUpgradeId(upgrade.into())
 }
 
-fn give_upgrade(scenario: &mut Scenario, seat: Seat, upgrade: &str) {
+pub(super) fn give_upgrade(scenario: &mut Scenario, seat: Seat, upgrade: &str) {
     scenario
         .state_mut()
         .player_mut(seat)
@@ -28,7 +28,10 @@ fn give_upgrade(scenario: &mut Scenario, seat: Seat, upgrade: &str) {
 }
 
 /// Открытый вопрос об улучшении приказа: какое улучшение и варианты.
-fn upgrade_request(scenario: &Scenario, seat: Seat) -> Option<(OrderUpgradeId, Vec<Command>)> {
+pub(super) fn upgrade_request(
+    scenario: &Scenario,
+    seat: Seat,
+) -> Option<(OrderUpgradeId, Vec<Command>)> {
     let request = scenario.pending().for_seat(seat).cloned()?;
     match request.kind {
         DecisionKind::UseOrderUpgrade { upgrade } => Some((upgrade, request.options)),
@@ -36,14 +39,14 @@ fn upgrade_request(scenario: &Scenario, seat: Seat) -> Option<(OrderUpgradeId, V
     }
 }
 
-fn used(events: &[EventKind], seat: Seat, upgrade: &str) -> bool {
+pub(super) fn used(events: &[EventKind], seat: Seat, upgrade: &str) -> bool {
     events.contains(&EventKind::OrderUpgradeUsed {
         seat,
         upgrade: id(upgrade),
     })
 }
 
-fn is_used(scenario: &Scenario, seat: Seat, upgrade: &str) -> bool {
+pub(super) fn is_used(scenario: &Scenario, seat: Seat, upgrade: &str) -> bool {
     scenario
         .state()
         .player(seat)
@@ -52,7 +55,7 @@ fn is_used(scenario: &Scenario, seat: Seat, upgrade: &str) -> bool {
 }
 
 /// Отказаться от всех покупок и шагов, пока ядро ждёт решений этих видов.
-fn skip(
+pub(super) fn skip(
     scenario: &mut Scenario,
     seat: Seat,
     kind: impl Fn(&DecisionKind) -> bool,

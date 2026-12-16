@@ -845,3 +845,287 @@ fn blinding_flare_forbids_nothing_in_defence() {
     assert_eq!(gained(&events, REMNANT), (0, 0));
     assert_eq!(gained(&events, CLANS), (1, 1));
 }
+
+/// Пустота у Тессина и соседняя с ней пустота через границу систем.
+pub(super) fn voids(scenario: &Scenario, thessin: AreaId) -> (AreaId, AreaId) {
+    let board = &scenario.state().board;
+    let near = board
+        .links(thessin)
+        .iter()
+        .map(|link| link.to)
+        .find(|&area| board.area(area).is_void())
+        .expect("void beside the world");
+    let across = board
+        .links(near)
+        .iter()
+        .find(|link| link.border.is_some() && board.area(link.to).is_void())
+        .expect("void across the border")
+        .to;
+    (near, across)
+}
+
+// ------------------------------------------------------------------ улучшения приказов
+
+use super::order_upgrades::{give_upgrade, is_used, skip, upgrade_request, used};
+use crate::decision::DecisionKind;
+use crate::orders::OrderKind;
+use crate::pieces::StructureKind;
+
+/// Орбитальный удар: корабль `ship` игрока `seat` в пустоте у Тессина, на Тессине отряды
+/// противника. Наступление раскрыто и исполнено, движение пропущено: ждём выбора удара.
+pub(super) struct Strike {
+    pub scenario: Scenario,
+    pub void: AreaId,
+    pub thessin: AreaId,
+    pub ship: UnitId,
+    pub targets: Vec<UnitId>,
+}
+
+pub(super) fn strike_field(seat: Seat, upgrade: &str, ship: &str, targets: &[&str]) -> Strike {
+    let Arena {
+        mut scenario,
+        thessin,
+        ..
+    } = arena(&[], &[]);
+    give_upgrade(&mut scenario, seat, upgrade);
+    let other = if seat == REMNANT { CLANS } else { REMNANT };
+    let (void, _) = voids(&scenario, thessin);
+    let ship = scenario.unit(seat, ship, void);
+    let targets = targets
+        .iter()
+        .map(|kind| scenario.unit(other, kind, thessin))
+        .collect();
+    let system = scenario.state().board.area(thessin).system;
+    scenario.reveal(seat, system, OrderKind::Advance);
+    scenario.play(seat, Command::Execute);
+    skip(&mut scenario, seat, |k| {
+        matches!(
+            k,
+            DecisionKind::MoveShips { .. } | DecisionKind::MoveGroundUnits { .. }
+        )
+    });
+    Strike {
+        scenario,
+        void,
+        thessin,
+        ship,
+        targets,
+    }
+}
+
+impl Strike {
+    pub(super) fn strike(&mut self, seat: Seat) -> Vec<EventKind> {
+        let command = Command::OrbitalStrike {
+            from: self.void,
+            target: self.thessin,
+        };
+        kinds(&self.scenario.play(seat, command))
+    }
+}
+
+/// «Скрытый уход»: после удара два кубика защиты уводят корабли в пустоту соседней
+/// системы.
+#[test]
+fn veiled_withdrawal_moves_ships_away_for_two_defence_dice() {
+    let mut s = strike_field(REMNANT, "veiled_withdrawal", "shard_skiff", &["scrapper"]);
+    s.scenario.script_dice("ddo");
+    s.strike(REMNANT);
+    let (_, options) = upgrade_request(&s.scenario, REMNANT).expect("withdrawal offered");
+    assert_eq!(options, [Command::Execute, Command::Done]);
+    let events = kinds(&s.scenario.play(REMNANT, Command::Execute));
+    assert!(events.contains(&EventKind::DiceLost {
+        seat: REMNANT,
+        face: Face::Defence,
+        count: 2,
+        spent: true
+    }));
+    // Первый корабль уводится обязательно: кубики уже потрачены.
+    let (_, options) = upgrade_request(&s.scenario, REMNANT).expect("where to go");
+    assert!(!options.contains(&Command::Done));
+    let Command::MoveUnit { unit, to } = options[0].clone() else {
+        panic!("a ship move: {options:?}");
+    };
+    assert_eq!(unit, s.ship);
+    let events = kinds(&s.scenario.play(REMNANT, options[0].clone()));
+    assert!(events.contains(&EventKind::UnitMoved {
+        unit: s.ship,
+        from: s.void,
+        to
+    }));
+    assert!(is_used(&s.scenario, REMNANT, "veiled_withdrawal"));
+}
+
+#[test]
+fn veiled_withdrawal_needs_two_defence_dice() {
+    let mut s = strike_field(REMNANT, "veiled_withdrawal", "shard_skiff", &["scrapper"]);
+    s.scenario.script_dice("dmo");
+    let events = s.strike(REMNANT);
+    assert!(upgrade_request(&s.scenario, REMNANT).is_none());
+    assert!(!used(&events, REMNANT, "veiled_withdrawal"));
+}
+
+/// «Наведённое копьё»: кубик духа выбирает отряд, который получит урон удара первым.
+#[test]
+fn guided_lance_aims_the_strike_at_a_chosen_unit() {
+    let mut s = strike_field(
+        REMNANT,
+        "guided_lance",
+        "shard_skiff",
+        &["scrapper", "welder"],
+    );
+    let (scrapper, welder) = (s.targets[0], s.targets[1]);
+    s.scenario.script_dice("oom");
+    s.strike(REMNANT);
+    let (_, options) = upgrade_request(&s.scenario, REMNANT).expect("aim offered");
+    let aim = Command::TargetEnemy {
+        target: unit(welder),
+    };
+    assert_eq!(
+        options,
+        [
+            Command::TargetEnemy {
+                target: unit(scrapper)
+            },
+            aim.clone(),
+            Command::Done
+        ]
+    );
+    let events = kinds(&s.scenario.play(REMNANT, aim));
+    assert!(events.contains(&EventKind::StrikeAimed {
+        seat: REMNANT,
+        unit: welder
+    }));
+    // Сварщик выдержал два урона, и на этом распределение кончилось.
+    assert!(s.scenario.state().pieces().unit(scrapper).is_some());
+    assert!(s.scenario.state().pieces().unit(welder).is_some());
+}
+
+#[test]
+fn guided_lance_needs_a_morale_die() {
+    let mut s = strike_field(REMNANT, "guided_lance", "shard_skiff", &["scrapper"]);
+    let scrapper = s.targets[0];
+    s.scenario.script_dice("ooo");
+    s.strike(REMNANT);
+    assert!(upgrade_request(&s.scenario, REMNANT).is_none());
+    assert!(s.scenario.state().pieces().unit(scrapper).is_none());
+}
+
+/// «Послесвечение»: после боя наступления корабли ещё могут нанести орбитальный удар.
+fn afterglow(with_target: bool) -> Arena {
+    let mut a = arena(&[], &[]);
+    give_upgrade(&mut a.scenario, REMNANT, "afterglow_strike");
+    let (void, _) = voids(&a.scenario, a.thessin);
+    a.scenario.unit(REMNANT, "shard_skiff", void);
+    if with_target {
+        a.scenario.unit(CLANS, "scrapper", a.thessin);
+    }
+    let husk = a.scenario.unit(REMNANT, "glass_husk", a.xerith);
+    a.scenario.unit(CLANS, "scrapper", a.urquen);
+    a.scenario.script_dice("oo");
+    a.scenario.script_dice("mm");
+    let urquen = a.urquen;
+    a.scenario.advance(REMNANT, urquen, &[husk]);
+    a
+}
+
+#[test]
+fn afterglow_strike_allows_a_strike_after_the_combat() {
+    let mut a = afterglow(true);
+    let (_, options) = upgrade_request(&a.scenario, REMNANT).expect("afterglow offered");
+    assert_eq!(options, [Command::Execute, Command::Done]);
+    let events = kinds(&a.scenario.play(REMNANT, Command::Execute));
+    assert!(used(&events, REMNANT, "afterglow_strike"));
+    assert!(
+        a.scenario
+            .awaits(REMNANT, |k| matches!(k, DecisionKind::OrbitalStrike { .. }))
+    );
+}
+
+#[test]
+fn afterglow_strike_is_not_offered_without_a_target() {
+    let a = afterglow(false);
+    assert!(upgrade_request(&a.scenario, REMNANT).is_none());
+    assert!(
+        !a.scenario
+            .awaits(REMNANT, |k| matches!(k, DecisionKind::OrbitalStrike { .. }))
+    );
+}
+
+/// «Дальний совет»: стратегия в системе без своих фигур всё равно открывает лавку.
+#[test]
+fn distant_counsel_opens_the_shop_where_the_faction_is_absent() {
+    let mut a = arena(&[], &[]);
+    give_upgrade(&mut a.scenario, REMNANT, "distant_counsel");
+    a.scenario.unit(REMNANT, "glass_husk", a.xerith);
+    let system = a.scenario.state().board.area(a.urquen).system;
+    a.scenario.reveal(REMNANT, system, OrderKind::Strategize);
+    let (_, options) = upgrade_request(&a.scenario, REMNANT).expect("counsel offered");
+    assert_eq!(options, [Command::Execute, Command::Done]);
+    let events = kinds(&a.scenario.play(REMNANT, Command::Execute));
+    assert!(used(&events, REMNANT, "distant_counsel"));
+    assert!(
+        a.scenario
+            .awaits(REMNANT, |k| matches!(k, DecisionKind::BuyUpgrades { .. }))
+    );
+}
+
+#[test]
+fn distant_counsel_is_not_needed_where_the_faction_is_present() {
+    let mut a = arena(&[], &[]);
+    give_upgrade(&mut a.scenario, REMNANT, "distant_counsel");
+    a.scenario.unit(REMNANT, "glass_husk", a.zhaleth);
+    let system = a.scenario.state().board.area(a.urquen).system;
+    a.scenario.reveal(REMNANT, system, OrderKind::Strategize);
+    assert!(upgrade_request(&a.scenario, REMNANT).is_none());
+    assert!(
+        a.scenario
+            .awaits(REMNANT, |k| matches!(k, DecisionKind::BuyUpgrades { .. }))
+    );
+}
+
+/// «Двойной фундамент»: на мире с одной своей постройкой можно поставить вторую.
+fn twin(structures: usize) -> Arena {
+    let mut a = arena(&[], &[]);
+    give_upgrade(&mut a.scenario, REMNANT, "twin_foundations");
+    a.scenario.unit(REMNANT, "glass_husk", a.thessin);
+    if structures > 0 {
+        a.scenario
+            .structure(REMNANT, StructureKind::Factory, a.thessin);
+    }
+    a.scenario.set_materiel(REMNANT, 10);
+    let system = a.scenario.state().board.area(a.thessin).system;
+    a.scenario.reveal(REMNANT, system, OrderKind::Deploy);
+    a.scenario.play(REMNANT, Command::Execute);
+    a
+}
+
+#[test]
+fn twin_foundations_allows_a_second_structure_on_a_world() {
+    let mut a = twin(1);
+    let (_, options) = upgrade_request(&a.scenario, REMNANT).expect("twin offered");
+    assert_eq!(options, [Command::Execute, Command::Done]);
+    a.scenario.play(REMNANT, Command::Execute);
+    skip(&mut a.scenario, REMNANT, |k| {
+        matches!(k, DecisionKind::DeployUnits { .. })
+    });
+    let thessin = a.thessin;
+    assert!(a.scenario.options(REMNANT).iter().any(|o| matches!(
+        o,
+        Command::BuyStructure { area, .. } if *area == thessin
+    )));
+}
+
+#[test]
+fn twin_foundations_is_not_offered_without_a_built_world() {
+    let mut a = twin(0);
+    assert!(upgrade_request(&a.scenario, REMNANT).is_none());
+    skip(&mut a.scenario, REMNANT, |k| {
+        matches!(k, DecisionKind::DeployUnits { .. })
+    });
+    // Без постройки мир и так свободен: одна постройка без улучшения.
+    let thessin = a.thessin;
+    assert!(a.scenario.options(REMNANT).iter().any(|o| matches!(
+        o,
+        Command::BuyStructure { area, .. } if *area == thessin
+    )));
+}

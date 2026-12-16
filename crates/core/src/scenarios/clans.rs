@@ -4,14 +4,13 @@
 //! кораблей — пустота у Тессина в домашней системе кланов и соседняя через границу.
 
 use super::cards::{ability, asked_card_ability, card, gained, has, play, unit};
-use super::remnant::{Arena, CLANS, REMNANT, arena, spend};
-use crate::board::AreaId;
+use super::remnant::{Arena, CLANS, REMNANT, arena, spend, voids};
 use crate::combat::Role;
 use crate::decision::Command;
 use crate::dice::Face;
 use crate::event::EventKind;
 use crate::pieces::UnitId;
-use crate::testkit::{Scenario, kinds};
+use crate::testkit::kinds;
 
 fn clans_attack(a: &mut Arena, units: &[UnitId]) -> Vec<EventKind> {
     let urquen = a.urquen;
@@ -21,24 +20,6 @@ fn clans_attack(a: &mut Arena, units: &[UnitId]) -> Vec<EventKind> {
 fn remnant_attacks(a: &mut Arena, units: &[UnitId]) -> Vec<EventKind> {
     let urquen = a.urquen;
     kinds(&a.scenario.advance(REMNANT, urquen, units))
-}
-
-/// Пустота у Тессина и соседняя с ней пустота через границу систем.
-fn voids(scenario: &Scenario, thessin: AreaId) -> (AreaId, AreaId) {
-    let board = &scenario.state().board;
-    let near = board
-        .links(thessin)
-        .iter()
-        .map(|link| link.to)
-        .find(|&area| board.area(area).is_void())
-        .expect("void beside the world");
-    let across = board
-        .links(near)
-        .iter()
-        .find(|link| link.border.is_some() && board.area(link.to).is_void())
-        .expect("void across the border")
-        .to;
-    (near, across)
 }
 
 fn rerolled(events: &[EventKind], seat: crate::player::Seat) -> usize {
@@ -681,4 +662,273 @@ fn jolting_ram_without_enemy_defence_only_adds_the_token() {
     let events = play(&mut a.scenario, CLANS, "jolting_ram");
     assert_eq!(rerolled(&events, REMNANT), 0);
     assert_eq!(gained(&events, CLANS), (0, 1));
+}
+
+// ------------------------------------------------------------------ улучшения приказов
+
+use super::order_upgrades::{give_upgrade, skip, upgrade_request, used};
+use super::remnant::strike_field;
+use crate::decision::DecisionKind;
+use crate::economy::AssetKind;
+use crate::orders::OrderKind;
+use crate::pieces::StructureKind;
+
+/// «Набег за добычей»: кубик духа удара отнимает у противника жетон ресурса.
+#[test]
+fn plunder_run_takes_an_asset_for_a_morale_die() {
+    let mut s = strike_field(CLANS, "plunder_run", "chain_hulk", &["glass_husk"]);
+    s.scenario.give(REMNANT, AssetKind::Forge, 1);
+    s.scenario.give(REMNANT, AssetKind::Reinforcement, 1);
+    s.scenario.script_dice("mdd");
+    s.strike(CLANS);
+    let (_, options) = upgrade_request(&s.scenario, CLANS).expect("plunder offered");
+    let forge = Command::ChooseAsset {
+        kind: AssetKind::Forge,
+    };
+    assert!(options.contains(&forge));
+    assert!(options.contains(&Command::ChooseAsset {
+        kind: AssetKind::Reinforcement
+    }));
+    assert_eq!(options.last(), Some(&Command::Done));
+    let events = kinds(&s.scenario.play(CLANS, forge));
+    assert!(events.contains(&EventKind::AssetLost {
+        seat: REMNANT,
+        kind: AssetKind::Forge
+    }));
+    assert!(events.contains(&EventKind::AssetGained {
+        seat: CLANS,
+        kind: AssetKind::Forge
+    }));
+    assert_eq!(
+        s.scenario
+            .state()
+            .player(CLANS)
+            .assets
+            .count(AssetKind::Forge),
+        1
+    );
+}
+
+#[test]
+fn plunder_run_needs_an_asset_to_take_and_a_morale_die() {
+    let mut s = strike_field(CLANS, "plunder_run", "chain_hulk", &["glass_husk"]);
+    s.scenario.script_dice("mdd");
+    s.strike(CLANS);
+    assert!(upgrade_request(&s.scenario, CLANS).is_none());
+
+    let mut s = strike_field(CLANS, "plunder_run", "chain_hulk", &["glass_husk"]);
+    s.scenario.give(REMNANT, AssetKind::Forge, 1);
+    s.scenario.script_dice("odd");
+    s.strike(CLANS);
+    assert!(upgrade_request(&s.scenario, CLANS).is_none());
+}
+
+/// «Снять пенку»: любой кубик удара — снабжение себе и минус снабжение противнику.
+#[test]
+fn skim_raid_turns_a_strike_die_into_materiel() {
+    let mut s = strike_field(CLANS, "skim_raid", "chain_hulk", &["glass_husk"]);
+    s.scenario.set_materiel(REMNANT, 3);
+    s.scenario.set_materiel(CLANS, 0);
+    s.scenario.script_dice("odd");
+    s.strike(CLANS);
+    let (_, options) = upgrade_request(&s.scenario, CLANS).expect("skim offered");
+    assert_eq!(
+        options,
+        [spend(Face::Offence), spend(Face::Defence), Command::Done]
+    );
+    let events = kinds(&s.scenario.play(CLANS, spend(Face::Defence)));
+    assert!(events.contains(&EventKind::MaterielLost {
+        seat: REMNANT,
+        amount: 1
+    }));
+    assert_eq!(s.scenario.state().player(CLANS).materiel.amount(), 1);
+    assert_eq!(s.scenario.state().player(REMNANT).materiel.amount(), 2);
+}
+
+#[test]
+fn skim_raid_still_pays_when_the_victim_is_broke() {
+    let mut s = strike_field(CLANS, "skim_raid", "hulk_raft", &["glass_husk"]);
+    s.scenario.set_materiel(REMNANT, 0);
+    s.scenario.set_materiel(CLANS, 0);
+    s.scenario.script_dice("m");
+    s.strike(CLANS);
+    let events = kinds(&s.scenario.play(CLANS, spend(Face::Morale)));
+    assert!(!has(&events, |e| matches!(
+        e,
+        EventKind::MaterielLost { .. }
+    )));
+    assert_eq!(s.scenario.state().player(CLANS).materiel.amount(), 1);
+}
+
+/// «Приказы из лома»: стратегия исполняется как любой другой приказ.
+fn scrap_orders() -> Arena {
+    let mut a = arena(&[], &[]);
+    give_upgrade(&mut a.scenario, CLANS, "scrap_orders");
+    a.scenario
+        .structure(CLANS, StructureKind::Factory, a.thessin);
+    a.scenario.unit(CLANS, "scrapper", a.thessin);
+    a.scenario.set_materiel(CLANS, 6);
+    let system = a.scenario.state().board.area(a.thessin).system;
+    a.scenario.reveal(CLANS, system, OrderKind::Strategize);
+    a
+}
+
+#[test]
+fn scrap_orders_executes_strategize_as_a_deploy() {
+    let mut a = scrap_orders();
+    let (_, options) = upgrade_request(&a.scenario, CLANS).expect("scrap orders offered");
+    let deploy = Command::ExecuteAs {
+        kind: OrderKind::Deploy,
+    };
+    assert_eq!(
+        options,
+        [
+            deploy.clone(),
+            Command::ExecuteAs {
+                kind: OrderKind::Dominate
+            },
+            Command::ExecuteAs {
+                kind: OrderKind::Advance
+            },
+            Command::Done
+        ]
+    );
+    let events = kinds(&a.scenario.play(CLANS, deploy));
+    assert!(used(&events, CLANS, "scrap_orders"));
+    assert!(
+        a.scenario
+            .awaits(CLANS, |k| matches!(k, DecisionKind::DeployUnits { .. }))
+    );
+}
+
+#[test]
+fn scrap_orders_declined_keeps_the_strategize() {
+    let mut a = scrap_orders();
+    a.scenario.play(CLANS, Command::Done);
+    assert!(
+        a.scenario
+            .awaits(CLANS, |k| matches!(k, DecisionKind::BuyUpgrades { .. }))
+    );
+}
+
+/// «Сначала леса»: постройку можно купить ещё до отрядов.
+fn scaffold(materiel: u8) -> Arena {
+    let mut a = arena(&[], &[]);
+    give_upgrade(&mut a.scenario, CLANS, "scaffold_first");
+    a.scenario
+        .structure(CLANS, StructureKind::Factory, a.thessin);
+    a.scenario.unit(CLANS, "scrapper", a.zhaleth);
+    a.scenario.set_materiel(CLANS, materiel);
+    let system = a.scenario.state().board.area(a.thessin).system;
+    a.scenario.reveal(CLANS, system, OrderKind::Deploy);
+    a.scenario.play(CLANS, Command::Execute);
+    a
+}
+
+#[test]
+fn scaffold_first_offers_structures_alongside_units() {
+    let mut a = scaffold(10);
+    let (_, options) = upgrade_request(&a.scenario, CLANS).expect("scaffold offered");
+    assert_eq!(options, [Command::Execute, Command::Done]);
+    a.scenario.play(CLANS, Command::Execute);
+    let options = a.scenario.options(CLANS);
+    assert!(
+        a.scenario
+            .awaits(CLANS, |k| matches!(k, DecisionKind::DeployUnits { .. }))
+    );
+    let zhaleth = a.zhaleth;
+    let build = options
+        .iter()
+        .find(|o| matches!(o, Command::BuyStructure { area, .. } if *area == zhaleth))
+        .cloned()
+        .expect("a structure before units");
+    assert!(options.iter().any(|o| matches!(o, Command::BuyUnit { .. })));
+    let events = kinds(&a.scenario.play(CLANS, build));
+    assert!(has(&events, |e| matches!(
+        e,
+        EventKind::StructurePurchased { .. }
+    )));
+    // Постройка уже куплена: дальше только отряды.
+    let options = a.scenario.options(CLANS);
+    assert!(
+        !options
+            .iter()
+            .any(|o| matches!(o, Command::BuyStructure { .. }))
+    );
+}
+
+#[test]
+fn scaffold_first_is_not_offered_without_an_affordable_structure() {
+    let a = scaffold(0);
+    assert!(upgrade_request(&a.scenario, CLANS).is_none());
+}
+
+/// «Мост из остовов»: два наземных отряда идут через выбранную пустоту, как по кораблям.
+fn bridge(use_it: bool) -> (Arena, AreaId, Vec<UnitId>) {
+    let mut a = arena(&[], &[]);
+    give_upgrade(&mut a.scenario, CLANS, "hull_bridge");
+    let praxum = a.scenario.world("praxum");
+    let target = a.scenario.state().board.area(praxum).system;
+    let void = {
+        let board = &a.scenario.state().board;
+        board
+            .links(a.zhaleth)
+            .iter()
+            .map(|link| link.to)
+            .find(|&area| board.area(area).is_void() && board.area(area).system == target)
+            .expect("a void between the systems")
+    };
+    // Залет вмещает двоих; третий ломщик идёт с Уркена через Залет.
+    let mut scrappers = a.scenario.units(CLANS, "scrapper", a.zhaleth, 2);
+    scrappers.push(a.scenario.unit(CLANS, "scrapper", a.urquen));
+    // Без фигур на поле Наследие выбыло бы, и партия кончилась бы сразу.
+    a.scenario.unit(REMNANT, "glass_husk", a.xerith);
+    a.scenario.reveal(CLANS, target, OrderKind::Advance);
+    a.scenario.play(CLANS, Command::Execute);
+    let (_, options) = upgrade_request(&a.scenario, CLANS).expect("bridge offered");
+    assert!(options.contains(&Command::ChooseArea { area: void }));
+    if use_it {
+        a.scenario.play(CLANS, Command::ChooseArea { area: void });
+    } else {
+        a.scenario.play(CLANS, Command::Done);
+    }
+    skip(&mut a.scenario, CLANS, |k| {
+        matches!(k, DecisionKind::MoveShips { .. })
+    });
+    (a, praxum, scrappers)
+}
+
+use crate::board::AreaId;
+use crate::pieces::UnitId as Unit;
+
+#[test]
+fn hull_bridge_carries_two_ground_units_across_a_void() {
+    let (mut a, praxum, scrappers) = bridge(true);
+    let to_praxum = |unit: Unit| Command::MoveUnit { unit, to: praxum };
+    assert!(a.scenario.options(CLANS).contains(&to_praxum(scrappers[0])));
+    a.scenario.play(CLANS, to_praxum(scrappers[0]));
+    a.scenario.play(CLANS, to_praxum(scrappers[1]));
+    // Мост держит двоих: третьему пути нет, и наступление на этом кончилось.
+    assert!(
+        !a.scenario
+            .awaits(CLANS, |k| matches!(k, DecisionKind::MoveGroundUnits { .. }))
+    );
+    assert_eq!(
+        a.scenario.state().pieces().unit(scrappers[2]).unwrap().area,
+        a.urquen
+    );
+}
+
+#[test]
+fn hull_bridge_declined_leaves_the_void_impassable() {
+    let (a, praxum, scrappers) = bridge(false);
+    assert!(
+        !a.scenario
+            .awaits(CLANS, |k| matches!(k, DecisionKind::MoveGroundUnits { .. }))
+    );
+    assert!(
+        scrappers
+            .iter()
+            .all(|&u| a.scenario.state().pieces().unit(u).unwrap().area != praxum)
+    );
 }
