@@ -13,7 +13,8 @@ const COVERED := [
 	"place_order", "reveal_order", "execute_or_defer", "deploy_units", "deploy_structure",
 	"move_ships", "move_ground_units", "destroy_excess", "choose_combat_card", "card_ability",
 	"assign_damage", "retreat", "commit_reinforcements", "choose_event_card", "move_storm",
-	"resolve_event", "faction_ability", "choose_asset",
+	"resolve_event", "faction_ability", "choose_asset", "orbital_strike", "buy_upgrades",
+	"use_scheme", "use_order_upgrade",
 ]
 
 var failures: Array[String] = []
@@ -29,12 +30,13 @@ func _initialize() -> void:
 	var started := Time.get_ticks_msec()
 	Texts.ensure_loaded()
 	TranslationServer.set_locale("ru")
-	# Зёрна подобраны так, чтобы «человек» попал в бой: выбор карты, способность карты,
-	# отступление, урон, подкрепления. Если правила изменятся и бой пропадёт, тест скажет,
+	# Зёрна подобраны так, чтобы «человек» попал в бой (выбор карты, способность карты,
+	# отступление, урон, подкрепления), в орбитальный удар, в лавку стратегии, к замыслу
+	# и к улучшению приказа. Если правила изменятся и решение пропадёт, тест скажет,
 	# каких решений не было, — тогда нужно подобрать другие зёрна.
-	_play({"seed": 2, "seats": ["human", "aggressive"]}, 2)
-	_play({"seed": 2, "seats": ["aggressive", "human"]}, 2)
-	_play({"seed": 7, "seats": ["human", "random"]}, 11)
+	_play({"seed": 1, "seats": ["human", "aggressive"]}, 11)
+	_play({"seed": 4, "seats": ["aggressive", "human"]}, 2)
+	_play({"seed": 21, "seats": ["aggressive", "human"]}, 2)
 	for kind in COVERED:
 		if not decisions.has(kind):
 			failures.append("no %s decision reached the human: pick other seeds" % kind)

@@ -75,7 +75,7 @@ func effect(value: Variant) -> String:
 	var tag := String(value.get("effect", ""))
 	var params := {}
 	for field: String in ["count", "up_to"]:
-		if value.has(field):
+		if value.get(field) != null:
 			params[field] = int(value[field])
 	for field: String in ["token", "face", "to"]:
 		if value.has(field):

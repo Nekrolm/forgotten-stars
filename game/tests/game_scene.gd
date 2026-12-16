@@ -15,22 +15,22 @@ extends SceneTree
 ## из [constant SHAPES]; если правила или режимы изменятся и что-то пропадёт, тест скажет
 ## что — тогда нужно подобрать другие зёрна.
 const GAMES := [
+	{"config": {"seed": 5, "seats": ["aggressive", "human"]}, "rng": 38, "restart": false},
+	{"config": {"seed": 5, "seats": ["human", "aggressive"]}, "rng": 38, "restart": false},
+	{"config": {"seed": 9, "seats": ["aggressive", "human"]}, "rng": 66, "restart": false},
+	{"config": {"seed": 2, "seats": ["human", "aggressive"]}, "rng": 17, "restart": false},
+	{"config": {"seed": 19, "seats": ["human", "aggressive"]}, "rng": 136, "restart": false},
 	{"config": {"seed": 2, "seats": ["human", "aggressive"]}, "rng": 3, "restart": true},
-	{"config": {"seed": 3, "seats": ["aggressive", "human"]}, "rng": 5, "restart": true},
-	{"config": {"seed": 6, "seats": ["aggressive", "human"]}, "rng": 11, "restart": true},
-	{"config": {"seed": 22, "seats": ["human", "aggressive"]}, "rng": 155, "restart": false},
-	{"config": {"seed": 22, "seats": ["aggressive", "human"]}, "rng": 155, "restart": false},
-	{"config": {"seed": 16, "seats": ["human", "aggressive"]}, "rng": 113, "restart": false},
-	{"config": {"seed": 23, "seats": ["human", "aggressive"]}, "rng": 162, "restart": false},
 ]
 ## Партия, которая сохраняется посреди боя и продолжается из сохранения.
-const RESUME_GAME := {"config": {"seed": 22, "seats": ["aggressive", "human"]}, "rng": 155}
+const RESUME_GAME := {"config": {"seed": 3, "seats": ["aggressive", "human"]}, "rng": 24}
 ## Решения, которые партии теста должны показать через свои режимы.
 const COVERED := [
 	"place_order", "reveal_order", "execute_or_defer", "deploy_units", "deploy_structure",
 	"move_ships", "move_ground_units", "choose_asset", "faction_ability", "destroy_excess",
 	"choose_event_card", "move_storm", "resolve_event", "orbital_strike",
 	"commit_reinforcements", "choose_combat_card", "assign_damage", "retreat", "card_ability",
+	"buy_upgrades", "use_scheme", "use_order_upgrade",
 ]
 ## Решения боя, до которых человек должен дойти на обоих местах.
 const BOTH_SEATS := ["choose_combat_card", "card_ability", "assign_damage"]
