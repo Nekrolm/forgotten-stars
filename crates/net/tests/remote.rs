@@ -146,7 +146,7 @@ fn two_bridge_sessions_play_through_the_json_api() {
                 answers += 1;
             }
         }
-        if answers == 30 && !dropped {
+        if answers >= 30 && !dropped {
             dropped = true;
             guest.drop_connection();
         }

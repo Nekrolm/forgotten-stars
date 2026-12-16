@@ -259,8 +259,8 @@ func _seat_row(seat: Dictionary, taken: Array) -> Control:
 	number.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	row.add_child(number)
 	row.add_child(_faction_control(seat, taken, mine))
-	# Кто за местом.
-	if is_host():
+	# Кто за местом: хозяин переключает свободное место и бота списком, у игрока — имя.
+	if is_host() and kind != "human":
 		var choice := OptionButton.new()
 		choice.name = "Kind"
 		choice.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
@@ -271,14 +271,8 @@ func _seat_row(seat: Dictionary, taken: Array) -> Control:
 			choice.add_item(tr("net.seat_open" if id == "open" else "ui.bot_" + id))
 			if kind == "bot" and String(seat.get("bot", "")) == id:
 				selected = item
-		if kind == "human":
-			choice.add_item(String(seat.get("name", "")))
-			selected = choice.item_count - 1
-			choice.set_item_disabled(selected, true)
 		choice.select(selected)
 		choice.item_selected.connect(func(item: int) -> void:
-			if item >= KINDS.size():
-				return
 			var id: String = KINDS[item]
 			var occupant := {"kind": "open"} if id == "open" else {"kind": "bot", "bot": id}
 			action({"action": "set_seat", "seat": index, "occupant": occupant}))
@@ -287,6 +281,7 @@ func _seat_row(seat: Dictionary, taken: Array) -> Control:
 	who.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	who.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	who.clip_text = true
+	who.custom_minimum_size.x = 130
 	match kind:
 		"human":
 			who.text = String(seat.get("name", "")) + ("  " + tr("net.you") if mine else "")

@@ -135,6 +135,9 @@ func _on_net_notice(notice: Dictionary) -> void:
 	var key := "net.notice_" + kind
 	if not Texts.has(key):
 		return
+	# О себе игрок узнаёт из окна связи, а не из подсказки.
+	if notice.get("seat") != null and int(notice["seat"]) == client.human_seat():
+		return
 	var who := String(notice.get("name", ""))
 	if notice.get("seat") != null:
 		var seat := client.names.seat(int(notice["seat"]))

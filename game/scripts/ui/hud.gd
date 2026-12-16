@@ -418,7 +418,7 @@ static func item_ms(item: Dictionary, key: String) -> float:
 ## Короткое сообщение сети: надпись сверху и строка журнала.
 func net_cue(text: String) -> void:
 	cue(text, 2.4)
-	_entries.append({"text": "[color=%s]%s[/color]" % [LOG_DIM, _escape(text)], "event": {}, "style": ""})
+	_entries.append({"text": text, "event": {}, "style": "net"})
 	_render()
 
 
@@ -570,6 +570,8 @@ func _line_text(entry: Dictionary, id: String, nested: bool) -> String:
 			text = "[color=#9fb4d8]— %s —[/color]" % text
 		"alert":
 			text = "[color=#ff9a7a]%s[/color]" % text
+		"net":
+			text = "[color=%s]%s[/color]" % [LOG_DIM, text]
 	if nested:
 		text = "   [color=%s][font_size=13]%s[/font_size][/color]" % [LOG_DIM, text]
 	return "[url=e%s]%s[/url]" % [id, text]
