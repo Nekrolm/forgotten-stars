@@ -295,6 +295,45 @@ pub fn event(board: &Board, session: &Session, kind: &EventKind) -> Option<Strin
                 card.0
             )
         }
+        EventKind::CombatCardPlayedForIcons { seat, card } => {
+            format!("  {} adds the icons of {}", who(*seat), card.0)
+        }
+        EventKind::CombatIconsBorrowed { seat, card, to } => format!(
+            "  {} borrows the icons of {} from {}",
+            who(*to),
+            card.0,
+            who(*seat)
+        ),
+        EventKind::ReinforcementPlaced { seat, .. } => {
+            format!("  {} adds a free reinforcement", who(*seat))
+        }
+        EventKind::AssetLost { seat, kind } => format!("{} loses a {kind:?}", who(*seat)),
+        EventKind::MaterielLost { seat, amount } => {
+            format!("{} loses {amount} materiel", who(*seat))
+        }
+        EventKind::UnitsWithdrawn {
+            seat,
+            units,
+            from,
+            to,
+        } => format!(
+            "  {} withdraws {} units from {} to {}",
+            who(*seat),
+            units.len(),
+            at(*from),
+            at(*to)
+        ),
+        EventKind::OrderShifted {
+            seat,
+            system: s,
+            top,
+        } => format!(
+            "{} moves an order to the {} of the stack on {}",
+            who(*seat),
+            if *top { "top" } else { "bottom" },
+            system(board, *s)
+        ),
+        EventKind::StrikeAimed { seat, .. } => format!("  {} aims the strike", who(*seat)),
         EventKind::FirstPlayerPassed { seat } => format!("{} becomes first player", who(*seat)),
         EventKind::PlayerEliminated { seat } => format!("*** {} is ELIMINATED", who(*seat)),
         EventKind::GameEnded { result } => {

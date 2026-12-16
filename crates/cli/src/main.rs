@@ -23,11 +23,13 @@ const USAGE: &str = "\
 usage:
   stars version
   stars roll <seed> <count>
-  stars play [--seed N] [--bots A,B] [--save FILE] [--quiet]
-  stars batch [--games N] [--seed N] [--bots A,B] [--check]
+  stars play [--seed N] [--bots A,B] [--factions A,B] [--save FILE] [--quiet]
+  stars batch [--games N] [--seed N] [--bots A,B] [--factions A,B] [--check]
   stars replay FILE
 
-bots: random (default) or aggressive; the duel is wardens (seat 0) against choir (seat 1)";
+bots: random (default) or aggressive
+factions: any two of wardens, choir, remnant, clans; the default duel is wardens (seat 0)
+against choir (seat 1)";
 
 const SETUP: &str = "duel";
 const FACTIONS: [&str; 2] = ["wardens", "choir"];
@@ -75,6 +77,7 @@ struct Options {
     seed: u64,
     games: u64,
     bots: [BotKind; 2],
+    factions: [String; 2],
     save: Option<String>,
     quiet: bool,
     check: bool,
@@ -86,6 +89,7 @@ impl Options {
             seed: 1,
             games: 1000,
             bots: [BotKind::Random; 2],
+            factions: FACTIONS.map(str::to_owned),
             save: None,
             quiet: false,
             check: false,
@@ -108,6 +112,13 @@ impl Options {
                         _ => return Err("--bots takes one or two names".into()),
                     };
                 }
+                "--factions" => {
+                    let names: Vec<&str> = value()?.split(',').collect();
+                    let [a, b] = names.as_slice() else {
+                        return Err("--factions takes two names".into());
+                    };
+                    options.factions = [(*a).to_owned(), (*b).to_owned()];
+                }
                 "--save" => options.save = Some(value()?.to_owned()),
                 "--quiet" => options.quiet = true,
                 "--check" => options.check = true,
@@ -124,8 +135,10 @@ fn content() -> Result<Arc<Content>, String> {
         .map_err(|error| error.to_string())
 }
 
-fn session(content: &Arc<Content>, seed: u64, bots: [BotKind; 2]) -> Result<Session, String> {
-    let config = GameConfig::new(seed, SETUP, &FACTIONS);
+fn session(content: &Arc<Content>, seed: u64, options: &Options) -> Result<Session, String> {
+    let factions = options.factions.each_ref().map(String::as_str);
+    let config = GameConfig::new(seed, SETUP, &factions);
+    let bots = options.bots;
     let controllers = (0..2u8)
         .map(|seat| Controller::Agent(bots[usize::from(seat)].create(seed, seat)))
         .collect();
@@ -167,10 +180,10 @@ fn describe_result(session: &Session, result: &GameResult) -> String {
 
 fn play(options: &Options) -> Result<(), String> {
     let content = content()?;
-    let mut session = session(&content, options.seed, options.bots)?;
+    let mut session = session(&content, options.seed, options)?;
     println!(
         "seed {}: {} ({}) against {} ({})",
-        options.seed, FACTIONS[0], options.bots[0], FACTIONS[1], options.bots[1]
+        options.seed, options.factions[0], options.bots[0], options.factions[1], options.bots[1]
     );
     loop {
         let progress = session.step().map_err(|error| error.to_string())?;
@@ -219,7 +232,7 @@ fn batch_game(
     seed: u64,
     options: &Options,
 ) -> Result<(GameResult, Session, [u64; 3]), String> {
-    let mut session = session(content, seed, options.bots)?;
+    let mut session = session(content, seed, options)?;
     let mut counts = [0u64; 3];
     loop {
         if options.check
@@ -297,16 +310,18 @@ fn batch(options: &Options) -> Result<(), String> {
     }
     let finished = stats.games - stats.failures.len() as u64;
     println!(
-        "{} games, seeds {}..{}, bots {} vs {}",
+        "{} games, seeds {}..{}, {} ({}) vs {} ({})",
         stats.games,
         options.seed,
         options.seed + options.games,
+        options.factions[0],
         options.bots[0],
+        options.factions[1],
         options.bots[1]
     );
     println!("wins:");
-    for name in FACTIONS {
-        let wins = stats.wins.get(name).copied().unwrap_or(0);
+    for name in &options.factions {
+        let wins = stats.wins.get(name.as_str()).copied().unwrap_or(0);
         println!("  {name}: {wins} ({}%)", per_game(wins * 100, finished));
     }
     println!("  shared: {}", stats.shared);

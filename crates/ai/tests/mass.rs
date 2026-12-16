@@ -35,7 +35,17 @@ struct Totals {
 }
 
 fn play(content: &Arc<Content>, seed: u64, bots: [BotKind; 2], totals: &mut Totals) -> GameResult {
-    let config = GameConfig::new(seed, "duel", &["wardens", "choir"]);
+    play_pair(content, seed, bots, ["wardens", "choir"], totals)
+}
+
+fn play_pair(
+    content: &Arc<Content>,
+    seed: u64,
+    bots: [BotKind; 2],
+    factions: [&str; 2],
+    totals: &mut Totals,
+) -> GameResult {
+    let config = GameConfig::new(seed, "duel", &factions);
     let controllers = (0..2u8)
         .map(|seat| Controller::Agent(bots[usize::from(seat)].create(seed, seat)))
         .collect();
@@ -123,6 +133,33 @@ fn mixed_bots_finish_every_game_and_keep_invariants() {
     let totals = run([BotKind::Aggressive, BotKind::Random], 0..games() / 2);
     let other = run([BotKind::Random, BotKind::Aggressive], 0..games() / 2);
     assert_eq!(totals.games + other.games, games() / 2 * 2);
+}
+
+/// Новые фракции: по две партии агрессивных ботов на каждую пару с ними. Полные прогоны
+/// по парам — через `stars batch --factions A,B --check`.
+#[test]
+fn every_pairing_with_the_new_factions_finishes() {
+    let content = Arc::new(Content::builtin().expect("builtin content"));
+    let mut totals = Totals::default();
+    let pairs = [
+        ["remnant", "clans"],
+        ["wardens", "remnant"],
+        ["remnant", "choir"],
+        ["clans", "wardens"],
+        ["choir", "clans"],
+    ];
+    for factions in pairs {
+        for seed in 0..2 {
+            play_pair(
+                &content,
+                seed,
+                [BotKind::Aggressive, BotKind::Aggressive],
+                factions,
+                &mut totals,
+            );
+        }
+    }
+    assert_eq!(totals.games, 10);
 }
 
 #[test]
