@@ -305,19 +305,18 @@ fn event_cards_and_abilities_are_named_and_described_in_both_languages() {
 }
 
 #[test]
-fn starter_factions_have_an_ability_and_a_reduced_event_deck() {
+fn starter_factions_have_an_ability_and_four_tactics_and_four_schemes() {
     let content = Content::builtin().unwrap();
     for faction in content.factions() {
         assert!(faction.dominate.is_some(), "способность {}", faction.id);
         let deck: Vec<_> = content.events().deck_of(&faction.id).collect();
         assert_eq!(deck.len(), stars_core::content::EVENT_DECK_SIZE);
-        // Урезанная колода: у каждой карты указатель шторма, способность у нескольких тактик.
-        let tactics = deck.iter().filter(|card| card.effect.is_some()).count();
-        assert!(
-            (2..deck.len()).contains(&tactics),
-            "тактик у {}: {tactics}",
-            faction.id
-        );
+        assert!(deck.iter().all(|card| card.effect.is_some()));
+        let schemes = deck
+            .iter()
+            .filter(|card| card.kind == stars_core::content::EventCardKind::Scheme)
+            .count();
+        assert_eq!(schemes, 4, "замыслов у {}", faction.id);
     }
 }
 

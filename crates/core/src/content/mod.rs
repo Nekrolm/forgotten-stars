@@ -19,7 +19,7 @@ pub use combat::{
 };
 pub use events::{
     EVENT_DECK_SIZE, EventCardDef, EventCardId, EventCardKind, EventCatalog, EventEffect,
-    FreeUnitsChoice, PlacementWorld,
+    FreeUnitsChoice, PlacementWorld, SchemeWindow,
 };
 pub use faction::{
     BastionDef, DominateAbility, FactionCatalog, FactionDef, MAX_UNIT_LEVEL, ORDER_TOKENS,

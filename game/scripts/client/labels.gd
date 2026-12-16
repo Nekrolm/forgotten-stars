@@ -56,7 +56,7 @@ func decision_tooltip(request: Dictionary) -> String:
 	match String(request.get("decision", "")):
 		"card_ability":
 			return tr("combat_card_text." + String(request["card"]))
-		"move_storm", "resolve_event":
+		"move_storm", "resolve_event", "use_scheme":
 			return tr("event_text." + String(request["card"]))
 		"faction_ability":
 			var faction: String = names.factions[names.human] if names.human >= 0 else ""
@@ -127,8 +127,10 @@ func option_label(option: Dictionary, request: Dictionary, view: Dictionary) -> 
 		"replace_unit":
 			p["unit"] = names.unit(int(option["unit"]), true)
 			p["with"] = names.unit_kind(String(option["with"]))
-		"choose_event_card":
+		"choose_event_card", "use_scheme":
 			p["card"] = names.event_card(String(option["card"]))
+		"choose_system":
+			p["system"] = names.system(int(option["system"]))
 		"discard_card":
 			p["card"] = names.combat_card(String(option["card"]))
 		"buy_combat_upgrade":
@@ -163,7 +165,7 @@ func option_label(option: Dictionary, request: Dictionary, view: Dictionary) -> 
 			match String(request.get("decision", "")):
 				"orbital_strike":
 					return tr("command.no_strike")
-				"card_ability", "resolve_event", "faction_ability":
+				"card_ability", "resolve_event", "faction_ability", "use_scheme":
 					return tr("command.decline")
 	var text := Texts.fmt("command." + command, p)
 	var extras: Array[String] = []
@@ -181,7 +183,7 @@ func option_tooltip(option: Dictionary) -> String:
 	match String(option.get("command", "")):
 		"play_combat_card":
 			return tr("combat_card_text." + String(option["card"]))
-		"choose_event_card":
+		"choose_event_card", "use_scheme":
 			return tr("event_text." + String(option["card"]))
 		"buy_combat_upgrade", "discard_card":
 			return tr("combat_card_text." + String(option["card"]))
@@ -334,8 +336,10 @@ func event_params(event: Dictionary) -> Dictionary:
 			"direction":
 				p["direction"] = tr("direction." + String(value))
 			"card":
-				p["card"] = names.event_card(String(value)) if kind.begins_with("event_card") \
-					or kind == "storm_stayed" else names.combat_card(String(value))
+				var is_event := kind.begins_with("event_card") or kind.begins_with("scheme") \
+					or kind == "storm_stayed"
+				p["card"] = names.event_card(String(value)) if is_event \
+					else names.combat_card(String(value))
 			"kind":
 				if kind.begins_with("order") or kind == "own_order_placed":
 					p["order"] = names.order(String(value))
@@ -374,6 +378,8 @@ func event_params(event: Dictionary) -> Dictionary:
 			p["old"] = names.unit_kind(String(event["old_kind"]))
 		"combat_upgrade_purchased":
 			p["replaced"] = names.combat_card(String(event["replaced"]))
+		"storm_move_cancelled":
+			p["storm"] = names.border(event["storm"])
 		"order_upgrade_purchased":
 			p["upgrade"] = names.order_upgrade(String(event["upgrade"]))
 		"faction_ability_used":

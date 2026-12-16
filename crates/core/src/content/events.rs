@@ -1,10 +1,9 @@
 //! Карты событий: указатель движения шторма и способность.
 //!
-//! Формат файла `content/events.toml` описан в `docs/factions.md`. Сейчас колоды урезаны,
-//! как задумано в стартовом наборе (`docs/roadmap.md`): у каждой карты есть указатель
-//! шторма, а способность есть только у нескольких простейших тактик. Замыслы и остальные
-//! тактики появятся на этапе M3; модель способности ([`EventEffect`]) расширяется новыми
-//! вариантами, а карта, которой типовых средств не хватит, получит свой обработчик.
+//! Формат файла `content/events.toml` описан в `docs/factions.md`. В колоде фракции восемь
+//! карт: четыре тактики (разыгрываются сразу) и четыре замысла (остаются в игре у игрока,
+//! пока он их не сбросит ради эффекта). Способность карты — вариант [`EventEffect`];
+//! тактики разыгрывает `flow::events`, замыслы — `abilities::windows` в своих окнах.
 
 use std::collections::BTreeSet;
 
@@ -20,12 +19,31 @@ use crate::storm::Direction;
 #[serde(transparent)]
 pub struct EventCardId(pub String);
 
-/// Вид карты события. Тактика разыгрывается сразу и возвращается в колоду.
-/// Замыслы (остаются в игре у игрока) появятся на этапе M3.
+/// Вид карты события. Тактика разыгрывается сразу и возвращается в колоду. Замысел
+/// остаётся в игре у игрока (не больше одного); новый замысел возвращает прежний в колоду.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum EventCardKind {
     Tactic,
+    Scheme,
+}
+
+/// Когда замысел можно сбросить ради эффекта.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SchemeWindow {
+    /// В своём бою, в начале шага урона.
+    DamageStart,
+    /// В своём бою, в конце шага урона.
+    DamageEnd,
+    /// Во время своего орбитального удара, после броска.
+    StrikeAfterRoll,
+    /// В начале своего приказа наступления.
+    AdvanceStart,
+    /// В свой ход вместо раскрытия приказа.
+    InsteadOfReveal,
+    /// Когда другой игрок двигает шторм.
+    StormMove,
 }
 
 /// На какой свой мир можно поставить бесплатные отряды.
@@ -59,6 +77,50 @@ pub enum EventEffect {
     WorldBounty,
     /// Получить перечисленные жетоны ресурсов.
     GainAssets { assets: Vec<AssetKind> },
+    /// Бастион на свой мир: бесплатно на мир без построек или за `cost` снабжения на свой
+    /// мир без бастиона сверх предела построек.
+    PlaceBastion { cost: u8 },
+    /// Купить одно улучшение приказа со скидкой 1 за каждый свой мир со своим бастионом.
+    OrderUpgradeDiscount,
+    /// Уничтожить свой отряд `unit` в любой системе и бесплатно взять любое улучшение
+    /// уровнем не выше числа штормов на границах этой системы.
+    SacrificeForUpgrade { unit: String },
+    /// Взять `count` верхних карт колоды событий и применить способность одной тактики;
+    /// шторм не двигается, карты возвращаются в колоду.
+    EchoDraw { count: u8 },
+    /// Замысел: все кубики своего орбитального удара переворачиваются на атаку.
+    StrikeAllOffence,
+    /// Замысел: вернуть в строй свой дрогнувший участник боя.
+    RallyUnit,
+    /// Замысел: вернуть в строй все свои отряды одной системы.
+    RallySystem,
+    /// Замысел: `base` жетонов защиты и ещё по одному за каждый свой жетон кузни.
+    AegisTokens { base: u8 },
+    /// Замысел: во время наступления свои отряды пересекают штормы, а в бою, начатом этим
+    /// приказом, игрок получает кубик боевого духа.
+    CrossStormsAndMorale,
+    /// Замысел: привести в дрожь участник боя противника.
+    RoutUnit,
+    /// Замысел: привести в дрожь вражеский отряд в системе, где есть свой отряд.
+    RoutInSystem,
+    /// Замысел: отменить чужое движение шторма и сдвинуть этот шторм в любом из восьми
+    /// направлений.
+    TurnStorm,
+}
+
+impl EventEffect {
+    /// Окно замысла; `None` у способностей тактик.
+    pub fn scheme_window(&self) -> Option<SchemeWindow> {
+        Some(match self {
+            EventEffect::StrikeAllOffence => SchemeWindow::StrikeAfterRoll,
+            EventEffect::RallyUnit | EventEffect::AegisTokens { .. } => SchemeWindow::DamageStart,
+            EventEffect::RoutUnit => SchemeWindow::DamageEnd,
+            EventEffect::RallySystem | EventEffect::RoutInSystem => SchemeWindow::InsteadOfReveal,
+            EventEffect::CrossStormsAndMorale => SchemeWindow::AdvanceStart,
+            EventEffect::TurnStorm => SchemeWindow::StormMove,
+            _ => return None,
+        })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -69,9 +131,19 @@ pub struct EventCardDef {
     pub kind: EventCardKind,
     /// Два направления, в которых можно передвинуть шторм.
     pub storm: [Direction; 2],
-    /// Способность карты. У карт урезанной колоды её может не быть.
+    /// Способность карты.
     #[serde(default)]
     pub effect: Option<EventEffect>,
+}
+
+impl EventCardDef {
+    /// Окно, если карта — замысел.
+    pub fn scheme_window(&self) -> Option<SchemeWindow> {
+        if self.kind != EventCardKind::Scheme {
+            return None;
+        }
+        self.effect.as_ref().and_then(EventEffect::scheme_window)
+    }
 }
 
 /// Сколько карт событий в колоде каждой фракции.
@@ -144,7 +216,22 @@ impl EventCatalog {
                 Some(EventEffect::GainAssets { assets }) if assets.is_empty() => {
                     return Err(invalid("no assets to gain".into()));
                 }
+                Some(EventEffect::SacrificeForUpgrade { unit }) if faction.unit(unit).is_none() => {
+                    return Err(invalid(format!("unit `{unit}` is not the faction's")));
+                }
+                Some(EventEffect::EchoDraw { count: 0 }) => {
+                    return Err(invalid("echo draws at least one card".into()));
+                }
                 _ => {}
+            }
+            if card.effect.is_none() {
+                return Err(invalid("every card has an ability".into()));
+            }
+            let scheme = card.effect.as_ref().and_then(EventEffect::scheme_window);
+            if (card.kind == EventCardKind::Scheme) != scheme.is_some() {
+                return Err(invalid(
+                    "schemes and only schemes have a scheme ability".into(),
+                ));
             }
         }
         for faction in factions.factions() {
@@ -192,7 +279,7 @@ mod tests {
         assert!(error_after(r#"faction = "choir""#, r#"faction = "nobody""#).contains("unknown"));
         assert!(
             error_after(
-                r#"storm = ["south", "west"]"#,
+                r#"storm = ["north_east", "south_west"]"#,
                 r#"storm = ["west", "west"]"#
             )
             .contains("two directions")
@@ -215,7 +302,10 @@ mod tests {
             error_after(r#"assets = ["forge", "reinforcement"]"#, "assets = []")
                 .contains("no assets")
         );
-        assert!(error_after(r#"kind = "tactic""#, r#"kind = "scheme""#).contains("parse"));
+        assert!(error_after(r#"kind = "tactic""#, r#"kind = "scheme""#).contains("schemes"));
+        assert!(error_after(r#"kind = "scheme""#, r#"kind = "tactic""#).contains("schemes"));
+        assert!(error_after(r#"kind = "tactic""#, r#"kind = "plot""#).contains("parse"));
+        assert!(error_after(r#"effect = { effect = "world_bounty" }"#, "").contains("ability"));
         // Колода из семи карт.
         assert!(
             error_after(

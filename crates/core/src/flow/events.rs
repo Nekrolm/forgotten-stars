@@ -5,8 +5,14 @@
 //!    карты видит только он; показывает он лишь оставленную.
 //! 2. Он обязан передвинуть один шторм в одном из двух направлений с оставленной карты,
 //!    если такой ход возможен.
-//! 3. Он может применить способность карты. Тактика разыгрывается сразу.
-//! 4. Все взятые карты возвращаются в колоду, колода тасуется.
+//! 3. Он может применить способность карты. Тактика разыгрывается сразу; замысел
+//!    остаётся у игрока в игре (прежний замысел возвращается в колоду).
+//! 4. Все взятые карты, кроме вошедшего в игру замысла, возвращаются в колоду, колода
+//!    тасуется.
+//!
+//! Перед движением шторма другие игроки могут отменить его замыслом (окно
+//! `abilities::storm_window`). Тактики с покупкой улучшения открывают лавку
+//! (`ops::strategize::ShopFrame`), тактика-эхо берёт ещё карты и разыгрывает одну из них.
 //!
 //! Если жетонов на колоде не было, игрок открывает верхнюю карту, двигает шторм по её
 //! указателю и замешивает карту обратно, не применяя способность.
@@ -15,18 +21,23 @@ use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
+use crate::abilities;
+use crate::board::Border;
 use crate::board::{AreaId, SystemId};
-use crate::content::{Content, EventCardId, EventEffect, FreeUnitsChoice, PlacementWorld};
+use crate::content::{
+    Content, EventCardId, EventCardKind, EventEffect, FreeUnitsChoice, PlacementWorld,
+};
 use crate::decision::{Bounty, Command, DecisionKind, DecisionRequest, StormMove};
 use crate::economy::MAX_ASSETS_PER_KIND;
 use crate::effects;
-use crate::engine::frame::{Ctx, Flow, FrameResult, Step, faction_of};
-use crate::event::{EventKind, PlacementSource};
-use crate::pieces::AreaStatus;
+use crate::engine::frame::{Ctx, Flow, Frame, FrameResult, Step, faction_of};
+use crate::event::{DestroyCause, EventKind, PlacementSource};
+use crate::ops::strategize::{Pricing, ShopFrame};
+use crate::pieces::{AreaStatus, StructureKind};
 use crate::player::Seat;
 use crate::state::GameState;
-use crate::storm;
-use crate::system::AssetIcon;
+use crate::storm::{self, Direction};
+use crate::system::{AssetIcon, Edge};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "stage", rename_all = "snake_case")]
@@ -40,8 +51,34 @@ enum Stage {
         /// Карта открыта только ради шторма: способность не применяется.
         storm_only: bool,
     },
+    /// Шторм сейчас сдвинется; другие игроки могут отменить ход замыслом.
+    StormReaction {
+        card: EventCardId,
+        storm_only: bool,
+        storm: Border,
+        direction: Direction,
+    },
     /// Применить способность карты или отказаться.
     Ability {
+        card: EventCardId,
+    },
+    /// Открыть лавку улучшений по способности карты.
+    Shop {
+        card: EventCardId,
+        pricing: Pricing,
+        combat: bool,
+        orders: bool,
+    },
+    /// Взять ещё `count` карт и разыграть одну из них (тактика-эхо).
+    Echo {
+        count: u8,
+    },
+    /// Выбрать одну из взятых эхом тактик.
+    EchoChoose {
+        cards: Vec<EventCardId>,
+    },
+    /// Замысел входит в игру.
+    Scheme {
         card: EventCardId,
     },
     /// Вернуть карты в колоду и перетасовать её.
@@ -131,6 +168,36 @@ impl EventStepFrame {
         self.stage = Stage::Storm {
             card,
             storm_only: false,
+        };
+    }
+
+    /// Эхо: взять ещё карты сверху колоды. Их видит только игрок; разыграть можно одну
+    /// тактику, способность которой сейчас применима.
+    fn echo(&mut self, ctx: &mut Ctx<'_>, count: usize) {
+        let seat = self.seat;
+        let player = ctx.state.player_mut(seat);
+        let at = player.event_deck.len().saturating_sub(count);
+        let cards = player.event_deck.split_off(at);
+        self.drawn.extend(cards.iter().cloned());
+        ctx.emit(EventKind::EventCardsDrawn {
+            seat,
+            count: u8::try_from(cards.len()).expect("few cards"),
+        });
+        ctx.emit_private(
+            seat,
+            EventKind::OwnEventCardsDrawn {
+                cards: cards.clone(),
+            },
+        );
+        let usable: Vec<EventCardId> = cards
+            .into_iter()
+            .filter(|card| ctx.content.event(card).kind == EventCardKind::Tactic)
+            .filter(|card| !ability_options(ctx.content, ctx.state, seat, card).is_empty())
+            .collect();
+        self.stage = if usable.is_empty() {
+            Stage::Shuffle
+        } else {
+            Stage::EchoChoose { cards: usable }
         };
     }
 
@@ -251,14 +318,167 @@ pub(crate) fn ability_options(
             options
         }
         EventEffect::GainAssets { .. } => vec![Command::Execute],
+        EventEffect::PlaceBastion { cost } => bastion_options(content, state, seat, *cost),
+        EventEffect::OrderUpgradeDiscount => {
+            let shop = ShopFrame::event(
+                seat,
+                card.clone(),
+                bastion_discount(state, seat),
+                false,
+                true,
+            );
+            if shop.has_options(content, state) {
+                vec![Command::Execute]
+            } else {
+                Vec::new()
+            }
+        }
+        EventEffect::SacrificeForUpgrade { unit } => {
+            let mut seen = BTreeSet::new();
+            state
+                .pieces()
+                .units()
+                .filter(|u| u.owner == seat && &u.kind == unit)
+                .filter(|u| seen.insert(u.area))
+                .filter(|u| {
+                    let system = state.board().area(u.area).system;
+                    ShopFrame::event(seat, card.clone(), free_up_to(state, system), true, true)
+                        .has_options(content, state)
+                })
+                .map(|u| Command::DestroyUnit { unit: u.id })
+                .collect()
+        }
+        EventEffect::EchoDraw { .. } => {
+            if state.player(seat).event_deck.is_empty() {
+                Vec::new()
+            } else {
+                vec![Command::Execute]
+            }
+        }
+        // Замысел входит в игру у игрока.
+        _ if content.event(card).kind == EventCardKind::Scheme => vec![Command::Execute],
+        _ => Vec::new(),
     }
 }
 
-fn resolve(ctx: &mut Ctx<'_>, seat: Seat, card: &EventCardId, command: Command) {
+/// Варианты бастиона: даром на свой мир без построек или за `cost` на свой мир без
+/// бастиона сверх предела построек. Нужны свободные жетон бастиона и маркер контроля.
+fn bastion_options(content: &Content, state: &GameState, seat: Seat, cost: u8) -> Vec<Command> {
+    let faction = faction_of(content, state, seat);
+    let pieces = state.pieces();
+    let markers_left = pieces.structures_of(seat).count() < usize::from(faction.control_markers);
+    let supply_left = pieces.structures_on_board(StructureKind::Bastion)
+        < usize::from(StructureKind::Bastion.supply());
+    if !markers_left || !supply_left {
+        return Vec::new();
+    }
+    let materiel = state.player(seat).materiel.amount();
+    friendly_worlds(state, seat)
+        .filter(|&area| {
+            let here: Vec<_> = pieces.structures_in(area).collect();
+            here.is_empty()
+                || (materiel >= cost && here.iter().all(|s| s.kind != StructureKind::Bastion))
+        })
+        .map(|area| Command::BuyStructure {
+            structure: StructureKind::Bastion,
+            area,
+            cache: false,
+        })
+        .collect()
+}
+
+/// Скидка на улучшение приказа: 1 за каждый свой мир со своим бастионом.
+fn bastion_discount(state: &GameState, seat: Seat) -> Pricing {
+    let worlds = friendly_worlds(state, seat)
+        .filter(|&area| {
+            state
+                .pieces()
+                .structures_in(area)
+                .any(|s| s.owner == seat && s.kind == StructureKind::Bastion)
+        })
+        .count();
+    Pricing {
+        order_discount: u8::try_from(worlds).unwrap_or(u8::MAX),
+        free_up_to: None,
+    }
+}
+
+/// Бесплатное улучшение уровнем не выше числа штормов на границах системы.
+fn free_up_to(state: &GameState, system: SystemId) -> Pricing {
+    let pos = state.board().system(system).pos;
+    let storms = Edge::ALL
+        .into_iter()
+        .filter(|&edge| state.board().has_storm(pos.border(edge)))
+        .count();
+    Pricing {
+        order_discount: 0,
+        free_up_to: Some(u8::try_from(storms).unwrap_or(u8::MAX)),
+    }
+}
+
+/// Разыграть способность. Возвращает следующую стадию шага, если способность на этом
+/// не кончилась.
+fn resolve(ctx: &mut Ctx<'_>, seat: Seat, card: &EventCardId, command: Command) -> Option<Stage> {
     ctx.emit(EventKind::EventCardResolved {
         seat,
         card: card.clone(),
     });
+    let effect = ctx.content.event(card).effect.clone();
+    match (effect, command) {
+        (Some(EventEffect::OrderUpgradeDiscount), Command::Execute) => {
+            return Some(Stage::Shop {
+                card: card.clone(),
+                pricing: bastion_discount(ctx.state, seat),
+                combat: false,
+                orders: true,
+            });
+        }
+        (Some(EventEffect::SacrificeForUpgrade { .. }), Command::DestroyUnit { unit }) => {
+            let area = ctx.state.pieces().unit(unit).expect("offered unit").area;
+            let system = ctx.state.board().area(area).system;
+            let pricing = free_up_to(ctx.state, system);
+            effects::destroy_unit(ctx, unit, DestroyCause::EventCard);
+            return Some(Stage::Shop {
+                card: card.clone(),
+                pricing,
+                combat: true,
+                orders: true,
+            });
+        }
+        (Some(EventEffect::EchoDraw { count }), Command::Execute) => {
+            return Some(Stage::Echo { count });
+        }
+        (
+            Some(EventEffect::PlaceBastion { cost }),
+            Command::BuyStructure {
+                structure, area, ..
+            },
+        ) => {
+            let occupied = ctx.state.pieces().structures_in(area).next().is_some();
+            let materiel = if occupied { cost } else { 0 };
+            if materiel > 0 {
+                effects::spend_materiel(ctx, seat, materiel);
+            }
+            let id = ctx.state.pieces.add_structure(seat, structure, area);
+            ctx.emit(EventKind::StructurePurchased {
+                seat,
+                structure: id,
+                kind: structure,
+                area,
+                materiel,
+                cache: false,
+            });
+            return None;
+        }
+        (Some(effect), Command::Execute) if effect.scheme_window().is_some() => {
+            return Some(Stage::Scheme { card: card.clone() });
+        }
+        (_, command) => resolve_basic(ctx, seat, card, command),
+    }
+    None
+}
+
+fn resolve_basic(ctx: &mut Ctx<'_>, seat: Seat, card: &EventCardId, command: Command) {
     match command {
         Command::PlaceUnits { unit, area, count } => {
             for _ in 0..count {
@@ -291,6 +511,17 @@ fn resolve(ctx: &mut Ctx<'_>, seat: Seat, card: &EventCardId, command: Command) 
     }
 }
 
+/// Замысел входит в игру у игрока; прежний возвращается в колоду событий.
+fn enter_scheme(ctx: &mut Ctx<'_>, seat: Seat, card: EventCardId) {
+    let player = ctx.state.player_mut(seat);
+    if let Some(old) = player.scheme.take() {
+        player.event_deck.push(old.clone());
+        ctx.emit(EventKind::SchemeDiscarded { seat, card: old });
+    }
+    ctx.state.player_mut(seat).scheme = Some(card.clone());
+    ctx.emit(EventKind::SchemeEntered { seat, card });
+}
+
 impl Step for EventStepFrame {
     fn run(&mut self, ctx: &mut Ctx<'_>) -> Flow {
         loop {
@@ -309,10 +540,46 @@ impl Step for EventStepFrame {
                     });
                     self.after_storm(card, storm_only);
                 }
+                Stage::StormReaction {
+                    card,
+                    storm_only,
+                    storm,
+                    direction,
+                } => {
+                    let (card, storm_only, storm, direction) =
+                        (card.clone(), *storm_only, *storm, *direction);
+                    self.after_storm(card, storm_only);
+                    match abilities::storm_window(ctx, self.seat, storm, direction) {
+                        Some(frame) => return Flow::Push(frame),
+                        None => effects::move_storm(ctx, self.seat, storm, direction),
+                    }
+                }
                 Stage::Ability { card } => {
                     if !ability_options(ctx.content, ctx.state, self.seat, card).is_empty() {
                         return Flow::Await;
                     }
+                    self.stage = Stage::Shuffle;
+                }
+                Stage::Shop {
+                    card,
+                    pricing,
+                    combat,
+                    orders,
+                } => {
+                    let shop =
+                        ShopFrame::event(self.seat, card.clone(), *pricing, *combat, *orders);
+                    self.stage = Stage::Shuffle;
+                    return Flow::Push(Frame::Shop(shop));
+                }
+                Stage::Echo { count } => {
+                    let count = usize::from(*count);
+                    self.echo(ctx, count);
+                }
+                Stage::EchoChoose { .. } => return Flow::Await,
+                Stage::Scheme { card } => {
+                    let card = card.clone();
+                    self.drawn.retain(|c| c != &card);
+                    enter_scheme(ctx, self.seat, card);
                     self.stage = Stage::Shuffle;
                 }
                 Stage::Shuffle => {
@@ -371,7 +638,22 @@ impl Step for EventStepFrame {
                 options.push(Command::Done);
                 (DecisionKind::ResolveEvent { card: card.clone() }, options)
             }
-            Stage::Draw | Stage::Shuffle | Stage::Finished => return Vec::new(),
+            Stage::EchoChoose { cards } => (
+                DecisionKind::ChooseEventCard {
+                    drawn: u8::try_from(cards.len()).expect("few cards"),
+                },
+                cards
+                    .iter()
+                    .map(|card| Command::ChooseEventCard { card: card.clone() })
+                    .collect(),
+            ),
+            Stage::Draw
+            | Stage::StormReaction { .. }
+            | Stage::Shop { .. }
+            | Stage::Echo { .. }
+            | Stage::Scheme { .. }
+            | Stage::Shuffle
+            | Stage::Finished => return Vec::new(),
         };
         vec![DecisionRequest {
             seat: self.seat,
@@ -384,27 +666,28 @@ impl Step for EventStepFrame {
         match (&self.stage, command) {
             (Stage::Choose, Command::ChooseEventCard { card }) => self.choose(ctx, card),
             (Stage::Storm { card, storm_only }, Command::MoveStorm { storm, direction }) => {
-                let (card, storm_only) = (card.clone(), *storm_only);
-                let to = storm::shifted(storm, direction).expect("option is a legal move");
-                let board = &mut ctx.state.board;
-                let removed = board.remove_storm(storm);
-                let placed = board.place_storm(to);
-                debug_assert!(removed && placed, "storm move was checked");
-                ctx.state.moved_storms.insert(to);
-                ctx.emit(EventKind::StormMoved {
-                    seat,
-                    from: storm,
-                    to,
+                self.stage = Stage::StormReaction {
+                    card: card.clone(),
+                    storm_only: *storm_only,
+                    storm,
                     direction,
-                });
-                self.after_storm(card, storm_only);
+                };
             }
             (Stage::Ability { card }, command) => {
                 let card = card.clone();
-                if command != Command::Done {
-                    resolve(ctx, seat, &card, command);
-                }
                 self.stage = Stage::Shuffle;
+                if command != Command::Done
+                    && let Some(next) = resolve(ctx, seat, &card, command)
+                {
+                    self.stage = next;
+                }
+            }
+            (Stage::EchoChoose { .. }, Command::ChooseEventCard { card }) => {
+                ctx.emit(EventKind::EventCardChosen {
+                    seat,
+                    card: card.clone(),
+                });
+                self.stage = Stage::Ability { card };
             }
             (_, command) => unreachable!("event step got {command:?}"),
         }

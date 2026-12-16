@@ -169,6 +169,10 @@ pub enum Command {
     },
     /// Купить улучшение приказа.
     BuyOrderUpgrade { upgrade: OrderUpgradeId },
+    /// Сбросить свой замысел ради эффекта вместо раскрытия приказа.
+    UseScheme { card: EventCardId },
+    /// Выбрать систему целью способности.
+    ChooseSystem { system: SystemId },
     /// Закончить текущий шаг: больше ничего не покупать, не двигать и т. п.
     /// В выборе орбитального удара означает отказ от удара, в способности — отказ от неё.
     Done,
@@ -274,6 +278,11 @@ pub enum DecisionKind {
         card: Option<EventCardId>,
         combat: Vec<UpgradeOffer>,
         orders: Vec<UpgradeOffer>,
+    },
+    /// Применить ли свой замысел `card` сейчас и как: цель, `Execute` без выбора цели
+    /// или `Done` — оставить замысел.
+    UseScheme {
+        card: EventCardId,
     },
     /// Решение внутри способности боевой карты игрока `owner`. `effect` — разыгрываемая
     /// часть способности в том виде, как она описана в данных; варианты ответа зависят

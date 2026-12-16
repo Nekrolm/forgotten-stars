@@ -161,6 +161,8 @@ func _option_area(option: Dictionary) -> int:
 		return int(option["area"])
 	if option.has("world"):
 		return int(option["world"])
+	if option.has("unit") and typeof(option["unit"]) == TYPE_FLOAT:
+		return int(ctx.names.unit_info(int(option["unit"])).get("area", -1))
 	return -1
 
 

@@ -257,6 +257,28 @@ pub fn event(board: &Board, session: &Session, kind: &EventKind) -> Option<Strin
             border(*to)
         ),
         EventKind::StormStayed { seat, .. } => format!("{} cannot move any storm", who(*seat)),
+        EventKind::StormMoveCancelled { seat, storm } => format!(
+            "the storm move of {} is cancelled ({} stays)",
+            who(*seat),
+            border(*storm)
+        ),
+        EventKind::SchemeEntered { seat, card } => {
+            format!("{} puts the scheme {} into play", who(*seat), card.0)
+        }
+        EventKind::SchemeDiscarded { seat, card } => {
+            format!(
+                "{} returns the scheme {} to the event deck",
+                who(*seat),
+                card.0
+            )
+        }
+        EventKind::SchemeUsed { seat, card } => {
+            format!(
+                "{} discards the scheme {} for its effect",
+                who(*seat),
+                card.0
+            )
+        }
         EventKind::FirstPlayerPassed { seat } => format!("{} becomes first player", who(*seat)),
         EventKind::PlayerEliminated { seat } => format!("*** {} is ELIMINATED", who(*seat)),
         EventKind::GameEnded { result } => {

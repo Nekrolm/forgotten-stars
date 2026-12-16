@@ -100,6 +100,10 @@ pub enum Effect {
     CombatDice {
         delta: i8,
     },
+    /// Кубик с этой гранью в начале боя, сверх стартового броска.
+    StartingDie {
+        face: crate::dice::Face,
+    },
     /// Поправка к числу кубиков орбитального удара.
     StrikeDice {
         delta: i8,
@@ -289,6 +293,18 @@ pub fn combat_dice(state: &GameState, seat: Seat, base: u8) -> u8 {
         _ => None,
     });
     adjust(base, delta)
+}
+
+/// Кубики, которые игрок получает в начале боя сверх броска.
+pub fn starting_dice(state: &GameState, seat: Seat) -> Vec<crate::dice::Face> {
+    state
+        .modifiers
+        .of(seat)
+        .filter_map(|effect| match effect {
+            Effect::StartingDie { face } => Some(*face),
+            _ => None,
+        })
+        .collect()
 }
 
 /// Сколько кубиков игрок бросает при орбитальном ударе. `base` — сумма боевой силы

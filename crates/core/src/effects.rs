@@ -121,6 +121,28 @@ pub(crate) fn destroy_unit(ctx: &mut Ctx<'_>, unit: UnitId, cause: DestroyCause)
     });
 }
 
+/// Сдвинуть шторм. Ход проверен вызывающим; сдвинутый шторм в этом раунде больше не
+/// двигается.
+pub(crate) fn move_storm(
+    ctx: &mut Ctx<'_>,
+    seat: Seat,
+    storm: crate::board::Border,
+    direction: crate::storm::Direction,
+) {
+    let to = crate::storm::shifted(storm, direction).expect("option is a legal move");
+    let board = &mut ctx.state.board;
+    let removed = board.remove_storm(storm);
+    let placed = board.place_storm(to);
+    debug_assert!(removed && placed, "storm move was checked");
+    ctx.state.moved_storms.insert(to);
+    ctx.emit(EventKind::StormMoved {
+        seat,
+        from: storm,
+        to,
+        direction,
+    });
+}
+
 /// Переставить отряд в другую область. Проверки пути делает вызывающий.
 pub(crate) fn move_unit(ctx: &mut Ctx<'_>, unit: UnitId, to: AreaId) {
     let piece = ctx

@@ -2,7 +2,7 @@
   "format": 1,
   "core_version": "0.1.0",
   "config": {
-    "seed": 4,
+    "seed": 40,
     "setup": "duel",
     "factions": [
       "wardens",
@@ -11,12 +11,6 @@
     "first_player": null
   },
   "commands": [
-    {
-      "seat": 0,
-      "command": "place_order",
-      "system": 1,
-      "kind": "advance"
-    },
     {
       "seat": 1,
       "command": "place_order",
@@ -27,7 +21,7 @@
       "seat": 0,
       "command": "place_order",
       "system": 1,
-      "kind": "advance"
+      "kind": "strategize"
     },
     {
       "seat": 1,
@@ -39,25 +33,66 @@
       "seat": 0,
       "command": "place_order",
       "system": 3,
-      "kind": "deploy"
+      "kind": "advance"
     },
     {
       "seat": 1,
       "command": "place_order",
-      "system": 2,
-      "kind": "strategize"
+      "system": 4,
+      "kind": "deploy"
     },
     {
       "seat": 0,
       "command": "place_order",
-      "system": 1,
-      "kind": "dominate"
+      "system": 0,
+      "kind": "advance"
     },
     {
       "seat": 1,
       "command": "place_order",
       "system": 5,
-      "kind": "dominate"
+      "kind": "strategize"
+    },
+    {
+      "seat": 0,
+      "command": "place_order",
+      "system": 3,
+      "kind": "strategize"
+    },
+    {
+      "seat": 1,
+      "command": "reveal_order",
+      "system": 5
+    },
+    {
+      "seat": 1,
+      "command": "buy_combat_upgrade",
+      "card": "seal_of_wrath",
+      "replace": "throng_masks"
+    },
+    {
+      "seat": 1,
+      "command": "done"
+    },
+    {
+      "seat": 0,
+      "command": "reveal_order",
+      "system": 3
+    },
+    {
+      "seat": 1,
+      "command": "reveal_order",
+      "system": 2
+    },
+    {
+      "seat": 1,
+      "command": "execute"
+    },
+    {
+      "seat": 1,
+      "command": "move_unit",
+      "unit": 12,
+      "to": 11
     },
     {
       "seat": 0,
@@ -69,42 +104,24 @@
       "command": "execute"
     },
     {
-      "seat": 1,
-      "command": "reveal_order",
-      "system": 5
-    },
-    {
-      "seat": 1,
-      "command": "execute"
-    },
-    {
-      "seat": 1,
+      "seat": 0,
       "command": "move_unit",
-      "unit": 10,
-      "to": 8
+      "unit": 6,
+      "to": 13
     },
     {
-      "seat": 0,
+      "seat": 1,
       "command": "reveal_order",
-      "system": 1
+      "system": 4
     },
     {
-      "seat": 0,
+      "seat": 1,
       "command": "execute"
     },
     {
-      "seat": 1,
-      "command": "reveal_order",
-      "system": 2
-    },
-    {
-      "seat": 1,
-      "command": "done"
-    },
-    {
       "seat": 0,
       "command": "reveal_order",
-      "system": 1
+      "system": 0
     },
     {
       "seat": 0,
@@ -114,42 +131,42 @@
       "seat": 0,
       "command": "move_unit",
       "unit": 6,
-      "to": 5
-    },
-    {
-      "seat": 0,
-      "command": "move_unit",
-      "unit": 0,
-      "to": 4
-    },
-    {
-      "seat": 0,
-      "command": "move_unit",
-      "unit": 2,
-      "to": 4
+      "to": 3
     },
     {
       "seat": 0,
       "command": "move_unit",
       "unit": 1,
-      "to": 4
-    },
-    {
-      "seat": 0,
-      "command": "move_unit",
-      "unit": 4,
-      "to": 4
+      "to": 0
     },
     {
       "seat": 0,
       "command": "move_unit",
       "unit": 5,
-      "to": 4
+      "to": 1
+    },
+    {
+      "seat": 0,
+      "command": "move_unit",
+      "unit": 4,
+      "to": 2
+    },
+    {
+      "seat": 0,
+      "command": "move_unit",
+      "unit": 2,
+      "to": 0
+    },
+    {
+      "seat": 0,
+      "command": "move_unit",
+      "unit": 0,
+      "to": 0
     },
     {
       "seat": 0,
       "command": "destroy_unit",
-      "unit": 0
+      "unit": 1
     },
     {
       "seat": 1,
@@ -167,10 +184,190 @@
       "to": 10
     },
     {
+      "seat": 0,
+      "command": "reveal_order",
+      "system": 1
+    },
+    {
+      "seat": 1,
+      "command": "move_storm",
+      "storm": {
+        "line": "vertical",
+        "x": 2,
+        "y": 0
+      },
+      "direction": "south_east"
+    },
+    {
+      "seat": 1,
+      "command": "execute"
+    },
+    {
+      "seat": 0,
+      "command": "choose_event_card",
+      "card": "raise_the_bulwark"
+    },
+    {
+      "seat": 0,
+      "command": "move_storm",
+      "storm": {
+        "line": "vertical",
+        "x": 1,
+        "y": 1
+      },
+      "direction": "east"
+    },
+    {
+      "seat": 0,
+      "command": "buy_structure",
+      "structure": "bastion",
+      "area": 0,
+      "cache": false
+    },
+    {
+      "seat": 0,
+      "command": "place_order",
+      "system": 3,
+      "kind": "advance"
+    },
+    {
+      "seat": 1,
+      "command": "place_order",
+      "system": 2,
+      "kind": "advance"
+    },
+    {
+      "seat": 0,
+      "command": "place_order",
+      "system": 1,
+      "kind": "advance"
+    },
+    {
+      "seat": 1,
+      "command": "place_order",
+      "system": 1,
+      "kind": "advance"
+    },
+    {
+      "seat": 0,
+      "command": "place_order",
+      "system": 1,
+      "kind": "strategize"
+    },
+    {
+      "seat": 1,
+      "command": "place_order",
+      "system": 5,
+      "kind": "dominate"
+    },
+    {
+      "seat": 0,
+      "command": "place_order",
+      "system": 1,
+      "kind": "strategize"
+    },
+    {
+      "seat": 1,
+      "command": "place_order",
+      "system": 2,
+      "kind": "dominate"
+    },
+    {
+      "seat": 0,
+      "command": "reveal_order",
+      "system": 1
+    },
+    {
+      "seat": 1,
+      "command": "reveal_order",
+      "system": 2
+    },
+    {
+      "seat": 1,
+      "command": "execute"
+    },
+    {
+      "seat": 0,
+      "command": "reveal_order",
+      "system": 3
+    },
+    {
+      "seat": 0,
+      "command": "execute"
+    },
+    {
+      "seat": 0,
+      "command": "move_unit",
+      "unit": 6,
+      "to": 13
+    },
+    {
+      "seat": 0,
+      "command": "move_unit",
+      "unit": 5,
+      "to": 14
+    },
+    {
+      "seat": 0,
+      "command": "done"
+    },
+    {
+      "seat": 1,
+      "command": "reveal_order",
+      "system": 2
+    },
+    {
+      "seat": 1,
+      "command": "execute"
+    },
+    {
+      "seat": 1,
+      "command": "done"
+    },
+    {
+      "seat": 1,
+      "command": "move_unit",
+      "unit": 12,
+      "to": 11
+    },
+    {
+      "seat": 0,
+      "command": "reveal_order",
+      "system": 1
+    },
+    {
+      "seat": 1,
+      "command": "reveal_order",
+      "system": 5
+    },
+    {
+      "seat": 1,
+      "command": "execute"
+    },
+    {
       "seat": 1,
       "command": "move_unit",
       "unit": 10,
       "to": 9
+    },
+    {
+      "seat": 1,
+      "command": "reveal_order",
+      "system": 1
+    },
+    {
+      "seat": 1,
+      "command": "execute"
+    },
+    {
+      "seat": 1,
+      "command": "execute"
+    },
+    {
+      "seat": 1,
+      "command": "move_unit",
+      "unit": 12,
+      "to": 5
     },
     {
       "seat": 0,
@@ -184,31 +381,92 @@
     {
       "seat": 0,
       "command": "move_unit",
-      "unit": 6,
-      "to": 7
+      "unit": 4,
+      "to": 4
     },
     {
       "seat": 0,
       "command": "move_unit",
       "unit": 2,
-      "to": 6
+      "to": 4
     },
     {
       "seat": 0,
       "command": "move_unit",
-      "unit": 5,
-      "to": 6
+      "unit": 0,
+      "to": 4
     },
     {
       "seat": 0,
-      "command": "move_unit",
-      "unit": 4,
-      "to": 6
+      "command": "choose_event_card",
+      "card": "beacon_ray"
+    },
+    {
+      "seat": 0,
+      "command": "move_storm",
+      "storm": {
+        "line": "vertical",
+        "x": 3,
+        "y": 1
+      },
+      "direction": "north_west"
+    },
+    {
+      "seat": 0,
+      "command": "execute"
+    },
+    {
+      "seat": 1,
+      "command": "place_order",
+      "system": 2,
+      "kind": "advance"
+    },
+    {
+      "seat": 0,
+      "command": "place_order",
+      "system": 4,
+      "kind": "advance"
+    },
+    {
+      "seat": 1,
+      "command": "place_order",
+      "system": 5,
+      "kind": "advance"
+    },
+    {
+      "seat": 0,
+      "command": "place_order",
+      "system": 2,
+      "kind": "advance"
+    },
+    {
+      "seat": 1,
+      "command": "place_order",
+      "system": 1,
+      "kind": "deploy"
+    },
+    {
+      "seat": 0,
+      "command": "place_order",
+      "system": 3,
+      "kind": "deploy"
+    },
+    {
+      "seat": 1,
+      "command": "place_order",
+      "system": 1,
+      "kind": "dominate"
+    },
+    {
+      "seat": 0,
+      "command": "place_order",
+      "system": 4,
+      "kind": "dominate"
     },
     {
       "seat": 1,
       "command": "reveal_order",
-      "system": 2
+      "system": 5
     },
     {
       "seat": 1,
@@ -217,82 +475,34 @@
     {
       "seat": 1,
       "command": "move_unit",
-      "unit": 12,
-      "to": 11
+      "unit": 8,
+      "to": 20
     },
     {
       "seat": 1,
       "command": "move_unit",
-      "unit": 10,
-      "to": 8
-    },
-    {
-      "seat": 0,
-      "command": "move_storm",
-      "storm": {
-        "line": "vertical",
-        "x": 1,
-        "y": 1
-      },
-      "direction": "north"
+      "unit": 11,
+      "to": 20
     },
     {
       "seat": 1,
-      "command": "move_storm",
-      "storm": {
-        "line": "vertical",
-        "x": 2,
-        "y": 0
-      },
-      "direction": "east"
+      "command": "move_unit",
+      "unit": 7,
+      "to": 22
     },
     {
       "seat": 1,
-      "command": "place_order",
-      "system": 1,
-      "kind": "advance"
+      "command": "destroy_unit",
+      "unit": 8
     },
     {
       "seat": 0,
-      "command": "place_order",
-      "system": 4,
-      "kind": "advance"
-    },
-    {
-      "seat": 1,
-      "command": "place_order",
-      "system": 1,
-      "kind": "advance"
+      "command": "reveal_order",
+      "system": 4
     },
     {
       "seat": 0,
-      "command": "place_order",
-      "system": 1,
-      "kind": "advance"
-    },
-    {
-      "seat": 1,
-      "command": "place_order",
-      "system": 1,
-      "kind": "dominate"
-    },
-    {
-      "seat": 0,
-      "command": "place_order",
-      "system": 4,
-      "kind": "strategize"
-    },
-    {
-      "seat": 1,
-      "command": "place_order",
-      "system": 1,
-      "kind": "dominate"
-    },
-    {
-      "seat": 0,
-      "command": "place_order",
-      "system": 3,
-      "kind": "strategize"
+      "command": "execute"
     },
     {
       "seat": 1,
@@ -309,20 +519,6 @@
       "system": 4
     },
     {
-      "seat": 1,
-      "command": "reveal_order",
-      "system": 1
-    },
-    {
-      "seat": 1,
-      "command": "execute"
-    },
-    {
-      "seat": 0,
-      "command": "reveal_order",
-      "system": 1
-    },
-    {
       "seat": 0,
       "command": "execute"
     },
@@ -330,17 +526,399 @@
       "seat": 0,
       "command": "move_unit",
       "unit": 6,
-      "to": 5
+      "to": 19
     },
     {
       "seat": 0,
       "command": "move_unit",
-      "unit": 4,
-      "to": 4
+      "unit": 5,
+      "to": 18
+    },
+    {
+      "seat": 1,
+      "command": "reveal_order",
+      "system": 1
+    },
+    {
+      "seat": 1,
+      "command": "execute"
+    },
+    {
+      "seat": 0,
+      "command": "reveal_order",
+      "system": 3
+    },
+    {
+      "seat": 0,
+      "command": "execute"
+    },
+    {
+      "seat": 0,
+      "command": "reveal_order",
+      "system": 2
+    },
+    {
+      "seat": 0,
+      "command": "execute"
+    },
+    {
+      "seat": 1,
+      "command": "reveal_order",
+      "system": 2
+    },
+    {
+      "seat": 1,
+      "command": "execute"
+    },
+    {
+      "seat": 1,
+      "command": "move_unit",
+      "unit": 10,
+      "to": 8
+    },
+    {
+      "seat": 1,
+      "command": "move_storm",
+      "storm": {
+        "line": "vertical",
+        "x": 2,
+        "y": 1
+      },
+      "direction": "north_east"
+    },
+    {
+      "seat": 0,
+      "command": "move_storm",
+      "storm": {
+        "line": "vertical",
+        "x": 2,
+        "y": 0
+      },
+      "direction": "south_west"
+    },
+    {
+      "seat": 0,
+      "command": "place_order",
+      "system": 4,
+      "kind": "advance"
+    },
+    {
+      "seat": 1,
+      "command": "place_order",
+      "system": 4,
+      "kind": "advance"
+    },
+    {
+      "seat": 0,
+      "command": "place_order",
+      "system": 5,
+      "kind": "advance"
+    },
+    {
+      "seat": 1,
+      "command": "place_order",
+      "system": 4,
+      "kind": "advance"
+    },
+    {
+      "seat": 0,
+      "command": "place_order",
+      "system": 2,
+      "kind": "dominate"
+    },
+    {
+      "seat": 1,
+      "command": "place_order",
+      "system": 5,
+      "kind": "deploy"
+    },
+    {
+      "seat": 0,
+      "command": "place_order",
+      "system": 3,
+      "kind": "deploy"
+    },
+    {
+      "seat": 1,
+      "command": "place_order",
+      "system": 0,
+      "kind": "deploy"
+    },
+    {
+      "seat": 0,
+      "command": "reveal_order",
+      "system": 3
+    },
+    {
+      "seat": 0,
+      "command": "execute"
+    },
+    {
+      "seat": 1,
+      "command": "reveal_order",
+      "system": 0
+    },
+    {
+      "seat": 1,
+      "command": "execute"
+    },
+    {
+      "seat": 0,
+      "command": "reveal_order",
+      "system": 2
+    },
+    {
+      "seat": 0,
+      "command": "execute"
+    },
+    {
+      "seat": 1,
+      "command": "reveal_order",
+      "system": 5
+    },
+    {
+      "seat": 1,
+      "command": "execute"
+    },
+    {
+      "seat": 1,
+      "command": "buy_unit",
+      "unit": "novice",
+      "area": 20,
+      "cache": false,
+      "forge_for_level": false
+    },
+    {
+      "seat": 1,
+      "command": "buy_unit",
+      "unit": "novice",
+      "area": 22,
+      "cache": false,
+      "forge_for_level": false
+    },
+    {
+      "seat": 1,
+      "command": "done"
+    },
+    {
+      "seat": 1,
+      "command": "buy_structure",
+      "structure": "city",
+      "area": 22,
+      "cache": false
+    },
+    {
+      "seat": 0,
+      "command": "reveal_order",
+      "system": 5
+    },
+    {
+      "seat": 0,
+      "command": "defer"
+    },
+    {
+      "seat": 1,
+      "command": "reveal_order",
+      "system": 4
+    },
+    {
+      "seat": 1,
+      "command": "execute"
+    },
+    {
+      "seat": 1,
+      "command": "move_unit",
+      "unit": 12,
+      "to": 17
+    },
+    {
+      "seat": 1,
+      "command": "orbital_strike",
+      "from": 17,
+      "target": 18
+    },
+    {
+      "seat": 1,
+      "command": "reveal_order",
+      "system": 4
+    },
+    {
+      "seat": 1,
+      "command": "execute"
+    },
+    {
+      "seat": 1,
+      "command": "move_unit",
+      "unit": 12,
+      "to": 19
+    },
+    {
+      "seat": 1,
+      "command": "reinforce",
+      "count": 0
+    },
+    {
+      "seat": 1,
+      "command": "play_combat_card",
+      "card": "spreading_chant"
+    },
+    {
+      "seat": 0,
+      "command": "play_combat_card",
+      "card": "far_watch"
+    },
+    {
+      "seat": 1,
+      "command": "place_units",
+      "unit": "novice",
+      "area": 16,
+      "count": 1
+    },
+    {
+      "seat": 0,
+      "command": "choose_alternative",
+      "index": 1
+    },
+    {
+      "seat": 1,
+      "command": "play_combat_card",
+      "card": "frenzied_hymn"
+    },
+    {
+      "seat": 0,
+      "command": "play_combat_card",
+      "card": "far_watch"
     },
     {
       "seat": 0,
       "command": "done"
+    },
+    {
+      "seat": 0,
+      "command": "choose_alternative",
+      "index": 1
+    },
+    {
+      "seat": 1,
+      "command": "play_combat_card",
+      "card": "frenzied_hymn"
+    },
+    {
+      "seat": 0,
+      "command": "play_combat_card",
+      "card": "enamel_bulwark"
+    },
+    {
+      "seat": 0,
+      "command": "done"
+    },
+    {
+      "seat": 0,
+      "command": "convert_die",
+      "from": "offence"
+    },
+    {
+      "seat": 0,
+      "command": "convert_die",
+      "from": "offence"
+    },
+    {
+      "seat": 0,
+      "command": "retreat",
+      "to": 5
+    },
+    {
+      "seat": 0,
+      "command": "reveal_order",
+      "system": 4
+    },
+    {
+      "seat": 0,
+      "command": "execute"
+    },
+    {
+      "seat": 0,
+      "command": "move_storm",
+      "storm": {
+        "line": "vertical",
+        "x": 1,
+        "y": 1
+      },
+      "direction": "north_west"
+    },
+    {
+      "seat": 0,
+      "command": "execute"
+    },
+    {
+      "seat": 0,
+      "command": "done"
+    },
+    {
+      "seat": 1,
+      "command": "place_order",
+      "system": 5,
+      "kind": "advance"
+    },
+    {
+      "seat": 0,
+      "command": "place_order",
+      "system": 0,
+      "kind": "advance"
+    },
+    {
+      "seat": 1,
+      "command": "place_order",
+      "system": 1,
+      "kind": "advance"
+    },
+    {
+      "seat": 0,
+      "command": "place_order",
+      "system": 0,
+      "kind": "advance"
+    },
+    {
+      "seat": 1,
+      "command": "place_order",
+      "system": 5,
+      "kind": "dominate"
+    },
+    {
+      "seat": 0,
+      "command": "place_order",
+      "system": 3,
+      "kind": "dominate"
+    },
+    {
+      "seat": 1,
+      "command": "place_order",
+      "system": 5,
+      "kind": "strategize"
+    },
+    {
+      "seat": 0,
+      "command": "place_order",
+      "system": 3,
+      "kind": "dominate"
+    },
+    {
+      "seat": 1,
+      "command": "reveal_order",
+      "system": 5
+    },
+    {
+      "seat": 1,
+      "command": "done"
+    },
+    {
+      "seat": 0,
+      "command": "reveal_order",
+      "system": 3
+    },
+    {
+      "seat": 0,
+      "command": "execute"
     },
     {
       "seat": 1,
@@ -360,7 +938,7 @@
     {
       "seat": 1,
       "command": "reinforce",
-      "count": 0
+      "count": 1
     },
     {
       "seat": 1,
@@ -370,7 +948,7 @@
     {
       "seat": 0,
       "command": "play_combat_card",
-      "card": "far_watch"
+      "card": "undying_lantern"
     },
     {
       "seat": 0,
@@ -381,36 +959,31 @@
       }
     },
     {
-      "seat": 0,
-      "command": "choose_alternative",
-      "index": 1
-    },
-    {
       "seat": 1,
       "command": "play_combat_card",
-      "card": "call_to_the_choir"
+      "card": "cutting_note"
     },
     {
       "seat": 0,
       "command": "play_combat_card",
-      "card": "silent_snare"
+      "card": "blinding_beam"
+    },
+    {
+      "seat": 0,
+      "command": "execute"
     },
     {
       "seat": 1,
-      "command": "place_units",
-      "unit": "herald_corvette",
-      "area": 5,
-      "count": 1
-    },
-    {
-      "seat": 1,
-      "command": "choose_alternative",
-      "index": 0
+      "command": "assign_damage",
+      "target": {
+        "combatant": "unit",
+        "unit": 12
+      }
     },
     {
       "seat": 0,
       "command": "reveal_order",
-      "system": 4
+      "system": 3
     },
     {
       "seat": 0,
@@ -419,7 +992,7 @@
     {
       "seat": 1,
       "command": "reveal_order",
-      "system": 1
+      "system": 5
     },
     {
       "seat": 1,
@@ -428,38 +1001,97 @@
     {
       "seat": 1,
       "command": "move_unit",
-      "unit": 13,
-      "to": 7
-    },
-    {
-      "seat": 1,
-      "command": "done"
-    },
-    {
-      "seat": 1,
-      "command": "orbital_strike",
-      "from": 7,
-      "target": 4
+      "unit": 14,
+      "to": 9
     },
     {
       "seat": 0,
       "command": "reveal_order",
-      "system": 3
+      "system": 0
+    },
+    {
+      "seat": 0,
+      "command": "execute"
+    },
+    {
+      "seat": 0,
+      "command": "move_unit",
+      "unit": 4,
+      "to": 0
+    },
+    {
+      "seat": 0,
+      "command": "move_unit",
+      "unit": 2,
+      "to": 0
+    },
+    {
+      "seat": 0,
+      "command": "move_unit",
+      "unit": 0,
+      "to": 0
+    },
+    {
+      "seat": 0,
+      "command": "destroy_unit",
+      "unit": 0
+    },
+    {
+      "seat": 1,
+      "command": "reveal_order",
+      "system": 5
+    },
+    {
+      "seat": 1,
+      "command": "execute"
+    },
+    {
+      "seat": 1,
+      "command": "move_unit",
+      "unit": 15,
+      "to": 20
+    },
+    {
+      "seat": 1,
+      "command": "move_unit",
+      "unit": 7,
+      "to": 23
+    },
+    {
+      "seat": 0,
+      "command": "reveal_order",
+      "system": 0
+    },
+    {
+      "seat": 0,
+      "command": "execute"
+    },
+    {
+      "seat": 0,
+      "command": "done"
     },
     {
       "seat": 1,
       "command": "move_storm",
       "storm": {
         "line": "vertical",
-        "x": 1,
+        "x": 0,
         "y": 0
       },
-      "direction": "east"
+      "direction": "south"
     },
     {
-      "seat": 0,
+      "seat": 1,
+      "command": "execute"
+    },
+    {
+      "seat": 1,
       "command": "choose_event_card",
-      "card": "signal_fire"
+      "card": "rift_offering"
+    },
+    {
+      "seat": 1,
+      "command": "done"
     },
     {
       "seat": 0,
@@ -474,84 +1106,59 @@
     {
       "seat": 0,
       "command": "place_order",
-      "system": 3,
+      "system": 1,
       "kind": "advance"
     },
     {
       "seat": 1,
       "command": "place_order",
-      "system": 1,
-      "kind": "advance"
-    },
-    {
-      "seat": 0,
-      "command": "place_order",
-      "system": 3,
-      "kind": "advance"
-    },
-    {
-      "seat": 1,
-      "command": "place_order",
-      "system": 1,
-      "kind": "advance"
-    },
-    {
-      "seat": 0,
-      "command": "place_order",
-      "system": 1,
-      "kind": "deploy"
-    },
-    {
-      "seat": 1,
-      "command": "place_order",
-      "system": 1,
+      "system": 2,
       "kind": "dominate"
     },
     {
       "seat": 0,
       "command": "place_order",
+      "system": 0,
+      "kind": "advance"
+    },
+    {
+      "seat": 1,
+      "command": "place_order",
       "system": 2,
-      "kind": "deploy"
+      "kind": "advance"
+    },
+    {
+      "seat": 0,
+      "command": "place_order",
+      "system": 5,
+      "kind": "dominate"
     },
     {
       "seat": 1,
       "command": "place_order",
       "system": 0,
+      "kind": "advance"
+    },
+    {
+      "seat": 0,
+      "command": "place_order",
+      "system": 4,
       "kind": "strategize"
     },
     {
-      "seat": 0,
-      "command": "reveal_order",
-      "system": 2
-    },
-    {
-      "seat": 0,
-      "command": "execute"
-    },
-    {
       "seat": 1,
-      "command": "reveal_order",
-      "system": 1
-    },
-    {
-      "seat": 1,
-      "command": "execute"
+      "command": "place_order",
+      "system": 0,
+      "kind": "deploy"
     },
     {
       "seat": 0,
       "command": "reveal_order",
-      "system": 1
+      "system": 5
     },
     {
       "seat": 0,
       "command": "execute"
-    },
-    {
-      "seat": 0,
-      "command": "buy_structure",
-      "structure": "factory",
-      "area": 6,
-      "cache": false
     },
     {
       "seat": 1,
@@ -559,13 +1166,191 @@
       "system": 0
     },
     {
+      "seat": 1,
+      "command": "execute"
+    },
+    {
       "seat": 0,
       "command": "reveal_order",
-      "system": 3
+      "system": 1
     },
     {
       "seat": 0,
       "command": "execute"
+    },
+    {
+      "seat": 0,
+      "command": "move_unit",
+      "unit": 2,
+      "to": 4
+    },
+    {
+      "seat": 0,
+      "command": "move_unit",
+      "unit": 4,
+      "to": 4
+    },
+    {
+      "seat": 1,
+      "command": "reveal_order",
+      "system": 0
+    },
+    {
+      "seat": 1,
+      "command": "execute"
+    },
+    {
+      "seat": 1,
+      "command": "move_unit",
+      "unit": 12,
+      "to": 3
+    },
+    {
+      "seat": 0,
+      "command": "reveal_order",
+      "system": 4
+    },
+    {
+      "seat": 0,
+      "command": "done"
+    },
+    {
+      "seat": 1,
+      "command": "reveal_order",
+      "system": 2
+    },
+    {
+      "seat": 1,
+      "command": "execute"
+    },
+    {
+      "seat": 1,
+      "command": "move_unit",
+      "unit": 10,
+      "to": 9
+    },
+    {
+      "seat": 1,
+      "command": "move_unit",
+      "unit": 14,
+      "to": 8
+    },
+    {
+      "seat": 0,
+      "command": "reveal_order",
+      "system": 0
+    },
+    {
+      "seat": 0,
+      "command": "execute"
+    },
+    {
+      "seat": 0,
+      "command": "move_unit",
+      "unit": 2,
+      "to": 2
+    },
+    {
+      "seat": 0,
+      "command": "move_unit",
+      "unit": 4,
+      "to": 0
+    },
+    {
+      "seat": 1,
+      "command": "reveal_order",
+      "system": 2
+    },
+    {
+      "seat": 1,
+      "command": "execute"
+    },
+    {
+      "seat": 1,
+      "command": "move_unit",
+      "unit": 10,
+      "to": 4
+    },
+    {
+      "seat": 0,
+      "command": "move_storm",
+      "storm": {
+        "line": "vertical",
+        "x": 2,
+        "y": 1
+      },
+      "direction": "north_east"
+    },
+    {
+      "seat": 0,
+      "command": "world_bounty",
+      "world": 0,
+      "take": {
+        "take": "asset",
+        "kind": "forge"
+      }
+    },
+    {
+      "seat": 1,
+      "command": "place_order",
+      "system": 1,
+      "kind": "advance"
+    },
+    {
+      "seat": 0,
+      "command": "place_order",
+      "system": 3,
+      "kind": "advance"
+    },
+    {
+      "seat": 1,
+      "command": "place_order",
+      "system": 3,
+      "kind": "advance"
+    },
+    {
+      "seat": 0,
+      "command": "place_order",
+      "system": 5,
+      "kind": "advance"
+    },
+    {
+      "seat": 1,
+      "command": "place_order",
+      "system": 2,
+      "kind": "dominate"
+    },
+    {
+      "seat": 0,
+      "command": "place_order",
+      "system": 3,
+      "kind": "deploy"
+    },
+    {
+      "seat": 1,
+      "command": "place_order",
+      "system": 0,
+      "kind": "deploy"
+    },
+    {
+      "seat": 0,
+      "command": "place_order",
+      "system": 1,
+      "kind": "strategize"
+    },
+    {
+      "seat": 1,
+      "command": "reveal_order",
+      "system": 2
+    },
+    {
+      "seat": 1,
+      "command": "defer"
+    },
+    {
+      "seat": 0,
+      "command": "reveal_order",
+      "system": 1
     },
     {
       "seat": 1,
@@ -579,20 +1364,14 @@
     {
       "seat": 1,
       "command": "move_unit",
-      "unit": 13,
-      "to": 5
-    },
-    {
-      "seat": 1,
-      "command": "move_unit",
       "unit": 12,
       "to": 7
     },
     {
       "seat": 1,
-      "command": "orbital_strike",
-      "from": 5,
-      "target": 6
+      "command": "move_unit",
+      "unit": 10,
+      "to": 6
     },
     {
       "seat": 0,
@@ -606,6 +1385,220 @@
     {
       "seat": 1,
       "command": "reveal_order",
+      "system": 0
+    },
+    {
+      "seat": 1,
+      "command": "execute"
+    },
+    {
+      "seat": 0,
+      "command": "reveal_order",
+      "system": 5
+    },
+    {
+      "seat": 0,
+      "command": "execute"
+    },
+    {
+      "seat": 0,
+      "command": "move_unit",
+      "unit": 5,
+      "to": 23
+    },
+    {
+      "seat": 1,
+      "command": "reinforce",
+      "count": 0
+    },
+    {
+      "seat": 0,
+      "command": "play_combat_card",
+      "card": "silent_snare"
+    },
+    {
+      "seat": 1,
+      "command": "play_combat_card",
+      "card": "seal_of_wrath"
+    },
+    {
+      "seat": 1,
+      "command": "choose_alternative",
+      "index": 0
+    },
+    {
+      "seat": 1,
+      "command": "reveal_order",
+      "system": 3
+    },
+    {
+      "seat": 1,
+      "command": "execute"
+    },
+    {
+      "seat": 0,
+      "command": "reveal_order",
+      "system": 3
+    },
+    {
+      "seat": 0,
+      "command": "execute"
+    },
+    {
+      "seat": 1,
+      "command": "move_storm",
+      "storm": {
+        "line": "vertical",
+        "x": 3,
+        "y": 0
+      },
+      "direction": "west"
+    },
+    {
+      "seat": 1,
+      "command": "execute"
+    },
+    {
+      "seat": 0,
+      "command": "move_storm",
+      "storm": {
+        "line": "vertical",
+        "x": 0,
+        "y": 1
+      },
+      "direction": "north"
+    },
+    {
+      "seat": 0,
+      "command": "place_units",
+      "unit": "plated_guard",
+      "area": 1,
+      "count": 1
+    },
+    {
+      "seat": 0,
+      "command": "place_order",
+      "system": 3,
+      "kind": "advance"
+    },
+    {
+      "seat": 1,
+      "command": "place_order",
+      "system": 1,
+      "kind": "advance"
+    },
+    {
+      "seat": 0,
+      "command": "place_order",
+      "system": 1,
+      "kind": "advance"
+    },
+    {
+      "seat": 1,
+      "command": "place_order",
+      "system": 4,
+      "kind": "advance"
+    },
+    {
+      "seat": 0,
+      "command": "place_order",
+      "system": 1,
+      "kind": "dominate"
+    },
+    {
+      "seat": 1,
+      "command": "place_order",
+      "system": 3,
+      "kind": "dominate"
+    },
+    {
+      "seat": 0,
+      "command": "place_order",
+      "system": 1,
+      "kind": "deploy"
+    },
+    {
+      "seat": 1,
+      "command": "place_order",
+      "system": 0,
+      "kind": "dominate"
+    },
+    {
+      "seat": 0,
+      "command": "reveal_order",
+      "system": 1
+    },
+    {
+      "seat": 0,
+      "command": "execute"
+    },
+    {
+      "seat": 1,
+      "command": "reveal_order",
+      "system": 4
+    },
+    {
+      "seat": 1,
+      "command": "execute"
+    },
+    {
+      "seat": 1,
+      "command": "move_unit",
+      "unit": 12,
+      "to": 19
+    },
+    {
+      "seat": 1,
+      "command": "done"
+    },
+    {
+      "seat": 0,
+      "command": "reveal_order",
+      "system": 1
+    },
+    {
+      "seat": 0,
+      "command": "execute"
+    },
+    {
+      "seat": 1,
+      "command": "reveal_order",
+      "system": 0
+    },
+    {
+      "seat": 1,
+      "command": "execute"
+    },
+    {
+      "seat": 0,
+      "command": "reveal_order",
+      "system": 1
+    },
+    {
+      "seat": 0,
+      "command": "execute"
+    },
+    {
+      "seat": 0,
+      "command": "move_unit",
+      "unit": 4,
+      "to": 4
+    },
+    {
+      "seat": 0,
+      "command": "move_unit",
+      "unit": 18,
+      "to": 4
+    },
+    {
+      "seat": 0,
+      "command": "move_unit",
+      "unit": 2,
+      "to": 4
+    },
+    {
+      "seat": 1,
+      "command": "reveal_order",
       "system": 1
     },
     {
@@ -615,20 +1608,63 @@
     {
       "seat": 1,
       "command": "move_unit",
-      "unit": 13,
-      "to": 7
-    },
-    {
-      "seat": 1,
-      "command": "move_unit",
       "unit": 12,
       "to": 5
     },
     {
       "seat": 1,
-      "command": "orbital_strike",
-      "from": 5,
-      "target": 4
+      "command": "move_unit",
+      "unit": 10,
+      "to": 4
+    },
+    {
+      "seat": 1,
+      "command": "reinforce",
+      "count": 1
+    },
+    {
+      "seat": 1,
+      "command": "play_combat_card",
+      "card": "spreading_chant"
+    },
+    {
+      "seat": 0,
+      "command": "play_combat_card",
+      "card": "silent_snare"
+    },
+    {
+      "seat": 0,
+      "command": "assign_damage",
+      "target": {
+        "combatant": "unit",
+        "unit": 2
+      }
+    },
+    {
+      "seat": 1,
+      "command": "rout_unit",
+      "target": {
+        "combatant": "unit",
+        "unit": 4
+      }
+    },
+    {
+      "seat": 1,
+      "command": "reveal_order",
+      "system": 3
+    },
+    {
+      "seat": 1,
+      "command": "execute"
+    },
+    {
+      "seat": 0,
+      "command": "reveal_order",
+      "system": 3
+    },
+    {
+      "seat": 0,
+      "command": "execute"
     },
     {
       "seat": 0,
@@ -642,1067 +1678,14 @@
     },
     {
       "seat": 1,
-      "command": "place_order",
-      "system": 2,
-      "kind": "advance"
-    },
-    {
-      "seat": 0,
-      "command": "place_order",
-      "system": 3,
-      "kind": "advance"
-    },
-    {
-      "seat": 1,
-      "command": "place_order",
-      "system": 4,
-      "kind": "advance"
-    },
-    {
-      "seat": 0,
-      "command": "place_order",
-      "system": 1,
-      "kind": "advance"
-    },
-    {
-      "seat": 1,
-      "command": "place_order",
-      "system": 2,
-      "kind": "deploy"
-    },
-    {
-      "seat": 0,
-      "command": "place_order",
-      "system": 0,
-      "kind": "strategize"
-    },
-    {
-      "seat": 1,
-      "command": "place_order",
-      "system": 5,
-      "kind": "strategize"
-    },
-    {
-      "seat": 0,
-      "command": "place_order",
-      "system": 2,
-      "kind": "dominate"
-    },
-    {
-      "seat": 1,
-      "command": "reveal_order",
-      "system": 4
-    },
-    {
-      "seat": 1,
-      "command": "execute"
-    },
-    {
-      "seat": 1,
-      "command": "done"
-    },
-    {
-      "seat": 0,
-      "command": "reveal_order",
-      "system": 2
-    },
-    {
-      "seat": 0,
-      "command": "execute"
-    },
-    {
-      "seat": 1,
-      "command": "reveal_order",
-      "system": 5
-    },
-    {
-      "seat": 1,
-      "command": "done"
-    },
-    {
-      "seat": 0,
-      "command": "reveal_order",
-      "system": 0
-    },
-    {
-      "seat": 0,
-      "command": "done"
-    },
-    {
-      "seat": 1,
-      "command": "reveal_order",
-      "system": 2
-    },
-    {
-      "seat": 1,
-      "command": "execute"
-    },
-    {
-      "seat": 1,
-      "command": "done"
-    },
-    {
-      "seat": 0,
-      "command": "reveal_order",
-      "system": 1
-    },
-    {
-      "seat": 0,
-      "command": "execute"
-    },
-    {
-      "seat": 1,
-      "command": "reveal_order",
-      "system": 2
-    },
-    {
-      "seat": 1,
-      "command": "execute"
-    },
-    {
-      "seat": 1,
-      "command": "move_unit",
-      "unit": 13,
-      "to": 11
-    },
-    {
-      "seat": 1,
-      "command": "move_unit",
-      "unit": 12,
-      "to": 11
-    },
-    {
-      "seat": 1,
-      "command": "move_unit",
-      "unit": 10,
-      "to": 9
-    },
-    {
-      "seat": 0,
-      "command": "reveal_order",
-      "system": 3
-    },
-    {
-      "seat": 0,
-      "command": "execute"
-    },
-    {
-      "seat": 1,
       "command": "move_storm",
       "storm": {
         "line": "vertical",
-        "x": 2,
-        "y": 1
-      },
-      "direction": "west"
-    },
-    {
-      "seat": 0,
-      "command": "place_order",
-      "system": 0,
-      "kind": "advance"
-    },
-    {
-      "seat": 1,
-      "command": "place_order",
-      "system": 1,
-      "kind": "advance"
-    },
-    {
-      "seat": 0,
-      "command": "place_order",
-      "system": 1,
-      "kind": "advance"
-    },
-    {
-      "seat": 1,
-      "command": "place_order",
-      "system": 1,
-      "kind": "advance"
-    },
-    {
-      "seat": 0,
-      "command": "place_order",
-      "system": 1,
-      "kind": "deploy"
-    },
-    {
-      "seat": 1,
-      "command": "place_order",
-      "system": 5,
-      "kind": "dominate"
-    },
-    {
-      "seat": 0,
-      "command": "place_order",
-      "system": 3,
-      "kind": "dominate"
-    },
-    {
-      "seat": 1,
-      "command": "place_order",
-      "system": 1,
-      "kind": "dominate"
-    },
-    {
-      "seat": 0,
-      "command": "reveal_order",
-      "system": 0
-    },
-    {
-      "seat": 0,
-      "command": "execute"
-    },
-    {
-      "seat": 1,
-      "command": "reveal_order",
-      "system": 1
-    },
-    {
-      "seat": 1,
-      "command": "execute"
-    },
-    {
-      "seat": 0,
-      "command": "reveal_order",
-      "system": 1
-    },
-    {
-      "seat": 0,
-      "command": "execute"
-    },
-    {
-      "seat": 0,
-      "command": "buy_unit",
-      "unit": "lantern_frigate",
-      "area": 7,
-      "cache": false,
-      "forge_for_level": false
-    },
-    {
-      "seat": 0,
-      "command": "buy_unit",
-      "unit": "lantern_frigate",
-      "area": 5,
-      "cache": false,
-      "forge_for_level": false
-    },
-    {
-      "seat": 1,
-      "command": "reveal_order",
-      "system": 1
-    },
-    {
-      "seat": 1,
-      "command": "execute"
-    },
-    {
-      "seat": 1,
-      "command": "move_unit",
-      "unit": 13,
-      "to": 7
-    },
-    {
-      "seat": 1,
-      "command": "move_unit",
-      "unit": 12,
-      "to": 7
-    },
-    {
-      "seat": 1,
-      "command": "reinforce",
-      "count": 0
-    },
-    {
-      "seat": 1,
-      "command": "play_combat_card",
-      "card": "cutting_note"
-    },
-    {
-      "seat": 0,
-      "command": "play_combat_card",
-      "card": "enamel_bulwark"
-    },
-    {
-      "seat": 1,
-      "command": "execute"
-    },
-    {
-      "seat": 1,
-      "command": "play_combat_card",
-      "card": "call_to_the_choir"
-    },
-    {
-      "seat": 0,
-      "command": "play_combat_card",
-      "card": "silent_snare"
-    },
-    {
-      "seat": 1,
-      "command": "done"
-    },
-    {
-      "seat": 1,
-      "command": "choose_alternative",
-      "index": 1
-    },
-    {
-      "seat": 1,
-      "command": "play_combat_card",
-      "card": "throng_masks"
-    },
-    {
-      "seat": 0,
-      "command": "play_combat_card",
-      "card": "enamel_bulwark"
-    },
-    {
-      "seat": 0,
-      "command": "reveal_order",
-      "system": 1
-    },
-    {
-      "seat": 0,
-      "command": "execute"
-    },
-    {
-      "seat": 0,
-      "command": "move_unit",
-      "unit": 16,
-      "to": 7
-    },
-    {
-      "seat": 1,
-      "command": "reinforce",
-      "count": 0
-    },
-    {
-      "seat": 0,
-      "command": "play_combat_card",
-      "card": "blinding_beam"
-    },
-    {
-      "seat": 1,
-      "command": "play_combat_card",
-      "card": "frenzied_hymn"
-    },
-    {
-      "seat": 0,
-      "command": "execute"
-    },
-    {
-      "seat": 0,
-      "command": "rout_unit",
-      "target": {
-        "combatant": "unit",
-        "unit": 16
-      }
-    },
-    {
-      "seat": 1,
-      "command": "reveal_order",
-      "system": 1
-    },
-    {
-      "seat": 1,
-      "command": "execute"
-    },
-    {
-      "seat": 1,
-      "command": "done"
-    },
-    {
-      "seat": 1,
-      "command": "orbital_strike",
-      "from": 7,
-      "target": 6
-    },
-    {
-      "seat": 0,
-      "command": "reveal_order",
-      "system": 3
-    },
-    {
-      "seat": 0,
-      "command": "execute"
-    },
-    {
-      "seat": 1,
-      "command": "reveal_order",
-      "system": 5
-    },
-    {
-      "seat": 1,
-      "command": "execute"
-    },
-    {
-      "seat": 1,
-      "command": "move_unit",
-      "unit": 11,
-      "to": 8
-    },
-    {
-      "seat": 0,
-      "command": "move_storm",
-      "storm": {
-        "line": "vertical",
-        "x": 1,
-        "y": 1
-      },
-      "direction": "north"
-    },
-    {
-      "seat": 1,
-      "command": "move_storm",
-      "storm": {
-        "line": "vertical",
-        "x": 3,
-        "y": 1
-      },
-      "direction": "north"
-    },
-    {
-      "seat": 1,
-      "command": "place_order",
-      "system": 1,
-      "kind": "advance"
-    },
-    {
-      "seat": 0,
-      "command": "place_order",
-      "system": 0,
-      "kind": "advance"
-    },
-    {
-      "seat": 1,
-      "command": "place_order",
-      "system": 1,
-      "kind": "advance"
-    },
-    {
-      "seat": 0,
-      "command": "place_order",
-      "system": 0,
-      "kind": "advance"
-    },
-    {
-      "seat": 1,
-      "command": "place_order",
-      "system": 4,
-      "kind": "strategize"
-    },
-    {
-      "seat": 0,
-      "command": "place_order",
-      "system": 0,
-      "kind": "deploy"
-    },
-    {
-      "seat": 1,
-      "command": "place_order",
-      "system": 1,
-      "kind": "strategize"
-    },
-    {
-      "seat": 0,
-      "command": "place_order",
-      "system": 0,
-      "kind": "strategize"
-    },
-    {
-      "seat": 1,
-      "command": "reveal_order",
-      "system": 1
-    },
-    {
-      "seat": 1,
-      "command": "done"
-    },
-    {
-      "seat": 0,
-      "command": "reveal_order",
-      "system": 0
-    },
-    {
-      "seat": 0,
-      "command": "buy_combat_upgrade",
-      "card": "beam_descent",
-      "replace": "silent_snare"
-    },
-    {
-      "seat": 0,
-      "command": "done"
-    },
-    {
-      "seat": 1,
-      "command": "reveal_order",
-      "system": 4
-    },
-    {
-      "seat": 0,
-      "command": "reveal_order",
-      "system": 0
-    },
-    {
-      "seat": 0,
-      "command": "execute"
-    },
-    {
-      "seat": 0,
-      "command": "buy_unit",
-      "unit": "lantern_frigate",
-      "area": 3,
-      "cache": false,
-      "forge_for_level": false
-    },
-    {
-      "seat": 0,
-      "command": "buy_unit",
-      "unit": "watcher",
-      "area": 2,
-      "cache": false,
-      "forge_for_level": false
-    },
-    {
-      "seat": 0,
-      "command": "buy_unit",
-      "unit": "watcher",
-      "area": 1,
-      "cache": false,
-      "forge_for_level": false
-    },
-    {
-      "seat": 0,
-      "command": "buy_structure",
-      "structure": "city",
-      "area": 2,
-      "cache": false
-    },
-    {
-      "seat": 1,
-      "command": "reveal_order",
-      "system": 1
-    },
-    {
-      "seat": 1,
-      "command": "execute"
-    },
-    {
-      "seat": 1,
-      "command": "move_unit",
-      "unit": 12,
-      "to": 5
-    },
-    {
-      "seat": 1,
-      "command": "done"
-    },
-    {
-      "seat": 1,
-      "command": "reinforce",
-      "count": 1
-    },
-    {
-      "seat": 1,
-      "command": "play_combat_card",
-      "card": "cutting_note"
-    },
-    {
-      "seat": 0,
-      "command": "play_combat_card",
-      "card": "beam_descent"
-    },
-    {
-      "seat": 1,
-      "command": "assign_damage",
-      "target": {
-        "combatant": "reinforcement",
-        "token": 0
-      }
-    },
-    {
-      "seat": 1,
-      "command": "play_combat_card",
-      "card": "throng_masks"
-    },
-    {
-      "seat": 0,
-      "command": "play_combat_card",
-      "card": "far_watch"
-    },
-    {
-      "seat": 0,
-      "command": "choose_alternative",
-      "index": 0
-    },
-    {
-      "seat": 0,
-      "command": "reveal_order",
-      "system": 0
-    },
-    {
-      "seat": 0,
-      "command": "execute"
-    },
-    {
-      "seat": 0,
-      "command": "move_unit",
-      "unit": 18,
-      "to": 1
-    },
-    {
-      "seat": 0,
-      "command": "move_unit",
-      "unit": 19,
-      "to": 2
-    },
-    {
-      "seat": 1,
-      "command": "reveal_order",
-      "system": 1
-    },
-    {
-      "seat": 1,
-      "command": "execute"
-    },
-    {
-      "seat": 1,
-      "command": "move_unit",
-      "unit": 13,
-      "to": 5
-    },
-    {
-      "seat": 0,
-      "command": "retreat",
-      "to": 19
-    },
-    {
-      "seat": 0,
-      "command": "reveal_order",
-      "system": 0
-    },
-    {
-      "seat": 0,
-      "command": "execute"
-    },
-    {
-      "seat": 0,
-      "command": "move_unit",
-      "unit": 19,
-      "to": 0
-    },
-    {
-      "seat": 0,
-      "command": "move_unit",
-      "unit": 18,
-      "to": 2
-    },
-    {
-      "seat": 1,
-      "command": "choose_event_card",
-      "card": "ash_hymn"
-    },
-    {
-      "seat": 1,
-      "command": "move_storm",
-      "storm": {
-        "line": "vertical",
-        "x": 1,
+        "x": 0,
         "y": 0
       },
-      "direction": "east"
-    },
-    {
-      "seat": 0,
-      "command": "done"
-    },
-    {
-      "seat": 0,
-      "command": "place_order",
-      "system": 5,
-      "kind": "advance"
-    },
-    {
-      "seat": 1,
-      "command": "place_order",
-      "system": 2,
-      "kind": "advance"
-    },
-    {
-      "seat": 0,
-      "command": "place_order",
-      "system": 4,
-      "kind": "advance"
-    },
-    {
-      "seat": 1,
-      "command": "place_order",
-      "system": 4,
-      "kind": "advance"
-    },
-    {
-      "seat": 0,
-      "command": "place_order",
-      "system": 5,
-      "kind": "dominate"
-    },
-    {
-      "seat": 1,
-      "command": "place_order",
-      "system": 2,
-      "kind": "dominate"
-    },
-    {
-      "seat": 0,
-      "command": "place_order",
-      "system": 3,
-      "kind": "dominate"
-    },
-    {
-      "seat": 1,
-      "command": "place_order",
-      "system": 0,
-      "kind": "strategize"
-    },
-    {
-      "seat": 0,
-      "command": "reveal_order",
-      "system": 3
-    },
-    {
-      "seat": 0,
-      "command": "defer"
-    },
-    {
-      "seat": 1,
-      "command": "reveal_order",
-      "system": 2
-    },
-    {
-      "seat": 1,
-      "command": "defer"
-    },
-    {
-      "seat": 0,
-      "command": "reveal_order",
-      "system": 5
-    },
-    {
-      "seat": 0,
-      "command": "execute"
-    },
-    {
-      "seat": 1,
-      "command": "reveal_order",
-      "system": 2
-    },
-    {
-      "seat": 1,
-      "command": "execute"
-    },
-    {
-      "seat": 1,
-      "command": "move_unit",
-      "unit": 10,
-      "to": 8
-    },
-    {
-      "seat": 1,
-      "command": "done"
-    },
-    {
-      "seat": 0,
-      "command": "reveal_order",
-      "system": 5
-    },
-    {
-      "seat": 0,
-      "command": "execute"
-    },
-    {
-      "seat": 0,
-      "command": "move_unit",
-      "unit": 15,
-      "to": 21
-    },
-    {
-      "seat": 1,
-      "command": "reveal_order",
-      "system": 4
-    },
-    {
-      "seat": 1,
-      "command": "execute"
-    },
-    {
-      "seat": 1,
-      "command": "move_unit",
-      "unit": 13,
-      "to": 19
-    },
-    {
-      "seat": 0,
-      "command": "reveal_order",
-      "system": 4
-    },
-    {
-      "seat": 0,
-      "command": "execute"
-    },
-    {
-      "seat": 0,
-      "command": "move_unit",
-      "unit": 15,
-      "to": 17
-    },
-    {
-      "seat": 1,
-      "command": "reveal_order",
-      "system": 0
-    },
-    {
-      "seat": 0,
-      "command": "move_storm",
-      "storm": {
-        "line": "vertical",
-        "x": 2,
-        "y": 0
-      },
-      "direction": "south_west"
-    },
-    {
-      "seat": 1,
-      "command": "choose_event_card",
-      "card": "discordant_chorus"
-    },
-    {
-      "seat": 1,
-      "command": "place_order",
-      "system": 4,
-      "kind": "advance"
-    },
-    {
-      "seat": 0,
-      "command": "place_order",
-      "system": 4,
-      "kind": "advance"
-    },
-    {
-      "seat": 1,
-      "command": "place_order",
-      "system": 4,
-      "kind": "advance"
-    },
-    {
-      "seat": 0,
-      "command": "place_order",
-      "system": 0,
-      "kind": "advance"
-    },
-    {
-      "seat": 1,
-      "command": "place_order",
-      "system": 4,
-      "kind": "deploy"
-    },
-    {
-      "seat": 0,
-      "command": "place_order",
-      "system": 5,
-      "kind": "deploy"
-    },
-    {
-      "seat": 1,
-      "command": "place_order",
-      "system": 1,
-      "kind": "deploy"
-    },
-    {
-      "seat": 0,
-      "command": "place_order",
-      "system": 3,
-      "kind": "dominate"
-    },
-    {
-      "seat": 1,
-      "command": "reveal_order",
-      "system": 1
-    },
-    {
-      "seat": 1,
-      "command": "execute"
-    },
-    {
-      "seat": 0,
-      "command": "reveal_order",
-      "system": 5
-    },
-    {
-      "seat": 0,
-      "command": "defer"
-    },
-    {
-      "seat": 1,
-      "command": "reveal_order",
-      "system": 4
-    },
-    {
-      "seat": 1,
-      "command": "execute"
-    },
-    {
-      "seat": 0,
-      "command": "reveal_order",
-      "system": 0
-    },
-    {
-      "seat": 0,
-      "command": "execute"
-    },
-    {
-      "seat": 0,
-      "command": "move_unit",
-      "unit": 18,
-      "to": 0
-    },
-    {
-      "seat": 0,
-      "command": "move_unit",
-      "unit": 19,
-      "to": 1
-    },
-    {
-      "seat": 1,
-      "command": "reveal_order",
-      "system": 4
-    },
-    {
-      "seat": 1,
-      "command": "execute"
-    },
-    {
-      "seat": 1,
-      "command": "move_unit",
-      "unit": 13,
-      "to": 17
-    },
-    {
-      "seat": 1,
-      "command": "move_unit",
-      "unit": 8,
-      "to": 18
-    },
-    {
-      "seat": 1,
-      "command": "move_unit",
-      "unit": 7,
-      "to": 18
-    },
-    {
-      "seat": 1,
-      "command": "reinforce",
-      "count": 0
-    },
-    {
-      "seat": 1,
-      "command": "play_combat_card",
-      "card": "cutting_note"
-    },
-    {
-      "seat": 0,
-      "command": "play_combat_card",
-      "card": "beam_descent"
-    },
-    {
-      "seat": 0,
-      "command": "rout_unit",
-      "target": {
-        "combatant": "unit",
-        "unit": 15
-      }
-    },
-    {
-      "seat": 1,
-      "command": "play_combat_card",
-      "card": "throng_masks"
-    },
-    {
-      "seat": 0,
-      "command": "play_combat_card",
-      "card": "enamel_bulwark"
-    },
-    {
-      "seat": 1,
-      "command": "play_combat_card",
-      "card": "frenzied_hymn"
-    },
-    {
-      "seat": 0,
-      "command": "play_combat_card",
-      "card": "far_watch"
-    },
-    {
-      "seat": 0,
-      "command": "choose_alternative",
-      "index": 0
-    },
-    {
-      "seat": 0,
-      "command": "reveal_order",
-      "system": 4
-    },
-    {
-      "seat": 0,
-      "command": "execute"
-    },
-    {
-      "seat": 1,
-      "command": "reveal_order",
-      "system": 4
-    },
-    {
-      "seat": 1,
-      "command": "execute"
-    },
-    {
-      "seat": 1,
-      "command": "move_unit",
-      "unit": 8,
-      "to": 16
-    },
-    {
-      "seat": 0,
-      "command": "reveal_order",
-      "system": 3
-    },
-    {
-      "seat": 0,
-      "command": "execute"
-    },
-    {
-      "seat": 1,
-      "command": "move_storm",
-      "storm": {
-        "line": "vertical",
-        "x": 1,
-        "y": 1
-      },
-      "direction": "north"
-    },
-    {
-      "seat": 0,
-      "command": "move_storm",
-      "storm": {
-        "line": "vertical",
-        "x": 3,
-        "y": 0
-      },
-      "direction": "south"
-    },
-    {
-      "seat": 0,
-      "command": "done"
+      "direction": "south_east"
     }
   ],
-  "state_hash": "8264f754ed7ca34a"
+  "state_hash": "8b933afde7a133b2"
 }

@@ -241,6 +241,26 @@ impl ShopFrame {
         }
     }
 
+    /// Лавка карты события: одно улучшение из открытых родов.
+    pub fn event(
+        seat: Seat,
+        card: EventCardId,
+        pricing: Pricing,
+        combat_open: bool,
+        orders_open: bool,
+    ) -> Self {
+        Self {
+            seat,
+            system: None,
+            card: Some(card),
+            pricing,
+            combat_open,
+            orders_open,
+            single: true,
+            done: false,
+        }
+    }
+
     fn markets(&self, content: &Content, state: &GameState) -> (Market, Market) {
         let close = |open: bool, mut market: Market| {
             if !open {

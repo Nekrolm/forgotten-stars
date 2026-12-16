@@ -8,7 +8,8 @@
 //! - снабжение не больше 14, жетонов ресурсов каждого вида не больше трёх;
 //! - жетоны приказов сохраняются: запас, поле, колода событий и приказ, который сейчас
 //!   исполняется, вместе дают ровно набор фракции по видам;
-//! - карты событий сохраняются: колода и взятые в руку карты вместе дают колоду фракции;
+//! - карты событий сохраняются: колода, взятые в руку карты и замысел в игре вместе дают
+//!   колоду фракции; замысел в игре — карта вида «замысел»;
 //! - боевые карты сохраняются: боевая колода, рука, карта лицом вниз, тайный выбор и карты
 //!   на столе вместе дают обе копии каждого вида из состава колоды игрока; на руке не
 //!   больше пяти карт, подсмотреть можно только карту, лежащую лицом вниз;
@@ -16,7 +17,7 @@
 //!   свои и без повторов, применённые в раунде есть среди купленных;
 //! - фигурок каждого вида на поле не больше, чем их есть; построек каждого вида не больше
 //!   общего запаса; у игрока построек не больше маркеров контроля; на мире не больше
-//!   построек, чем разрешено;
+//!   построек, чем разрешено (бастион, поставленный картой события, сверх предела);
 //! - корабли только в пустотах, наземные отряды и постройки только на мирах;
 //! - у выбывших нет ни фигур, ни жетонов приказов на поле;
 //! - целей своей фракции собрано и лежит на поле не больше, чем жетонов у фракции;
@@ -126,6 +127,7 @@ fn players(content: &Content, state: &GameState, errors: &mut Vec<String>) {
         }
         let mut cards = player.event_deck.clone();
         cards.extend(held_cards.remove(&seat).unwrap_or_default());
+        cards.extend(player.scheme.clone());
         cards.sort();
         let mut expected: Vec<_> = content
             .events()
@@ -147,6 +149,14 @@ fn players(content: &Content, state: &GameState, errors: &mut Vec<String>) {
             errors.push(format!("{seat:?} combat cards are {cards:?}"));
         }
         deck_composition(content, player, &faction.id, errors);
+        if let Some(card) = &player.scheme
+            && content
+                .events()
+                .card(card)
+                .is_none_or(|def| def.kind != crate::content::EventCardKind::Scheme)
+        {
+            errors.push(format!("{seat:?} keeps {card:?} in play, not a scheme"));
+        }
         let on_board = state
             .objectives()
             .iter()
@@ -261,8 +271,14 @@ fn pieces(content: &Content, state: &GameState, errors: &mut Vec<String>) {
         }
         // Постройки на мире принадлежат одному игроку: захват передаёт все.
         let owner = structures[0].owner;
-        let limit = modifiers::structures_per_world(state, owner);
-        if structures.len() > usize::from(limit) {
+        // Карта события может поставить бастион сверх предела: он стоит рядом с другой
+        // постройкой, но двух бастионов на мире не бывает.
+        let bastions = structures
+            .iter()
+            .filter(|s| s.kind == StructureKind::Bastion)
+            .count();
+        let limit = usize::from(modifiers::structures_per_world(state, owner)) + bastions.min(1);
+        if structures.len() > limit || bastions > 1 {
             errors.push(format!("{} structures on {:?}", structures.len(), area.id));
         }
     }
@@ -414,6 +430,17 @@ fn stack(state: &GameState, errors: &mut Vec<String>) {
             Frame::Combat(_) | Frame::Orbital(_) | Frame::Capacity(_) => parent.is_some(),
             // Лавку открывает приказ стратегии или способность карты события.
             Frame::Shop(_) => matches!(parent, Some(Frame::Order(_) | Frame::EventStep(_))),
+            // Окно замыслов открывают бой, удар, наступление, фаза операций и шаг события.
+            Frame::Window(_) => matches!(
+                parent,
+                Some(
+                    Frame::Combat(_)
+                        | Frame::Orbital(_)
+                        | Frame::Advance(_)
+                        | Frame::Operations(_)
+                        | Frame::EventStep(_)
+                )
+            ),
         };
         if !fits {
             errors.push(format!("step {index} lies on a wrong parent"));

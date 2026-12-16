@@ -11,7 +11,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::abilities::{CardFrame, FactionAbilityFrame};
+use crate::abilities::{CardFrame, FactionAbilityFrame, WindowFrame};
 use crate::combat::{CombatFrame, CombatOutcome, DamageFrame, RetreatFrame};
 use crate::content::{Content, FactionDef};
 use crate::decision::{Command, DecisionRequest};
@@ -144,6 +144,7 @@ pub(crate) enum Frame {
     FactionAbility(FactionAbilityFrame),
     Card(CardFrame),
     Shop(ShopFrame),
+    Window(WindowFrame),
 }
 
 macro_rules! dispatch {
@@ -166,6 +167,7 @@ macro_rules! dispatch {
             Frame::FactionAbility($frame) => $body,
             Frame::Card($frame) => $body,
             Frame::Shop($frame) => $body,
+            Frame::Window($frame) => $body,
         }
     };
 }

@@ -179,6 +179,9 @@ impl CombatFrame {
                 faces: pool.dice().to_vec(),
             });
             current_mut(ctx.state).side_mut(role).dice = pool;
+            for face in modifiers::starting_dice(ctx.state, seat) {
+                effects::gain_die(ctx, seat, Some(face));
+            }
         }
         self.stage = Stage::StartWindow;
     }

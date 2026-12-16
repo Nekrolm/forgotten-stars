@@ -22,6 +22,7 @@ mod operations;
 mod orbital;
 mod planning;
 mod refresh;
+mod schemes;
 mod upgrade_cards;
 mod upgrades;
 mod victory;

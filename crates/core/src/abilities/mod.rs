@@ -1,9 +1,8 @@
 //! Способности фракций и карт.
 //!
-//! Способности фракций при господстве сделаны (`dominate`), боевые карты тоже (`cards`).
-//! Остальные функции этого модуля — точки входа для замыслов и улучшений приказов
-//! (этап M3): правила уже обращаются к ним в нужные моменты, а пока таких карт нет, они
-//! ничего не делают.
+//! Способности фракций при господстве (`dominate`), боевые карты (`cards`), замыслы
+//! в окнах боя, удара, наступления, операций и движения шторма (`windows`). Функции этого
+//! модуля — точки входа, через которые правила спрашивают о способностях.
 //! Способности тактик фазы обновления разыгрывает шаг события (`flow::events`).
 //!
 //! - [`dominate_ability`] вызывается вторым шагом приказа господства и возвращает шаг
@@ -20,9 +19,12 @@
 
 mod cards;
 mod dominate;
+mod windows;
 
 pub(crate) use cards::CardFrame;
 pub(crate) use dominate::FactionAbilityFrame;
+pub(crate) use windows::WindowFrame;
+pub(crate) use windows::{advance_window, instead_of_reveal_options, storm_window};
 
 use crate::board::SystemId;
 use crate::combat::{CombatCardId, CombatWindow};
@@ -109,11 +111,10 @@ fn card_triggers(def: &CombatCardDef) -> impl Iterator<Item = (CardTrigger, &Car
     found.into_iter()
 }
 
-/// Шаг способностей в окне боя. Базовым боевым картам окна не нужны: подсмотреть карту
-/// соперника они позволяют своим розыгрышем. Окна займут замыслы и боевые улучшения
-/// этапа M3, пока всегда `None`.
-pub(crate) fn combat_window(_ctx: &mut Ctx<'_>, _window: CombatWindow) -> Option<Frame> {
-    None
+/// Шаг способностей в окне боя: замыслы участников. Боевым картам окна не нужны: всё
+/// разыгрывается при раскрытии.
+pub(crate) fn combat_window(ctx: &mut Ctx<'_>, window: CombatWindow) -> Option<Frame> {
+    windows::combat(ctx, window)
 }
 
 /// Шаг розыгрыша раскрытой боевой карты: общая способность, затем способность отряда.
@@ -123,8 +124,7 @@ pub(crate) fn combat_card(ctx: &mut Ctx<'_>, seat: Seat, card: &CombatCardId) ->
     (!def.general.is_empty() || def.unit.is_some()).then(|| Frame::Card(CardFrame::play(seat, def)))
 }
 
-/// Шаг способностей в окне орбитального удара. Улучшения приказов и замыслы появятся на
-/// этапе M3, пока всегда `None`.
-pub(crate) fn strike_window(_ctx: &mut Ctx<'_>, _window: StrikeWindow) -> Option<Frame> {
-    None
+/// Шаг способностей в окне орбитального удара: замысел бьющего.
+pub(crate) fn strike_window(ctx: &mut Ctx<'_>, window: StrikeWindow) -> Option<Frame> {
+    windows::strike(ctx, window)
 }

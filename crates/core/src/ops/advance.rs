@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::movement::Movement;
+use crate::abilities;
 use crate::board::SystemId;
 use crate::combat::{CombatFrame, CombatSetup};
 use crate::content::Content;
@@ -17,6 +18,8 @@ use crate::state::GameState;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum Stage {
+    /// Начало приказа: окно замыслов и улучшений.
+    Start,
     Ships,
     Ground,
     /// Движение закончено: бой, если есть спорная область, иначе орбитальный удар.
@@ -34,7 +37,7 @@ impl AdvanceFrame {
     pub fn new(seat: Seat, system: SystemId) -> Self {
         Self {
             movement: Movement::new(seat, system),
-            stage: Stage::Ships,
+            stage: Stage::Start,
         }
     }
 
@@ -47,7 +50,7 @@ impl AdvanceFrame {
         let moves = match self.stage {
             Stage::Ships => self.movement.ship_moves(state),
             Stage::Ground => self.movement.ground_moves(state),
-            Stage::Resolve | Stage::Finished => Vec::new(),
+            Stage::Start | Stage::Resolve | Stage::Finished => Vec::new(),
         };
         moves
             .into_iter()
@@ -60,6 +63,13 @@ impl Step for AdvanceFrame {
     fn run(&mut self, ctx: &mut Ctx<'_>) -> Flow {
         loop {
             match self.stage {
+                Stage::Start => {
+                    self.stage = Stage::Ships;
+                    let (seat, system) = (self.movement.seat, self.movement.active);
+                    if let Some(frame) = abilities::advance_window(ctx, seat, system) {
+                        return Flow::Push(frame);
+                    }
+                }
                 Stage::Ships => {
                     if !self.moves(ctx.state).is_empty() {
                         return Flow::Await;
@@ -94,7 +104,7 @@ impl Step for AdvanceFrame {
         let kind = match self.stage {
             Stage::Ships => DecisionKind::MoveShips { system },
             Stage::Ground => DecisionKind::MoveGroundUnits { system },
-            Stage::Resolve | Stage::Finished => return Vec::new(),
+            Stage::Start | Stage::Resolve | Stage::Finished => return Vec::new(),
         };
         let mut options = self.moves(state);
         options.push(Command::Done);

@@ -65,6 +65,8 @@ pub enum DestroyCause {
     NoControlMarker,
     /// Способность боевой карты.
     CombatCard,
+    /// Способность карты события.
+    EventCard,
 }
 
 /// Откуда взялся бесплатный отряд.
@@ -159,6 +161,26 @@ pub enum EventKind {
         seat: Seat,
         upgrade: OrderUpgradeId,
         materiel: u8,
+    },
+    /// Замысел вошёл в игру у игрока.
+    SchemeEntered {
+        seat: Seat,
+        card: EventCardId,
+    },
+    /// Прежний замысел вернулся в колоду событий: его вытеснил новый.
+    SchemeDiscarded {
+        seat: Seat,
+        card: EventCardId,
+    },
+    /// Игрок сбросил замысел ради эффекта.
+    SchemeUsed {
+        seat: Seat,
+        card: EventCardId,
+    },
+    /// Движение шторма игроком `seat` отменено замыслом другого игрока.
+    StormMoveCancelled {
+        seat: Seat,
+        storm: Border,
     },
     AssetGained {
         seat: Seat,
