@@ -4,7 +4,7 @@
 //! одинаково и обычные правила, и действия карт.
 
 use crate::board::AreaId;
-use crate::combat::Combatant;
+use crate::combat::{CombatSide, Combatant};
 use crate::content::FactionDef;
 use crate::dice::{DicePool, DieSpec, Face};
 use crate::economy::AssetKind;
@@ -195,7 +195,6 @@ pub(crate) fn rout(ctx: &mut Ctx<'_>, owner: Seat, area: AreaId, target: Combata
 
 /// Получить боевой жетон атаки или защиты. Жетоны не ограничены, но способность может
 /// запретить их получать. `false`, если жетон не получен.
-#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn gain_combat_token(ctx: &mut Ctx<'_>, seat: Seat, face: Face) -> bool {
     if face == Face::Morale || !modifiers::can_gain_combat_tokens(ctx.state, seat) {
         return false;
@@ -216,22 +215,164 @@ pub(crate) fn gain_combat_token(ctx: &mut Ctx<'_>, seat: Seat, face: Face) -> bo
     true
 }
 
+/// Сторона боя игрока, если он участвует в идущем бою.
+fn combat_side(state: &mut GameState, seat: Seat) -> Option<&mut CombatSide> {
+    let combat = state.combat.as_mut()?;
+    let role = combat.role_of(seat)?;
+    Some(combat.side_mut(role))
+}
+
+/// Получить кубик в бою: с заданной гранью или брошенный. Девятый кубик не выдаётся.
+/// `false`, если кубик не получен.
+pub(crate) fn gain_die(ctx: &mut Ctx<'_>, seat: Seat, face: Option<Face>) -> bool {
+    let full = combat_side(ctx.state, seat).is_none_or(|side| side.dice.is_full());
+    if full {
+        return false;
+    }
+    let rolled = face.is_none();
+    let face = face.unwrap_or_else(|| roll_face(ctx.state));
+    let gained = combat_side(ctx.state, seat).is_some_and(|side| side.dice.gain(face));
+    if gained {
+        ctx.emit(EventKind::DieGained { seat, face, rolled });
+    }
+    gained
+}
+
+/// Потерять или потратить до `count` кубиков с гранью: уходит столько, сколько есть.
+/// Возвращает, сколько ушло.
+pub(crate) fn lose_dice(ctx: &mut Ctx<'_>, seat: Seat, face: Face, count: u8, spent: bool) -> u8 {
+    let removed =
+        combat_side(ctx.state, seat).map_or(0, |side| side.dice.remove(face, usize::from(count)));
+    let count = u8::try_from(removed).expect("at most eight dice");
+    if count > 0 {
+        ctx.emit(EventKind::DiceLost {
+            seat,
+            face,
+            count,
+            spent,
+        });
+    }
+    count
+}
+
+/// Перебросить до `count` разных кубиков с гранью `face`. Возвращает, сколько переброшено.
+pub(crate) fn reroll_dice(ctx: &mut Ctx<'_>, seat: Seat, face: Face, count: u8) -> u8 {
+    let indices: Vec<usize> = combat_side(ctx.state, seat)
+        .map(|side| {
+            side.dice
+                .dice()
+                .iter()
+                .enumerate()
+                .filter(|&(_, &f)| f == face)
+                .map(|(index, _)| index)
+                .take(usize::from(count))
+                .collect()
+        })
+        .unwrap_or_default();
+    for &index in &indices {
+        let to = roll_face(ctx.state);
+        combat_side(ctx.state, seat)
+            .expect("checked above")
+            .dice
+            .set(index, to);
+        ctx.emit(EventKind::DieRerolled {
+            seat,
+            from: face,
+            to,
+        });
+    }
+    u8::try_from(indices.len()).expect("at most eight dice")
+}
+
+/// Перевернуть один кубик с грани `from` на грань `to`. `false`, если такого кубика нет.
+pub(crate) fn convert_die(ctx: &mut Ctx<'_>, seat: Seat, from: Face, to: Face) -> bool {
+    let converted = combat_side(ctx.state, seat).is_some_and(|side| side.dice.convert(from, to));
+    if converted {
+        ctx.emit(EventKind::DieConverted { seat, from, to });
+    }
+    converted
+}
+
+/// Потерять до `count` боевых жетонов: уходит столько, сколько есть.
+pub(crate) fn lose_combat_tokens(ctx: &mut Ctx<'_>, seat: Seat, face: Face, count: u8) -> u8 {
+    let Some(side) = combat_side(ctx.state, seat) else {
+        return 0;
+    };
+    let slot = match face {
+        Face::Offence => &mut side.tokens.offence,
+        Face::Defence => &mut side.tokens.defence,
+        Face::Morale => return 0,
+    };
+    let lost = count.min(*slot);
+    *slot -= lost;
+    if lost > 0 {
+        ctx.emit(EventKind::CombatTokensLost {
+            seat,
+            face,
+            count: lost,
+        });
+    }
+    lost
+}
+
+/// Вернуть в строй дрогнувший отряд или жетон подкрепления в бою. `false`, если он не дрогнул.
+pub(crate) fn rally(ctx: &mut Ctx<'_>, owner: Seat, area: AreaId, target: Combatant) -> bool {
+    let rallied = match target {
+        Combatant::Unit { unit } => match ctx.state.pieces.unit_mut(unit) {
+            Some(piece) if piece.routed => {
+                piece.routed = false;
+                true
+            }
+            _ => false,
+        },
+        Combatant::Reinforcement { token } => combat_side(ctx.state, owner)
+            .and_then(|side| side.reinforcement_mut(token))
+            .is_some_and(|token| std::mem::replace(&mut token.routed, false)),
+        Combatant::Bastion { .. } => false,
+    };
+    if rallied {
+        ctx.emit(EventKind::CombatantRallied {
+            owner,
+            target,
+            area,
+        });
+    }
+    rallied
+}
+
+/// Уничтожить участника боя способностью: отряд уходит в запас владельца, жетон
+/// подкрепления — в общий запас. Бастионы так не уничтожаются.
+pub(crate) fn destroy_combatant(ctx: &mut Ctx<'_>, owner: Seat, area: AreaId, target: Combatant) {
+    match target {
+        Combatant::Unit { unit } => destroy_unit(ctx, unit, DestroyCause::CombatCard),
+        Combatant::Reinforcement { token } => {
+            remove_reinforcement(ctx, owner, token);
+            ctx.emit(EventKind::ReinforcementDestroyed { owner, token, area });
+        }
+        Combatant::Bastion { .. } => unreachable!("cards never destroy bastions this way"),
+    }
+}
+
+/// Одна грань броска: из генератора партии или, в тестах ядра, из заданных заранее.
+pub(crate) fn roll_face(state: &mut GameState) -> Face {
+    #[cfg(test)]
+    if let Some(face) = state.dice_script.pop_front() {
+        return face;
+    }
+    DieSpec::standard().roll(&mut state.rng)
+}
+
 /// Бросить кубики. Больше восьми не бросается.
 ///
 /// В тестах ядра грани можно задать заранее (`GameState::dice_script`): тогда они берутся
 /// по порядку, пока не кончатся. В обычной сборке такого поля нет, и кубики всегда
 /// бросает генератор партии.
 pub(crate) fn roll_dice(state: &mut GameState, count: usize) -> DicePool {
-    let spec = DieSpec::standard();
     let count = count.min(crate::dice::MAX_DICE);
     let mut pool = DicePool::default();
     for _ in 0..count {
-        #[cfg(test)]
-        if let Some(face) = state.dice_script.pop_front() {
-            pool.gain(face);
-            continue;
-        }
-        pool.gain_rolled(&spec, &mut state.rng);
+        let face = roll_face(state);
+        pool.gain(face);
     }
     pool
 }

@@ -9,7 +9,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::board::{AreaId, Border, SystemId};
 use crate::combat::{CombatCardId, Combatant};
-use crate::content::EventCardId;
+use crate::content::{CardEffect, EventCardId};
+use crate::dice::Face;
 use crate::economy::AssetKind;
 use crate::orders::OrderKind;
 use crate::pieces::{StructureKind, UnitId};
@@ -72,6 +73,18 @@ pub enum Command {
     },
     /// Взять с мира ресурс или снабжение (способность карты).
     WorldBounty { world: AreaId, take: Bounty },
+    /// Выбрать вариант способности боевой карты по его номеру в `choose`.
+    ChooseAlternative { index: u8 },
+    /// Перевернуть свой кубик с этой грани (способность боевой карты).
+    ConvertDie { from: Face },
+    /// Потратить свой кубик с гранью, чтобы предотвратить эффект карты соперника.
+    SpendDie { face: Face },
+    /// Вернуть в строй свой дрогнувший отряд или жетон подкрепления.
+    RallyUnit { target: Combatant },
+    /// Привести в дрожь свой отряд или жетон подкрепления: плата или требование карты.
+    RoutUnit { target: Combatant },
+    /// Отступить из боя одним своим отрядом (способность боевой карты).
+    RetreatUnit { unit: UnitId },
     /// Закончить текущий шаг: больше ничего не покупать, не двигать и т. п.
     /// В выборе орбитального удара означает отказ от удара, в способности — отказ от неё.
     Done,
@@ -160,6 +173,16 @@ pub enum DecisionKind {
     /// без дальнейшего выбора, `Done` отказывается от неё.
     ResolveEvent {
         card: EventCardId,
+    },
+    /// Решение внутри способности боевой карты игрока `owner`. `effect` — разыгрываемая
+    /// часть способности в том виде, как она описана в данных; варианты ответа зависят
+    /// от неё. Спрошен может быть и соперник владельца: так он выбирает, платить ли.
+    /// `Execute` соглашается на необязательную часть без дальнейшего выбора, `Done`
+    /// отказывается от неё или от платы.
+    CardAbility {
+        card: CombatCardId,
+        owner: Seat,
+        effect: CardEffect,
     },
 }
 

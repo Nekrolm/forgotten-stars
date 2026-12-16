@@ -32,13 +32,14 @@ impl Role {
 
 /// Значки атаки, защиты и боевого духа.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct Icons {
     pub offence: u8,
     pub defence: u8,
     pub morale: u8,
 }
 
-/// Идентификатор боевой карты из данных фракции. Карты появятся на этапе M1b.
+/// Идентификатор боевой карты из `content/combat.toml`.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct CombatCardId(pub String);
@@ -122,6 +123,8 @@ pub struct CombatSide {
     pub hand: Vec<CombatCardId>,
     /// Карта, выбранная в этом раунде и ещё не раскрытая. Скрыта до раскрытия.
     pub face_down: Option<CombatCardId>,
+    /// Соперник подсмотрел карту, лежащую лицом вниз. Сбрасывается при раскрытии.
+    pub face_down_seen: bool,
     /// Открытые карты на столе, включая сыгранные только ради значков.
     pub played: Vec<PlayedCard>,
     /// Урон, который сторона получит на текущем шаге урона.
@@ -138,6 +141,7 @@ impl CombatSide {
             next_token: 0,
             hand: Vec::new(),
             face_down: None,
+            face_down_seen: false,
             played: Vec::new(),
             pending_damage: 0,
         }
@@ -234,6 +238,22 @@ impl Combat {
         [Role::Attacker, Role::Defender]
             .into_iter()
             .find(|&role| self.seat(role) == seat)
+    }
+
+    /// Все боевые карты игрока, вышедшие из колоды в этот бой: рука, карта лицом вниз,
+    /// ещё не раскрытый тайный выбор и карты на столе.
+    pub fn cards_of(&self, seat: Seat) -> Vec<CombatCardId> {
+        let Some(role) = self.role_of(seat) else {
+            return Vec::new();
+        };
+        let side = self.side(role);
+        let mut cards = side.hand.clone();
+        cards.extend(side.face_down.iter().cloned());
+        cards.extend(side.played.iter().map(|played| played.card.clone()));
+        if let Some(choice) = &self.card_choice {
+            cards.extend(choice.answer_of(seat).cloned());
+        }
+        cards
     }
 
     /// Области, откуда наступлением пришли атакующие, без повторов, по возрастанию.

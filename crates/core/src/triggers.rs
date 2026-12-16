@@ -120,6 +120,10 @@ impl Triggers {
         self.active.retain(|trigger| trigger.duration != duration);
     }
 
+    pub fn iter(&self) -> impl Iterator<Item = &Trigger> {
+        self.active.iter()
+    }
+
     /// Реакции на событие в порядке добавления триггеров. Личные события триггеры не видят:
     /// иначе по реакции можно было бы догадаться о скрытом.
     pub fn matching(&self, event: &Event) -> Vec<Reaction> {

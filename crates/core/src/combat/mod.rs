@@ -31,7 +31,7 @@ use crate::player::Seat;
 use crate::state::GameState;
 
 pub(crate) use damage::DamageFrame;
-pub(crate) use forces::morale;
+pub(crate) use forces::{Fighter, fighters, meets_requisite, morale};
 pub(crate) use frame::CombatFrame;
 pub(crate) use retreat::RetreatFrame;
 pub use state::{

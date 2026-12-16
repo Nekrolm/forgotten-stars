@@ -12,6 +12,7 @@
 mod abilities;
 mod advance;
 mod capacity;
+mod cards;
 mod combat;
 mod deploy;
 mod dominate;

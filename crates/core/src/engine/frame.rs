@@ -11,7 +11,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::abilities::FactionAbilityFrame;
+use crate::abilities::{CardFrame, FactionAbilityFrame};
 use crate::combat::{CombatFrame, CombatOutcome, DamageFrame, RetreatFrame};
 use crate::content::{Content, FactionDef};
 use crate::decision::{Command, DecisionRequest};
@@ -39,6 +39,9 @@ pub(crate) enum Flow {
     Push(Frame),
     /// Шаг завершён; результат уходит родителю.
     Done(FrameResult),
+    /// Шаг не закончен и решения не ждёт, но сначала нужно разыграть сработавшие триггеры:
+    /// автомат разыграет очередь реакций и снова продолжит этот шаг.
+    Yield,
 }
 
 /// Результат завершённого шага для родителя.
@@ -47,8 +50,6 @@ pub(crate) enum FrameResult {
     Finished,
     Combat(CombatOutcome),
     /// Завершилась реакция на триггер. Родителю её результат не передаётся.
-    /// Такой результат вернут шаги реакций, когда появятся способности (`crate::abilities`).
-    #[allow(dead_code)]
     Reaction,
 }
 
@@ -140,6 +141,7 @@ pub(crate) enum Frame {
     Refresh(RefreshFrame),
     EventStep(EventStepFrame),
     FactionAbility(FactionAbilityFrame),
+    Card(CardFrame),
 }
 
 macro_rules! dispatch {
@@ -160,6 +162,7 @@ macro_rules! dispatch {
             Frame::Refresh($frame) => $body,
             Frame::EventStep($frame) => $body,
             Frame::FactionAbility($frame) => $body,
+            Frame::Card($frame) => $body,
         }
     };
 }

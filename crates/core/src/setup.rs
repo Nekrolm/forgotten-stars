@@ -83,13 +83,17 @@ pub(crate) fn build(
                     .deck_of(faction)
                     .map(|card| card.id.clone())
                     .collect(),
+                combat_deck: content.combat_cards().deck_of(faction),
             }
         })
         .collect::<Vec<_>>();
     let mut players_state = players_state;
-    // Колоды событий тасуются по порядку мест.
+    // Колоды событий, затем боевые колоды тасуются по порядку мест.
     for player in &mut players_state {
         rng.shuffle(&mut player.event_deck);
+    }
+    for player in &mut players_state {
+        rng.shuffle(&mut player.combat_deck);
     }
 
     let mut state = GameState {

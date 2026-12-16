@@ -144,3 +144,73 @@ pub(crate) fn health(
         Combatant::Bastion { .. } => faction.bastion.health,
     }
 }
+
+/// Участник боя, кроме бастиона, с видом, по которому его узнают способности карт.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Fighter {
+    pub combatant: Combatant,
+    /// Вид отряда; у жетона подкрепления — вид отряда нулевого уровня этого класса.
+    pub kind: String,
+    pub routed: bool,
+}
+
+impl Fighter {
+    /// По чему участники неразличимы для выбора: жетон, вид, состояние.
+    pub fn group(&self) -> (bool, &str, bool) {
+        (
+            matches!(self.combatant, Combatant::Reinforcement { .. }),
+            self.kind.as_str(),
+            self.routed,
+        )
+    }
+}
+
+/// Отряды и жетоны подкрепления игрока в бою. Жетон считается отрядом нулевого уровня
+/// и для способностей карт: подходит под требование вида и под счёт отрядов.
+pub(crate) fn fighters(
+    content: &Content,
+    state: &GameState,
+    combat: &Combat,
+    seat: Seat,
+) -> Vec<Fighter> {
+    let mut fighters: Vec<Fighter> = units(state, combat.area, seat)
+        .map(|unit| Fighter {
+            combatant: Combatant::Unit { unit: unit.id },
+            kind: unit.kind.clone(),
+            routed: unit.routed,
+        })
+        .collect();
+    if let Some(role) = combat.role_of(seat) {
+        let token_kind = &token_unit(faction_of(content, state, seat), class_of(combat)).id;
+        fighters.extend(
+            combat
+                .side(role)
+                .reinforcements
+                .iter()
+                .map(|token| Fighter {
+                    combatant: Combatant::Reinforcement { token: token.id },
+                    kind: token_kind.clone(),
+                    routed: token.routed,
+                }),
+        );
+    }
+    fighters
+}
+
+/// Есть ли у игрока в бою недрогнувший отряд одного из видов (`bastion` — бастион).
+pub(crate) fn meets_requisite(
+    content: &Content,
+    state: &GameState,
+    combat: &Combat,
+    seat: Seat,
+    kinds: &[String],
+) -> bool {
+    let bastion = kinds
+        .iter()
+        .any(|kind| kind == crate::content::BASTION_REQUISITE)
+        && !bastions(state, combat.area, seat).is_empty();
+    bastion
+        || fighters(content, state, combat, seat)
+            .iter()
+            .any(|fighter| !fighter.routed && kinds.contains(&fighter.kind))
+}

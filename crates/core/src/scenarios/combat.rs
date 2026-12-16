@@ -903,25 +903,36 @@ fn hidden_card_choice_is_simultaneous_and_revealed_attacker_first() {
     let watcher = scenario.unit(WARDENS, "watcher", osselun);
     scenario.unit(CHOIR, "novice", ioskara);
     scenario.give(WARDENS, AssetKind::Reinforcement, 1);
+    scenario.combat_deck(
+        WARDENS,
+        &["undying_lantern", "enamel_bulwark", "enamel_bulwark"],
+    );
+    scenario.combat_deck(CHOIR, &["throng_masks"]);
     scenario.script_dice("d");
     scenario.script_dice("d");
+    scenario.script_dice("m");
     scenario.advance(WARDENS, ioskara, &[watcher]);
     let card = |id: &str| CombatCardId(id.into());
-    // Колод ещё нет (этап M1b): руки кладутся прямо в состояние боя.
-    let combat = scenario.state_mut().combat.as_mut().unwrap();
-    combat.attacker.hand = vec![card("a"), card("a"), card("b")];
-    combat.defender.hand = vec![card("c")];
     scenario.play(WARDENS, Command::Reinforce { count: 0 });
 
     assert_eq!(scenario.pending().requests().len(), 2);
     assert_eq!(
         scenario.options(WARDENS),
         [
-            Command::PlayCombatCard { card: card("a") },
-            Command::PlayCombatCard { card: card("b") }
+            Command::PlayCombatCard {
+                card: card("enamel_bulwark")
+            },
+            Command::PlayCombatCard {
+                card: card("undying_lantern")
+            }
         ]
     );
-    let events = scenario.play(CHOIR, Command::PlayCombatCard { card: card("c") });
+    let events = scenario.play(
+        CHOIR,
+        Command::PlayCombatCard {
+            card: card("throng_masks"),
+        },
+    );
     assert!(
         crate::event::visible_to(&events, WARDENS)
             .iter()
@@ -940,11 +951,16 @@ fn hidden_card_choice_is_simultaneous_and_revealed_attacker_first() {
     assert_eq!(spectator.defender.own_chosen_card, None);
     assert!(spectator.defender.card_chosen);
     let mine = scenario.game.view(CHOIR).combat.unwrap();
-    assert_eq!(mine.defender.own_chosen_card, Some(card("c")));
+    assert_eq!(mine.defender.own_chosen_card, Some(card("throng_masks")));
     assert!(!mine.attacker.card_chosen);
     assert_eq!(mine.attacker.hand, None);
 
-    let events = kinds(&scenario.play(WARDENS, Command::PlayCombatCard { card: card("a") }));
+    let events = kinds(&scenario.play(
+        WARDENS,
+        Command::PlayCombatCard {
+            card: card("enamel_bulwark"),
+        },
+    ));
     let revealed: Vec<_> = events
         .iter()
         .filter_map(|e| match e {
@@ -958,7 +974,10 @@ fn hidden_card_choice_is_simultaneous_and_revealed_attacker_first() {
     let combat = scenario.state().combat().unwrap();
     assert_eq!(combat.attacker.played.len(), 1);
     assert_eq!(combat.defender.played.len(), 1);
-    assert_eq!(combat.attacker.hand, [card("a"), card("b")]);
+    assert_eq!(
+        combat.attacker.hand,
+        [card("enamel_bulwark"), card("undying_lantern")]
+    );
 }
 
 #[test]

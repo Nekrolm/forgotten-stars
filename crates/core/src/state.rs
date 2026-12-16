@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use serde::{Deserialize, Serialize};
 
 use crate::board::{AreaId, Board, Border, SystemId};
-use crate::combat::{Combat, CombatSetup};
+use crate::combat::{Combat, CombatCardId, CombatSetup};
 use crate::content::EventCardId;
 #[cfg(test)]
 use crate::dice::Face;
@@ -37,9 +37,17 @@ pub struct PlayerState {
     /// Колода карт событий: последняя карта сверху. Порядок скрыт от всех, в вид партии
     /// попадает только размер. Карты, взятые в фазе обновления, лежат в шаге розыгрыша.
     pub(crate) event_deck: Vec<EventCardId>,
+    /// Боевая колода: последняя карта сверху. Порядок и состав скрыты от всех, в вид партии
+    /// попадает только размер. Карты, взятые в бой, лежат в `GameState::combat`.
+    pub(crate) combat_deck: Vec<CombatCardId>,
 }
 
 impl PlayerState {
+    /// Сколько карт в боевой колоде.
+    pub fn combat_deck_size(&self) -> usize {
+        self.combat_deck.len()
+    }
+
     /// Сколько карт в колоде событий.
     pub fn event_deck_size(&self) -> usize {
         self.event_deck.len()
