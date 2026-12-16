@@ -84,7 +84,7 @@ func show_world(world_area: int, view: Dictionary, names: Names) -> void:
 			row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			row.add_theme_constant_override("separation", 4)
 			var seat := int(token["owner"])
-			row.add_child(Glyph.make("objective", 14.0, _color(view, seat).lightened(0.3)))
+			row.add_child(Icons.resource("objective", 14.0, _color(view, seat).lightened(0.3)))
 			row.add_child(_label(Texts.fmt("ui.objective_of", {"who": names.faction(seat)}), 13, DIM))
 			column.add_child(row)
 
@@ -182,7 +182,7 @@ func _process(_delta: float) -> void:
 
 
 func _stat(row: HBoxContainer, glyph: String, text: String) -> void:
-	row.add_child(Glyph.make(glyph, 15.0))
+	row.add_child(Icons.resource(glyph, 15.0))
 	row.add_child(_label(text, 14, Color(0.9, 0.92, 0.96)))
 
 

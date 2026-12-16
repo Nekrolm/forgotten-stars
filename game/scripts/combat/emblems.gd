@@ -15,34 +15,34 @@ const IMAGE_EXTENSIONS := ["png", "svg", "webp"]
 
 
 static func make(faction: String, color: Color) -> Node3D:
-	for extension: String in MODEL_EXTENSIONS:
-		var path := "%s%s.%s" % [DIR, faction, extension]
-		if ResourceLoader.exists(path):
-			var scene := load(path) as PackedScene
-			if scene != null:
-				var model := scene.instantiate() as Node3D
-				Models.paint(model, color)
-				var box := Models.measure(model)
-				var factor := HEIGHT / maxf(box.size.y, 0.01)
-				model.scale = Vector3.ONE * factor
-				model.position = -box.get_center() * factor
-				var holder := Node3D.new()
-				holder.add_child(model)
-				return holder
-	for extension: String in IMAGE_EXTENSIONS:
-		var path := "%s%s.%s" % [DIR, faction, extension]
-		if ResourceLoader.exists(path):
-			var texture := load(path) as Texture2D
-			if texture != null:
-				var sprite := Sprite3D.new()
-				sprite.texture = texture
-				sprite.pixel_size = HEIGHT / float(maxi(texture.get_height(), 1))
-				sprite.shaded = false
-				sprite.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
-				var holder := Node3D.new()
-				holder.add_child(sprite)
-				return holder
+	var model := Assets.instantiate("emblems/" + faction)
+	if model != null:
+		Models.paint(model, color)
+		var box := Models.measure(model)
+		var factor := HEIGHT / maxf(box.size.y, 0.01)
+		model.scale = Vector3.ONE * factor
+		model.position = -box.get_center() * factor
+		Models.play_idle(model)
+		var holder := Node3D.new()
+		holder.add_child(model)
+		return holder
+	var texture := image(faction)
+	if texture != null:
+		var sprite := Sprite3D.new()
+		sprite.texture = texture
+		sprite.pixel_size = HEIGHT / float(maxi(texture.get_height(), 1))
+		sprite.shaded = false
+		sprite.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
+		var holder := Node3D.new()
+		holder.add_child(sprite)
+		return holder
 	return _procedural(faction, color)
+
+
+## Плоская эмблема фракции (`emblems/<faction>.png|svg|webp`) или `null`: её показывают
+## и двумерные места интерфейса (итог партии, экран новой игры).
+static func image(faction: String) -> Texture2D:
+	return Assets.texture("emblems/" + faction)
 
 
 static func _procedural(faction: String, color: Color) -> Node3D:

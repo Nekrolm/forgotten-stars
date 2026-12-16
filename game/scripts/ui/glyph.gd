@@ -1,12 +1,14 @@
 class_name Glyph
 extends Control
-## Простой значок из фигур вместо будущих картинок (M6): жетоны ресурсов, отряды, постройки,
+## Простой значок из фигур, пока художник не положил картинку: жетоны ресурсов, отряды, постройки,
 ## цель, вместимость, доход. Форма задаётся видом (`kind`), цвет — цветом фракции или
 ## своим цветом вида.
 ##
 ## Виды: `forge`, `cache`, `reinforcement`, `any` (жетоны и значки ресурсов мира),
 ## `ground`, `ship` (отряды), `bastion`, `city`, `factory` (постройки), `objective`,
-## `capacity`, `materiel`, `dot` (метка цвета).
+## `capacity`, `materiel`, `command`, `income`, `dot` (метка цвета), виды приказов
+## (`advance`, `deploy`, `dominate`, `strategize`). Обычно значок берут через [Icons]:
+## там картинка художника заменяет заглушку.
 
 const COLORS := {
 	"forge": Color(0.95, 0.55, 0.25),
@@ -16,6 +18,8 @@ const COLORS := {
 	"objective": Color(1.0, 0.85, 0.3),
 	"capacity": Color(0.8, 0.84, 0.92),
 	"materiel": Color(0.95, 0.8, 0.35),
+	"command": Color(0.8, 0.84, 0.92),
+	"income": Color(0.95, 0.8, 0.35),
 }
 
 @export var kind := "capacity":
@@ -97,6 +101,26 @@ func _draw() -> void:
 			draw_colored_polygon(PackedVector2Array([c + Vector2(-r, 0), c + Vector2(-r, -r * 0.5),
 				c + Vector2(0, 0), c + Vector2(0, -r * 0.5), c + Vector2(r, 0)]), tint)
 			draw_rect(Rect2(c + Vector2(r * 0.55, -r), Vector2(r * 0.3, r)), tint)
+		"advance", "deploy", "dominate", "strategize":
+			# Виды приказов: те же значки, что на жетонах ([OrderToken]).
+			var origin := c - Vector2(side, side) * 0.5
+			for polygon: PackedVector2Array in OrderToken.symbol(kind):
+				var points := PackedVector2Array()
+				for point in polygon:
+					points.append(origin + point * side)
+				draw_colored_polygon(points, tint)
+		"command":
+			# Командование: три шеврона-ступени.
+			for i in 3:
+				var y := c.y + r * 0.55 - i * r * 0.55
+				draw_polyline(PackedVector2Array([Vector2(c.x - r * 0.8, y + r * 0.3), Vector2(c.x, y - r * 0.1),
+					Vector2(c.x + r * 0.8, y + r * 0.3)]), tint, maxf(1.5, side / 9.0))
+		"income":
+			# Доход: монета со стрелкой вверх.
+			draw_circle(c + Vector2(-r * 0.15, r * 0.15), r * 0.7, tint)
+			draw_circle(c + Vector2(-r * 0.15, r * 0.15), r * 0.38, dark)
+			draw_colored_polygon(PackedVector2Array([c + Vector2(r * 0.6, -r), c + Vector2(r, -r * 0.45),
+				c + Vector2(r * 0.2, -r * 0.45)]), tint)
 		"objective":
 			# Цель: треугольник вершиной вниз, как маркер на карте.
 			draw_colored_polygon(PackedVector2Array([c + Vector2(-r, -r * 0.7), c + Vector2(r, -r * 0.7),

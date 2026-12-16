@@ -75,7 +75,6 @@ const SPOT_COLOR := Color(0.25, 0.27, 0.33)
 
 var view: Dictionary = {}
 var names: Names
-static var _mark_meshes: Dictionary = {}
 
 var _board_key := ""
 var _areas: Dictionary = {}
@@ -472,13 +471,9 @@ func _build_world(node: Node3D, id: int, def: Dictionary) -> void:
 	owner_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	node.add_child(owner_ring)
 
-	var objective := MeshInstance3D.new()
+	var objective := Tokens.objective(0.6, NEUTRAL_COLOR)
 	objective.name = "Objective"
-	var prism := PrismMesh.new()
-	prism.size = Vector3(0.55, 0.6, 0.55)
-	objective.mesh = prism
 	objective.position.y = radius * 2.0 + 0.95
-	objective.rotation_degrees.x = 180.0
 	objective.visible = false
 	node.add_child(objective)
 
@@ -559,6 +554,12 @@ func _sync_storms() -> void:
 		else:
 			node.position = Vector3(x * PITCH, 0.0, (y - 0.5) * PITCH)
 		_storms_root.add_child(node)
+		# Модель шторма художника, если она есть, иначе своя «завеса».
+		var model := Tokens.storm(TILE)
+		if model != null:
+			model.name = "Model"
+			node.add_child(model)
+			continue
 		# Объём стены — несколько перекрещенных слоёв с бегущим шумом; ядро ярче.
 		for layer in 3:
 			var sheet := MeshInstance3D.new()
@@ -600,11 +601,10 @@ func _sync_areas() -> void:
 			color = faction_color(int(owners[0]))
 		ring.material_override = _flat(color)
 		summary.modulate = color.lightened(0.4) if owners.size() == 1 else Color(0.85, 0.87, 0.9)
-		var objective := node.get_node("Objective") as MeshInstance3D
+		var objective := node.get_node("Objective") as Node3D
 		objective.visible = objectives.has(id)
 		if objective.visible:
-			var material := _flat(faction_color(objectives[id]).lightened(0.25))
-			objective.material_override = material
+			Tokens.paint_objective(objective, faction_color(objectives[id]).lightened(0.25))
 
 
 func _sync_orders() -> void:
@@ -628,21 +628,14 @@ func _sync_orders() -> void:
 		var tokens: Array = stack["tokens"]
 		for index in tokens.size():
 			var token: Dictionary = tokens[index]
-			var disc := MeshInstance3D.new()
+			var kind: Variant = token.get("kind")
+			# Жетон в стопке лежит лицом вниз: рубашка со знаком фракции ([Tokens]).
+			var disc := Tokens.order_back(_faction_of(int(token["owner"])), faction_color(int(token["owner"])),
+				String(kind) if kind != null else "")
 			disc.name = "Token_%d" % index
-			var mesh := CylinderMesh.new()
-			mesh.top_radius = 0.55
-			mesh.bottom_radius = 0.6
-			mesh.height = 0.16
-			disc.mesh = mesh
-			disc.position.y = 0.15 + 0.19 * index
-			var material := StandardMaterial3D.new()
-			material.albedo_color = faction_color(int(token["owner"])).darkened(0.15)
-			material.metallic = 0.4
-			disc.material_override = material
+			disc.position.y = 0.07 + 0.19 * index
 			orders.add_child(disc)
-			disc.add_child(token_mark(_faction_of(int(token["owner"])), material.albedo_color))
-			if token.get("kind") != null:
+			if kind != null:
 				var label := Label3D.new()
 				label.name = "Face"
 				label.text = tr("order." + String(token["kind"]))
@@ -653,7 +646,7 @@ func _sync_orders() -> void:
 				label.outline_size = 12
 				label.modulate = HIGHLIGHT_COLOR
 				label.no_depth_test = true
-				label.position.y = 0.7
+				label.position.y = 0.78
 				label.visible = _face_systems.has(int(stack["system"])) \
 					or (_hover.get("type") == "stack" and int(_hover["id"]) == int(stack["system"]))
 				disc.add_child(label)
@@ -662,17 +655,8 @@ func _sync_orders() -> void:
 
 ## Знак фракции на жетоне приказа: цвет — не единственный признак владельца.
 static func token_mark(faction: String, color: Color) -> MeshInstance3D:
-	var mark := MeshInstance3D.new()
-	mark.name = "Mark"
-	if not _mark_meshes.has(faction):
-		_mark_meshes[faction] = FactionMark.mesh(faction, 0.3, 0.04)
-	mark.mesh = _mark_meshes[faction]
+	var mark := Tokens.faction_mark(faction, color)
 	mark.position.y = 0.08
-	var material := StandardMaterial3D.new()
-	material.albedo_color = color.lightened(0.55)
-	material.cull_mode = BaseMaterial3D.CULL_DISABLED
-	material.metallic = 0.3
-	mark.material_override = material
 	return mark
 
 
@@ -740,7 +724,7 @@ func _sync_pieces(instant: bool) -> void:
 				if node != null:
 					node.free()
 				node = Models.structure(id, String(structure["kind"]),
-					faction_color(int(structure["owner"])))
+					faction_color(int(structure["owner"])), _faction_of(int(structure["owner"])))
 				node.set_meta("owner", int(structure["owner"]))
 				_pieces_root.add_child(node)
 				_structures[id] = node

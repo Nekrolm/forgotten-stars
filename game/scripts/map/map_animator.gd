@@ -197,20 +197,11 @@ static func path_point(points: Array, t: float) -> Vector3:
 		+ (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * t3)
 
 
-func _token_mesh(seat: int) -> MeshInstance3D:
-	var disc := MeshInstance3D.new()
-	var mesh := CylinderMesh.new()
-	mesh.top_radius = 0.55
-	mesh.bottom_radius = 0.6
-	mesh.height = 0.16
-	disc.mesh = mesh
-	var material := StandardMaterial3D.new()
-	material.albedo_color = _color(seat).darkened(TOKEN_COLOR_DARKEN)
-	material.metallic = 0.4
-	disc.material_override = material
-	disc.add_child(SectorMap.token_mark(_faction(seat), material.albedo_color))
-	disc.scale = Vector3.ONE * 1.4
-	return disc
+## Летящий жетон приказа: та же рубашка, что в стопке ([Tokens]).
+func _token_mesh(seat: int) -> Node3D:
+	var token := Tokens.order_back(_faction(seat), _color(seat))
+	token.scale = Vector3.ONE * 1.4
+	return token
 
 
 func _glow_material(color: Color, energy := 2.5) -> StandardMaterial3D:
@@ -417,7 +408,7 @@ func _anim_token_fly_in(event: Dictionary, duration: float) -> void:
 	var node := map.system_node(system)
 	if node == null:
 		return
-	var land := node.global_position + Vector3(0, 0.15 + 0.19 * _stack_size(system), 0)
+	var land := node.global_position + Vector3(0, 0.07 + 0.19 * _stack_size(system), 0)
 	var camera := map.rig.camera
 	var depth := camera.global_position.distance_to(land) * 0.45
 	var start := _world_at(hud.tray_point(seat), depth)
@@ -440,8 +431,9 @@ func _anim_token_fly_in(event: Dictionary, duration: float) -> void:
 	_until_view.append(token)
 
 
-## Раскрытие: верхний жетон подпрыгивает и переворачивается (вид приказа подписан на самом
-## жетоне).
+## Раскрытие: верхний жетон подпрыгивает и переворачивается. Если у художника есть модель
+## лица приказа (`tokens/order_<kind>`), жетон ложится лицом вверх; иначе делает полный
+## оборот (вид приказа подписан на самом жетоне).
 func _anim_token_flip(event: Dictionary, duration: float) -> void:
 	var token := _top_token(int(event["system"]))
 	if token == null:
@@ -449,13 +441,33 @@ func _anim_token_flip(event: Dictionary, duration: float) -> void:
 	var rest := token.position
 	_final(token, "position", rest)
 	_final(token, "rotation", Vector3.ZERO)
+	var face := Tokens.order_face(String(event.get("kind", "")), _color(int(event["seat"])))
+	if face != null:
+		# Лицо вверх ногами на месте рубашки: после поворота на пол-оборота оно сверху,
+		# а рубашка со знаком к этому моменту прячется.
+		var holder := Node3D.new()
+		holder.name = "FaceModel"
+		holder.rotation.x = PI
+		holder.position.y = Tokens.ORDER_THICKNESS
+		holder.visible = false
+		holder.add_child(face)
+		token.add_child(holder)
 	var tween := _tween_on(token)
 	tween.tween_property(token, "position:y", rest.y + 0.9, duration * 0.3).set_trans(Tween.TRANS_QUAD) \
 		.set_ease(Tween.EASE_OUT)
 	tween.parallel().tween_property(token, "rotation:x", PI, duration * 0.45)
-	tween.tween_property(token, "rotation:x", TAU, duration * 0.25)
-	tween.parallel().tween_property(token, "position:y", rest.y, duration * 0.25).set_trans(Tween.TRANS_BOUNCE) \
-		.set_ease(Tween.EASE_OUT)
+	if face != null:
+		tween.parallel().tween_callback(func() -> void:
+			if not is_instance_valid(token):
+				return
+			for child in token.get_children():
+				if child is Node3D and child.name in [&"Body", &"Mark"]:
+					(child as Node3D).visible = false
+			(token.get_node("FaceModel") as Node3D).visible = true).set_delay(duration * 0.22)
+	if face == null:
+		tween.tween_property(token, "rotation:x", TAU, duration * 0.25)
+	tween.parallel().tween_property(token, "position:y", rest.y + (Tokens.ORDER_THICKNESS if face != null else 0.0),
+		duration * 0.25).set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
 
 
 ## Жетон уходит на колоду событий: с карты в интерфейс, к строке приказов игрока.

@@ -2,7 +2,8 @@ class_name ArenaProps
 extends RefCounted
 ## Детали арены: камни, руины, траншеи, укрепления, здания фона, обломки.
 ##
-## Деталь с именем `name` ищется в `res://assets/models/arena/<name>.glb` (`.gltf`,
+## Деталь с именем `name` ищется в `res://assets/models/arena/<faction>/<name>.glb` (своя
+## у фракции владельца, для укреплений бастиона), затем в `arena/<name>.glb` (`.gltf`,
 ## `.tscn`); если файла нет, строится заглушка из примитивов. Начало координат детали —
 ## центр основания, +Y вверх, масштаб в метрах арены (пехотинец около 1,3 м). Материалы
 ## с именем `faction` перекрашиваются в цвет владельца (стены и башни бастиона), `glow` —
@@ -22,18 +23,34 @@ const NAMES := ["rock_a", "rock_b", "wall_ruin", "trench_straight", "sandbags", 
 static var _materials: Dictionary = {}
 
 
+## Пути поиска детали по порядку: своя у фракции, общая.
+static func paths(prop: String, faction_id := "") -> Array:
+	var result: Array = []
+	if not faction_id.is_empty():
+		result.append("models/arena/%s/%s" % [faction_id, prop])
+	result.append("models/arena/" + prop)
+	return result
+
+
+## Есть ли файл детали (своей у фракции или общей).
+static func has_file(prop: String, faction_id := "") -> bool:
+	for relative: String in paths(prop, faction_id):
+		if not Assets.find(relative, Assets.SCENE_EXTENSIONS).is_empty():
+			return true
+	return false
+
+
 ## Деталь арены: модель из файла или заглушка. `tint` — цвет камня или стен,
 ## `faction` — цвет владельца (для бастиона), `rng` — разброс формы заглушки.
-static func make(prop: String, rng: RandomNumberGenerator, tint: Color, faction := Color(0.5, 0.5, 0.5)) -> Node3D:
-	for extension: String in Models.EXTENSIONS:
-		var path := "%s%s.%s" % [DIR, prop, extension]
-		if ResourceLoader.exists(path):
-			var scene := load(path) as PackedScene
-			if scene != null:
-				var node := scene.instantiate() as Node3D
-				node.name = prop
-				Models.paint(node, faction)
-				return node
+## `faction_id` — фракция владельца: сначала ищется её своя деталь
+## (`arena/<faction>/<name>`), затем общая (`arena/<name>`).
+static func make(prop: String, rng: RandomNumberGenerator, tint: Color, faction := Color(0.5, 0.5, 0.5),
+		faction_id := "") -> Node3D:
+	var node := Assets.instantiate(paths(prop, faction_id))
+	if node != null:
+		node.name = prop
+		Models.paint(node, faction)
+		return node
 	var root := Node3D.new()
 	root.name = prop
 	match prop:

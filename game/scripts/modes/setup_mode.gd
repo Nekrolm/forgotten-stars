@@ -263,12 +263,12 @@ func _show_forces() -> void:
 	for kind: String in units:
 		if int(units[kind]) > 0:
 			_add_item_button("unit:" + kind, ctx.names.unit_kind(kind), int(units[kind]),
-				Glyph.make(_unit_class(kind), 18.0, color), available)
+				Icons.unit(kind, _unit_class(kind), 18.0, color), available)
 	var structures: Dictionary = hand.get("structures", {})
 	for kind: String in structures:
 		if int(structures[kind]) > 0:
 			_add_item_button("structure:" + kind, tr("structure." + kind), int(structures[kind]),
-				Glyph.make(kind, 18.0, color), available)
+				Icons.structure(kind, 18.0, color), available)
 	if not available.has(_item):
 		_item = ""
 	if _item.is_empty() and available.size() == 1:
@@ -365,7 +365,7 @@ func _show_objectives() -> void:
 			continue
 		var color := ctx.map.faction_color(owner).lightened(0.3)
 		_add_item_button("objective:%d" % owner, ctx.names.faction(owner), count,
-			Glyph.make("objective", 18.0, color), available)
+			Icons.resource("objective", 18.0, color), available)
 	if not available.has(_item):
 		_item = ""
 	if _item.is_empty() and available.size() == 1:

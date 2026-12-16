@@ -6,14 +6,17 @@ extends Node3D
 ## и ложится нужной гранью вверх; физика ничего не решает. Кубик — узел `Die_<n>` внутри
 ## `Side_0` (левая сторона) или `Side_1` (правая) с дочерним `Body`. Готовую модель
 ## кубика можно положить в `res://assets/models/dice/die.glb`: её грани должны лежать
-## как в [constant LAYOUT] (направление → грань), начало координат — центр кубика, ребро
-## [constant DIE_SIZE]. Без модели кубик — скруглённый куб со значками граней
+## как в [constant LAYOUT] (направление в осях модели → грань: +Y, +X, −Z — атака,
+## −Y, −X — защита, +Z — боевой дух; таблица в `docs/client.md`), начало координат —
+## центр кубика; размер приводится к ребру [constant DIE_SIZE] по габаритам. Без модели
+## кубик — скруглённый куб со значками граней
 ## (атака — треугольник, защита — квадрат, дух — круг; цвета [constant FaceIcon.COLORS]).
 ## Боевые жетоны — фишки `Chips_<side>/Chip_<грань>_<n>` у внешнего края половины.
 ##
 ## Лоток живёт в своих единицах (ребро кубика 0,46); арена увеличивает его целиком.
 
 const MODEL_PATH := "res://assets/models/dice/die.glb"
+const MODEL_RELATIVE := "models/dice/die"
 const DIE_SIZE := 0.46
 const SPACING := 0.6
 const PER_ROW := 4
@@ -320,8 +323,17 @@ func _make_die(index: int) -> Node3D:
 static func make_die() -> Node3D:
 	var die := Node3D.new()
 	var body: Node3D
-	if ResourceLoader.exists(MODEL_PATH):
-		body = (load(MODEL_PATH) as PackedScene).instantiate() as Node3D
+	var model := Assets.instantiate(MODEL_RELATIVE)
+	if model != null:
+		# Модель приводится к ребру [constant DIE_SIZE] и ставится центром в начало
+		# координат; поворачивается узел `Body`, поэтому модель лежит в нём.
+		var box := Models.measure(model)
+		var factor := DIE_SIZE / maxf(maxf(box.size.x, box.size.y), maxf(box.size.z, 0.01))
+		model.scale = Vector3.ONE * factor
+		model.position = -box.get_center() * factor
+		model.name = "Model"
+		body = Node3D.new()
+		body.add_child(model)
 	else:
 		body = build_body()
 	body.name = "Body"

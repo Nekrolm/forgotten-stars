@@ -156,10 +156,15 @@ func _arena_builds(on_world: bool) -> void:
 			var level := int(levels[String(member["kind"])])
 			var model := figure.get_node("Member_0") as Node3D
 			var box := Models.measure(model)
-			var size := box.size.y * model.scale.y if on_world else maxf(box.size.z, box.size.x) * model.scale.x
+			# Размер для приведения: высота, у низкой длинной машины — с учётом длины.
+			var size := Models.size_for_fit(model, not on_world) * model.scale.x
 			var want: float = CombatArena.GROUND_HEIGHTS[level] if on_world else CombatArena.SHIP_LENGTHS[level]
 			if absf(size - want) > want * 0.05:
 				failures.append("%s %s is %.2f m, not %.2f m" % [label, member["kind"], size, want])
+			if on_world and box.size.y * model.scale.y > want * 1.05:
+				failures.append("world %s is taller than its level" % member["kind"])
+			if on_world and maxf(box.size.x, box.size.z) * model.scale.x > CombatArena.GROUND_WIDTH[level] * 1.05:
+				failures.append("world %s is longer than its column" % member["kind"])
 			var point := arena.screen_point(key)
 			var picked := arena.pick(point)
 			if picked.get("type") != "unit" or int(picked.get("id", -1)) != int(key.get_slice(":", 1)):

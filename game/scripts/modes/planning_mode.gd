@@ -29,6 +29,8 @@ func show() -> void:
 		button.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 		ModeBar.style_toggle(button)
 		button.text = "%s  ×%d" % [ctx.names.order(kind), count]
+		button.icon = OrderToken.texture(kind, 22)
+		button.expand_icon = false
 		button.custom_minimum_size = Vector2(150, 40)
 		var usable := available.has(kind)
 		button.disabled = not usable
