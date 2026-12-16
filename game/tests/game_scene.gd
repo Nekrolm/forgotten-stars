@@ -230,7 +230,7 @@ func _check_rare_modes(game: Node, client: GameClient) -> void:
 	var others := []
 	for seat in view["players"].size():
 		if seat != human:
-			others.append({"command": "choose_player", "seat": seat})
+			others.append({"command": "choose_player", "player": seat})
 	var assets := [{"command": "choose_asset", "kind": "materiel"},
 		{"command": "choose_asset", "kind": "cache"}]
 	var own := []

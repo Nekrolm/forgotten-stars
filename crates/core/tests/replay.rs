@@ -181,3 +181,20 @@ fn session_rejects_wrong_number_of_participants() {
     let config = GameConfig::new(1, "duel", &["wardens", "choir"]);
     assert!(Session::start(content(), config, vec![Controller::External]).is_err());
 }
+
+/// Поля команды не совпадают с полями записи журнала: команда с местом-целью
+/// (`choose_player`) записывается и читается обратно.
+#[test]
+fn a_logged_command_with_a_target_seat_round_trips() {
+    use stars_core::session::LoggedCommand;
+    let logged = LoggedCommand {
+        seat: Seat(2),
+        command: Command::ChoosePlayer { seat: Seat(3) },
+    };
+    let json = serde_json::to_string(&logged).unwrap();
+    assert_eq!(json, r#"{"seat":2,"command":"choose_player","player":3}"#);
+    assert_eq!(
+        serde_json::from_str::<LoggedCommand>(&json).unwrap(),
+        logged
+    );
+}
