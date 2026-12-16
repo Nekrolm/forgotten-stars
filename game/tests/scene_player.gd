@@ -1,0 +1,138 @@
+class_name ScenePlayer
+extends RefCounted
+## «Игрок» для тестов экрана партии: играет партию щелчками через режимы взаимодействия.
+##
+## На каждом шаге выбирается случайная цель из тех, что режим сейчас предлагает
+## (`InteractionMode.targets`): область, отряд, стопка, метка шторма, кубик, жетон
+## подкрепления, постройка или кнопка (полосы или руки карт) — то же, что сделал бы щелчок
+## мышью. Общая панель решения в обычной партии не нужна: если она открылась, это ошибка.
+## Помнит, какие виды решений и какие формы вопросов способностей карт дошли до человека
+## и на каком месте он сидел.
+
+const MAX_FRAMES := 40000
+## Сколько кадров подряд режим может не предлагать целей, пока ждёт ответа ядра.
+const MAX_IDLE := 200
+const STEP_KINDS := ["move_ships", "move_ground_units", "deploy_units", "deploy_structure"]
+
+var failures: Array[String] = []
+## Вид решения → места человека, до которых он дошёл.
+var kinds := {}
+## Команды в вопросах способностей боевых карт (`card_ability`): какие формы встретились.
+var ability_shapes := {}
+## Кто показал запросы каждого вида: имя режима или `panel`.
+var handled := {}
+var restarts := 0
+## Пробовать «Начать заново» (по разу за партию).
+var try_restart := true
+## Остановиться на первом запросе этого вида и сохранить партию в [member saved].
+var save_at := ""
+var saved := ""
+var saved_kind := ""
+
+
+## Сыграть партию до конца (или до `until`, если он вернёт `true`). Возвращает число
+## действий. `game` — уже созданный и добавленный в дерево экран партии.
+func play(tree: SceneTree, game: Node, rng_seed: int, until := Callable()) -> int:
+	var client: GameClient = game.get_node("GameClient")
+	var hud: Hud = game.get_node("Hud")
+	var panel := hud.decision_panel
+	var game_over := hud.get_node("%GameOver") as Control
+	var rng := RandomNumberGenerator.new()
+	rng.seed = rng_seed
+	var seat := client.human_seat()
+	var actions := 0
+	var idle := 0
+	var order_start_units := ""
+	var restart_pending := ""
+	var last_request := {}
+	var restarted := false
+	for frame in MAX_FRAMES:
+		await tree.process_frame
+		client.queue.skip()
+		if game_over.visible:
+			break
+		if until.is_valid() and until.call():
+			break
+		if client.request.is_empty():
+			continue
+		var request := client.request
+		var kind := String(request["decision"])
+		if request != last_request:
+			last_request = request
+			if not kinds.has(kind):
+				kinds[kind] = []
+			if not kinds[kind].has(seat):
+				kinds[kind].append(seat)
+			if kind == "card_ability":
+				for option: Dictionary in request["options"]:
+					ability_shapes[String(option["command"])] = true
+			if kind in STEP_KINDS and not client.can_restart_order:
+				order_start_units = units_key(client.view)
+			if not restart_pending.is_empty():
+				if units_key(client.view) != restart_pending:
+					failures.append("restart did not return the pieces to the start of the order")
+				restart_pending = ""
+			if kind == save_at and saved.is_empty():
+				saved = client.session.save()
+				saved_kind = kind
+		if panel.visible:
+			failures.append("the fallback decision panel opened for %s" % kind)
+			break
+		var mode: InteractionMode = game.current_mode
+		if mode == null or not mode.is_ready():
+			idle += 1
+			if idle > MAX_IDLE:
+				failures.append("no mode answers %s" % kind)
+				break
+			continue
+		if not hud.mode_bar.visible:
+			failures.append("mode bar hidden for %s" % kind)
+		if try_restart and not restarted and client.can_restart_order and rng.randf() < 0.5:
+			var restart := _restart_button(hud)
+			if restart == null:
+				failures.append("restart is allowed but has no button in %s" % kind)
+			else:
+				restarted = true
+				restarts += 1
+				restart_pending = order_start_units
+				restart.pressed.emit()
+				continue
+		var targets := mode.targets()
+		if targets.is_empty():
+			idle += 1
+			if idle > MAX_IDLE:
+				failures.append("mode %s offers nothing for %s" % [mode.mode_name(), kind])
+				break
+			continue
+		idle = 0
+		var target: Dictionary = targets[rng.randi_range(0, targets.size() - 1)]
+		# Приказы чаще исполняются, чем откладываются: так партия доходит до большего
+		# числа решений.
+		if kind == "execute_or_defer" and rng.randf() < 0.8:
+			target = targets[0]
+		if target["type"] == "button":
+			(target["button"] as BaseButton).pressed.emit()
+		else:
+			mode.pick(target)
+		actions += 1
+		if failures.size() > 20:
+			break
+	for kind: String in game.handled:
+		handled[kind] = game.handled[kind]
+	return actions
+
+
+func _restart_button(hud: Hud) -> Button:
+	for button: Button in hud.mode_bar.actions():
+		if button.get_meta("restart", false) and not button.disabled:
+			return button
+	return null
+
+
+## Положение фигур для сравнения: номер, вид и область каждого отряда.
+static func units_key(view: Dictionary) -> String:
+	var parts: Array[String] = []
+	for unit: Dictionary in view["units"]:
+		parts.append("%d:%s:%d" % [int(unit["id"]), unit["kind"], int(unit["area"])])
+	parts.sort()
+	return ",".join(parts)
