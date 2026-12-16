@@ -53,7 +53,7 @@ pub fn check(game: &Game) -> Result<(), Vec<String>> {
     let state = game.state();
     players(content, state, &mut errors);
     pieces(content, state, &mut errors);
-    board(content, state, &mut errors);
+    board(state, &mut errors);
     stack(state, &mut errors);
     pending(game, &mut errors);
     if errors.is_empty() {
@@ -166,6 +166,33 @@ fn players(content: &Content, state: &GameState, errors: &mut Vec<String>) {
             > usize::from(faction.objective_tokens)
         {
             errors.push(format!("{seat:?} has too many objective tokens"));
+        }
+        // Каждый соперник получил по два жетона цели игрока: в подготовке они на руках
+        // или на поле, после неё на поле или собраны.
+        let given = crate::content::OBJECTIVES_PER_OPPONENT * (state.players().len() - 1);
+        let given = given.min(usize::from(faction.objective_tokens));
+        let in_play = on_board + usize::from(player.objectives_collected);
+        match setup_frame(state) {
+            Some(setup) => {
+                let held = setup.held_objectives().get(&seat).copied().unwrap_or(0);
+                let returned = setup
+                    .returned_objectives()
+                    .get(&seat)
+                    .copied()
+                    .map_or(0, usize::from);
+                if in_play + held + returned != given {
+                    errors.push(format!(
+                        "{seat:?} objective tokens: {in_play} in play, {held} held, \
+                         {returned} returned, {given} given"
+                    ));
+                }
+            }
+            None if in_play > given => {
+                errors.push(format!(
+                    "{seat:?} objective tokens: {in_play} in play, {given} given"
+                ));
+            }
+            None => {}
         }
     }
 }
@@ -301,7 +328,7 @@ fn pieces(content: &Content, state: &GameState, errors: &mut Vec<String>) {
     }
 }
 
-fn board(content: &Content, state: &GameState, errors: &mut Vec<String>) {
+fn board(state: &GameState, errors: &mut Vec<String>) {
     let board = state.board();
     let borders = board.borders();
     for storm in board.storms() {
@@ -309,31 +336,74 @@ fn board(content: &Content, state: &GameState, errors: &mut Vec<String>) {
             errors.push(format!("storm off the board at {storm:?}"));
         }
     }
-    let expected = content
-        .setups()
-        .iter()
-        .find(|setup| {
-            let mut factions = setup.factions.clone();
-            factions.sort();
-            let mut playing: Vec<String> =
-                state.players().iter().map(|p| p.faction.clone()).collect();
-            playing.sort();
-            factions == playing
-        })
-        .map(|setup| setup.storms.len());
-    if let Some(expected) = expected
-        && board.storms().len() != expected
-    {
+    let players = state.players().len();
+    let setup = setup_frame(state);
+    // Каждый игрок кладёт один шторм.
+    let storms = board.storms().len();
+    let storms_expected = setup.map_or(players, |frame| frame.storms_placed());
+    if storms != storms_expected {
+        errors.push(format!("{storms} storms, expected {storms_expected}"));
+    }
+    // Системы: каждая выложена один раз, в своей клетке, поле связное и в пределах размера.
+    let systems = board.systems();
+    let expected_systems = players * crate::content::SYSTEMS_PER_PLAYER;
+    let all_placed = setup.is_none_or(|frame| frame.systems_done());
+    if (all_placed && systems.len() != expected_systems) || systems.len() > expected_systems {
         errors.push(format!(
-            "{} storms, expected {expected}",
-            board.storms().len()
+            "{} systems on the board, expected {expected_systems}",
+            systems.len()
         ));
+    }
+    let mut tiles: Vec<&str> = systems.iter().map(|s| s.tile.as_str()).collect();
+    tiles.sort_unstable();
+    tiles.dedup();
+    if tiles.len() != systems.len() {
+        errors.push("a system is placed twice".into());
+    }
+    let mut cells: Vec<_> = systems.iter().map(|s| s.pos).collect();
+    cells.sort();
+    cells.dedup();
+    if cells.len() != systems.len() {
+        errors.push("two systems share a cell".into());
+    }
+    let (short, long) = crate::content::board_limits(players);
+    let (width, height) = board.extent_with(None);
+    if width.min(height) > short || width.max(height) > long {
+        errors.push(format!("board {width}×{height} exceeds {short}×{long}"));
+    }
+    if let Some(first) = systems.first() {
+        let mut reached = vec![first.id];
+        let mut frontier = vec![first.id];
+        while let Some(system) = frontier.pop() {
+            for next in board.adjacent_systems(system) {
+                if !reached.contains(&next) {
+                    reached.push(next);
+                    frontier.push(next);
+                }
+            }
+        }
+        if reached.len() != systems.len() {
+            errors.push("the board is not connected".into());
+        }
+    }
+    for home in systems.iter().filter_map(|s| s.home.as_ref()) {
+        if !state.players().iter().any(|p| &p.faction == home) {
+            errors.push(format!("home system of `{home}`, who does not play"));
+        }
     }
     for moved in state.moved_storms() {
         if !board.has_storm(*moved) {
             errors.push(format!("moved storm {moved:?} is not on the board"));
         }
     }
+}
+
+/// Шаг полной подготовки, если она идёт.
+fn setup_frame(state: &GameState) -> Option<&crate::flow::setup::SetupFrame> {
+    state.stack.iter().find_map(|frame| match frame {
+        Frame::Setup(setup) => Some(setup),
+        _ => None,
+    })
 }
 
 fn stack(state: &GameState, errors: &mut Vec<String>) {
@@ -359,6 +429,7 @@ fn stack(state: &GameState, errors: &mut Vec<String>) {
     let phases: Vec<Phase> = frames
         .iter()
         .filter_map(|frame| match frame {
+            Frame::Setup(_) => Some(Phase::Setup),
             Frame::Planning(_) => Some(Phase::Planning),
             Frame::Operations(_) => Some(Phase::Operations),
             Frame::Refresh(_) => Some(Phase::Refresh),
@@ -419,6 +490,7 @@ fn stack(state: &GameState, errors: &mut Vec<String>) {
         let parent = index.checked_sub(1).map(|i| &frames[i]);
         let fits = match frame {
             Frame::Round(_) => index == 0,
+            Frame::Setup(_) => index == 1,
             Frame::Planning(_) | Frame::Operations(_) | Frame::Refresh(_) => {
                 matches!(parent, Some(Frame::Round(_)))
             }

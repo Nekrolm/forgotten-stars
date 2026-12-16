@@ -25,7 +25,10 @@ pub use faction::{
     BastionDef, DominateAbility, FactionCatalog, FactionDef, MAX_UNIT_LEVEL, ORDER_TOKENS,
     PromotionStep, StartDef, StructureCosts, UnitDef,
 };
-pub use preset::{AreaRef, ForcesDef, ObjectiveDef, SetupDef, StormDef, SystemPlacementDef};
+pub use preset::{
+    AreaRef, ForcesDef, OBJECTIVES_PER_OPPONENT, ObjectiveDef, SYSTEMS_PER_PLAYER, SetupDef,
+    StormDef, SystemPlacementDef, board_limits,
+};
 pub use upgrades::{
     ORDER_UPGRADES_PER_FACTION, OrderUpgradeCatalog, OrderUpgradeDef, OrderUpgradeEffect,
     OrderUpgradeId,
@@ -102,7 +105,7 @@ impl Content {
     ) -> Result<Self, ContentError> {
         let systems = SystemCatalog::from_toml(systems).map_err(ContentError::Systems)?;
         let factions = FactionCatalog::from_toml(factions)?;
-        let setups = preset::parse(setups)?;
+        let mut setups = preset::parse(setups)?;
         for faction in factions.factions() {
             if systems.home_tile(&faction.id).is_none() {
                 return Err(ContentError::Faction {
@@ -111,7 +114,8 @@ impl Content {
                 });
             }
         }
-        for setup in &setups {
+        for setup in &mut setups {
+            preset::complete(setup, &systems, &factions)?;
             preset::validate(setup, &systems, &factions)?;
         }
         let events = EventCatalog::from_toml(events)?;
@@ -164,6 +168,14 @@ impl Content {
 
     pub fn setup(&self, id: &str) -> Option<&SetupDef> {
         self.setups.iter().find(|setup| setup.id == id)
+    }
+
+    /// Готовая раскладка по умолчанию для числа игроков: первая в файле раскладка с таким
+    /// числом фракций.
+    pub fn default_setup(&self, players: usize) -> Option<&SetupDef> {
+        self.setups
+            .iter()
+            .find(|setup| setup.factions.len() == players)
     }
 
     pub fn events(&self) -> &EventCatalog {

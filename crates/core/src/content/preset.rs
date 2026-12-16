@@ -82,6 +82,9 @@ pub struct SetupDef {
     pub factions: Vec<String>,
     #[serde(rename = "system")]
     pub systems: Vec<SystemPlacementDef>,
+    /// Стартовые силы. Фракция без единой записи получает расстановку по умолчанию в своей
+    /// домашней системе, см. [`complete`].
+    #[serde(default)]
     pub forces: Vec<ForcesDef>,
     #[serde(rename = "objective")]
     pub objectives: Vec<ObjectiveDef>,
@@ -147,18 +150,34 @@ impl SetupDef {
         let rename = |faction: &str| swap.get(faction).copied().unwrap_or(faction).to_owned();
         let mut setup = self.clone();
         setup.factions = self.factions.iter().map(|f| rename(f)).collect();
+        // Миры с местом для цели в порядке четвертей после поворота.
+        let slots = |tile: &crate::system::TileDef, side: Side, rotation: u8| -> Vec<String> {
+            let side = tile.side(side).rotated(rotation);
+            side.worlds()
+                .filter(|(_, world)| world.objective)
+                .map(|(_, world)| world.id.clone())
+                .collect()
+        };
+        let mut moved_worlds: BTreeMap<String, String> = BTreeMap::new();
         for placed in &mut setup.systems {
-            let home = systems
-                .tile(&placed.tile)
-                .and_then(|tile| tile.home.clone());
+            let old_tile = systems.tile(&placed.tile);
+            let home = old_tile.and_then(|tile| tile.home.clone());
             if let Some(new) = home.as_deref().and_then(|old| swap.get(old)) {
-                placed.tile = systems
+                let new_tile = systems
                     .home_tile(new)
-                    .ok_or_else(|| format!("no home system of `{new}`"))?
-                    .id
-                    .clone();
+                    .ok_or_else(|| format!("no home system of `{new}`"))?;
+                // Цели на мирах прежней домашней системы переходят на места для целей новой.
+                let before = slots(old_tile.expect("home"), placed.side, placed.rotation);
+                let after = slots(new_tile, Side::A, placed.rotation);
+                moved_worlds.extend(before.into_iter().zip(after));
+                placed.tile = new_tile.id.clone();
                 // Сторона a: так выкладываются домашние системы в готовых раскладках.
                 placed.side = Side::A;
+            }
+        }
+        for objective in &mut setup.objectives {
+            if let Some(world) = moved_worlds.get(&objective.world) {
+                objective.world = world.clone();
             }
         }
         setup
@@ -288,6 +307,56 @@ pub(super) fn parse(text: &str) -> Result<Vec<SetupDef>, ContentError> {
         }
     }
     Ok(file.setup)
+}
+
+/// Дополнить раскладку: фракции без единой записи сил получают расстановку по умолчанию
+/// в своей домашней системе (см. [`starting_forces`]). Раскладке на троих и четверых так
+/// не нужно перечислять силы вручную.
+pub(super) fn complete(
+    setup: &mut SetupDef,
+    systems: &SystemCatalog,
+    factions: &FactionCatalog,
+) -> Result<(), ContentError> {
+    let error = |reason: String| ContentError::Setup {
+        setup: setup.id.clone(),
+        reason,
+    };
+    let missing: Vec<String> = setup
+        .factions
+        .iter()
+        .filter(|faction| !setup.forces.iter().any(|f| &f.faction == *faction))
+        .cloned()
+        .collect();
+    if missing.is_empty() {
+        return Ok(());
+    }
+    for placed in &setup.systems {
+        if systems.tile(&placed.tile).is_none() {
+            return Err(error(format!("unknown tile `{}`", placed.tile)));
+        }
+    }
+    let mut positions = BTreeSet::new();
+    if !setup
+        .systems
+        .iter()
+        .all(|placed| positions.insert((placed.x, placed.y)))
+    {
+        return Err(error("two systems in one cell".into()));
+    }
+    let board = setup.board(systems);
+    let mut added = Vec::new();
+    for id in &missing {
+        let faction = factions
+            .faction(id)
+            .ok_or_else(|| error(format!("unknown faction `{id}`")))?;
+        let tile = &systems
+            .home_tile(id)
+            .ok_or_else(|| error(format!("no home system of `{id}`")))?
+            .id;
+        added.extend(starting_forces(&board, tile, faction).map_err(error)?);
+    }
+    setup.forces.extend(added);
+    Ok(())
 }
 
 pub(super) fn validate(

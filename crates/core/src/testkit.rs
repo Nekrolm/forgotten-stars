@@ -34,6 +34,7 @@ pub fn duel_config() -> GameConfig {
         setup: "duel".into(),
         factions: vec!["wardens".into(), "choir".into()],
         first_player: Some(WARDENS),
+        mode: crate::engine::SetupMode::Preset,
     }
 }
 

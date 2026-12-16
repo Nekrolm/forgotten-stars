@@ -22,6 +22,7 @@ use crate::flow::operations::OperationsFrame;
 use crate::flow::planning::PlanningFrame;
 use crate::flow::refresh::RefreshFrame;
 use crate::flow::round::RoundFrame;
+use crate::flow::setup::SetupFrame;
 use crate::ops::advance::AdvanceFrame;
 use crate::ops::deploy::DeployFrame;
 use crate::ops::dominate::DominateFrame;
@@ -130,6 +131,7 @@ pub(crate) trait Step {
 #[serde(tag = "frame", rename_all = "snake_case")]
 pub(crate) enum Frame {
     Round(RoundFrame),
+    Setup(SetupFrame),
     Planning(PlanningFrame),
     Operations(OperationsFrame),
     Order(OrderFrame),
@@ -154,6 +156,7 @@ macro_rules! dispatch {
     ($self:ident, $frame:ident => $body:expr) => {
         match $self {
             Frame::Round($frame) => $body,
+            Frame::Setup($frame) => $body,
             Frame::Planning($frame) => $body,
             Frame::Operations($frame) => $body,
             Frame::Order($frame) => $body,

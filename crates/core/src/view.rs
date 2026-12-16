@@ -316,6 +316,8 @@ pub struct GameView {
     pub orbital_strike: Option<OrbitalStrike>,
     /// Запрос решения к этому игроку, если он есть.
     pub decision: Option<DecisionRequest>,
+    /// Идущая подготовка партии по полной процедуре: руки игроков, предел поля, чей ход.
+    pub setup: Option<crate::flow::SetupView>,
 }
 
 impl GameView {
@@ -433,6 +435,10 @@ impl GameView {
                 .map(|combat| CombatView::new(content, state, combat, viewer)),
             orbital_strike: state.orbital_strike().cloned(),
             decision: pending.for_seat(viewer).cloned(),
+            setup: state.stack.iter().find_map(|frame| match frame {
+                crate::engine::frame::Frame::Setup(setup) => Some(setup.view(state, content)),
+                _ => None,
+            }),
         }
     }
 }

@@ -15,6 +15,7 @@ use crate::pieces::{StructureId, StructureKind, UnitId};
 use crate::player::Seat;
 use crate::round::Phase;
 use crate::storm::Direction;
+use crate::system::Side;
 use crate::victory::GameResult;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -83,6 +84,8 @@ pub enum PlacementSource {
     CombatCard(CombatCardId),
     /// Улучшение приказа.
     OrderUpgrade(OrderUpgradeId),
+    /// Стартовые силы при подготовке партии.
+    Setup,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -91,6 +94,56 @@ pub enum EventKind {
     GameStarted {
         first_player: Seat,
     },
+    /// Подготовка: игрок получил системы для выкладки — домашнюю и две случайные нейтральные.
+    SystemsDealt {
+        seat: Seat,
+        tiles: Vec<String>,
+    },
+    /// Подготовка: игрок выложил систему стороной `side` вверх с поворотом `rotation`
+    /// (четверти оборота по часовой стрелке) в клетку `x`, `y`.
+    SystemPlaced {
+        seat: Seat,
+        system: SystemId,
+        tile: String,
+        side: Side,
+        rotation: u8,
+        x: u8,
+        y: u8,
+    },
+    /// Подготовка: постройка из стартовых сил поставлена на мир. Отряды стартовых сил
+    /// приходят событием `UnitPlaced` с источником `setup`.
+    StructurePlaced {
+        seat: Seat,
+        structure: StructureId,
+        kind: StructureKind,
+        area: AreaId,
+    },
+    /// Подготовка: игрок `seat` положил жетон цели фракции `owner` на мир.
+    ObjectivePlaced {
+        seat: Seat,
+        owner: Seat,
+        area: AreaId,
+    },
+    /// Подготовка: стартовые силы, которым на последней системе игрока не нашлось места,
+    /// вернулись в запас.
+    ForcesReturned {
+        seat: Seat,
+        units: Vec<String>,
+        structures: Vec<StructureKind>,
+    },
+    /// Подготовка: чужие жетоны целей, которые некуда было положить, ушли из партии.
+    ObjectivesReturned {
+        seat: Seat,
+        owner: Seat,
+        count: u8,
+    },
+    /// Подготовка: игрок положил шторм на сторону системы.
+    StormPlaced {
+        seat: Seat,
+        border: Border,
+    },
+    /// Подготовка закончена, начинается первый раунд.
+    SetupFinished,
     RoundStarted {
         round: u8,
     },

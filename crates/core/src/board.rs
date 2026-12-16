@@ -146,50 +146,81 @@ impl Board {
     /// # Panics
     /// Если две системы лежат в одной клетке. Раскладка проверяется до построения поля.
     pub fn new(placements: &[Placement<'_>]) -> Self {
-        let mut systems = Vec::new();
-        let mut areas = Vec::new();
-        for (index, placement) in placements.iter().enumerate() {
-            assert!(
-                placements[..index]
-                    .iter()
-                    .all(|other| other.pos != placement.pos),
-                "two systems at {:?}",
-                placement.pos
-            );
-            let id = SystemId(u8::try_from(index).expect("too many systems"));
-            let side = placement
-                .tile
-                .side(placement.side)
-                .rotated(placement.rotation);
-            for quadrant in Quadrant::ALL {
-                areas.push(Area {
-                    id: AreaId(u8::try_from(areas.len()).expect("too many areas")),
-                    system: id,
-                    quadrant,
-                    def: side.area(quadrant).clone(),
-                });
-            }
-            systems.push(PlacedSystem {
-                id,
-                tile: placement.tile.id.clone(),
-                side: placement.side,
-                rotation: placement.rotation % 4,
-                pos: placement.pos,
-                home: placement.tile.home.clone(),
-            });
-        }
         let mut board = Board {
-            systems,
-            areas,
+            systems: Vec::new(),
+            areas: Vec::new(),
             links: Vec::new(),
             storms: BTreeSet::new(),
         };
-        board.links = board
+        for placement in placements {
+            board.push_system(placement);
+        }
+        board.relink();
+        board
+    }
+
+    /// Выложить ещё одну систему: так поле растёт во время подготовки партии. Номера уже
+    /// лежащих систем и областей не меняются.
+    ///
+    /// # Panics
+    /// Если клетка уже занята.
+    pub fn add_system(&mut self, placement: &Placement<'_>) -> SystemId {
+        let id = self.push_system(placement);
+        self.relink();
+        id
+    }
+
+    fn push_system(&mut self, placement: &Placement<'_>) -> SystemId {
+        assert!(
+            self.system_at(placement.pos).is_none(),
+            "two systems at {:?}",
+            placement.pos
+        );
+        let id = SystemId(u8::try_from(self.systems.len()).expect("too many systems"));
+        let side = placement
+            .tile
+            .side(placement.side)
+            .rotated(placement.rotation);
+        for quadrant in Quadrant::ALL {
+            self.areas.push(Area {
+                id: AreaId(u8::try_from(self.areas.len()).expect("too many areas")),
+                system: id,
+                quadrant,
+                def: side.area(quadrant).clone(),
+            });
+        }
+        self.systems.push(PlacedSystem {
+            id,
+            tile: placement.tile.id.clone(),
+            side: placement.side,
+            rotation: placement.rotation % 4,
+            pos: placement.pos,
+            home: placement.tile.home.clone(),
+        });
+        id
+    }
+
+    fn relink(&mut self) {
+        self.links = self
             .areas
             .iter()
-            .map(|area| board.compute_links(area))
+            .map(|area| self.compute_links(area))
             .collect();
-        board
+    }
+
+    /// Ширина и высота прямоугольника, в который вписаны все системы поля (с клеткой
+    /// `extra`, если она задана). Ноль на пустом поле.
+    pub fn extent_with(&self, extra: Option<GridPos>) -> (u8, u8) {
+        let cells: Vec<GridPos> = self.systems.iter().map(|s| s.pos).chain(extra).collect();
+        let (Some(min_x), Some(max_x)) = (
+            cells.iter().map(|p| p.x).min(),
+            cells.iter().map(|p| p.x).max(),
+        ) else {
+            return (0, 0);
+        };
+        let min_y = cells.iter().map(|p| p.y).min().expect("not empty");
+        let max_y = cells.iter().map(|p| p.y).max().expect("not empty");
+        (max_x - min_x + 1, max_y - min_y + 1)
     }
 
     fn compute_links(&self, area: &Area) -> Vec<Link> {

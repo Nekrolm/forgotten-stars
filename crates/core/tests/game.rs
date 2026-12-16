@@ -219,3 +219,59 @@ fn private_events_reach_only_their_owner() {
     assert_eq!(visible_to(&events, request.seat).len(), events.len());
     assert!(visible_to(&events, other).len() < events.len());
 }
+
+/// Партии на троих и четверых по готовым раскладкам: любая тройка фракций и четверо
+/// в разном порядке мест.
+#[test]
+fn three_and_four_player_presets_play_to_the_end() {
+    let trios: [[&str; 3]; 4] = [
+        ["wardens", "choir", "remnant"],
+        ["clans", "wardens", "choir"],
+        ["remnant", "clans", "wardens"],
+        ["choir", "remnant", "clans"],
+    ];
+    for (seed, trio) in trios.iter().enumerate() {
+        let config = GameConfig::preset(seed as u64, trio);
+        let (game, _) = Game::start(content(), &config).expect("trio starts");
+        assert_eq!(game.state().board().systems().len(), 9);
+        let (_, events) = play_with(&config, true, invariants);
+        assert_ends_once(&events, seed as u64);
+    }
+    for seed in 0..3 {
+        let mut four = FACTIONS;
+        four.rotate_left(seed);
+        let config = GameConfig::preset(seed as u64, &four);
+        let (game, _) = Game::start(content(), &config).expect("quartet starts");
+        assert_eq!(game.state().board().systems().len(), 12);
+        let (_, events) = play_with(&config, true, invariants);
+        assert_ends_once(&events, seed as u64);
+    }
+}
+
+/// Полная процедура подготовки для двоих, троих и четверых: случайные игроки доигрывают
+/// партию, инварианты держатся после каждой команды.
+#[test]
+fn full_setup_games_play_to_the_end() {
+    for players in 2..=4 {
+        for seed in 0..3 {
+            let config = GameConfig::full(seed, &FACTIONS[..players]);
+            let (_, events) = play_with(&config, seed % 2 == 0, invariants);
+            assert_ends_once(&events, seed);
+            let placed = events
+                .iter()
+                .filter(|e| matches!(e.kind, EventKind::SystemPlaced { .. }))
+                .count();
+            assert_eq!(placed, 3 * players);
+            let storms = events
+                .iter()
+                .filter(|e| matches!(e.kind, EventKind::StormPlaced { .. }))
+                .count();
+            assert_eq!(storms, players);
+            assert!(
+                events
+                    .iter()
+                    .any(|e| matches!(e.kind, EventKind::SetupFinished))
+            );
+        }
+    }
+}

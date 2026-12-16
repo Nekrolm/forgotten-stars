@@ -21,17 +21,34 @@ use crate::view::GameView;
 
 use frame::{Ctx, Step};
 
+/// Как строится поле партии.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SetupMode {
+    /// Готовая раскладка из `content/setups.toml`: быстрый старт.
+    #[default]
+    Preset,
+    /// Полная процедура подготовки по правилам: игроки сами выкладывают системы, силы,
+    /// цели и штормы.
+    Full,
+}
+
 /// Настройки новой партии.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GameConfig {
     pub seed: u64,
-    /// Идентификатор готовой раскладки из `content/setups.toml`.
+    /// Идентификатор готовой раскладки из `content/setups.toml`. Пустая строка — раскладка
+    /// по умолчанию для этого числа игроков. В полной процедуре не используется.
+    #[serde(default)]
     pub setup: String,
     /// Фракции по местам за столом, начиная с места 0.
     pub factions: Vec<String>,
     /// Первый игрок. Если не задан, выбирается случайно, как в правилах.
     #[serde(default)]
     pub first_player: Option<Seat>,
+    /// Готовая раскладка или полная процедура подготовки.
+    #[serde(default)]
+    pub mode: SetupMode,
 }
 
 impl GameConfig {
@@ -42,6 +59,20 @@ impl GameConfig {
             setup: setup.to_owned(),
             factions: factions.iter().map(|&f| f.to_owned()).collect(),
             first_player: None,
+            mode: SetupMode::Preset,
+        }
+    }
+
+    /// Партия по готовой раскладке по умолчанию для этого числа игроков.
+    pub fn preset(seed: u64, factions: &[&str]) -> Self {
+        Self::new(seed, "", factions)
+    }
+
+    /// Партия с полной процедурой подготовки.
+    pub fn full(seed: u64, factions: &[&str]) -> Self {
+        Self {
+            mode: SetupMode::Full,
+            ..Self::new(seed, "", factions)
         }
     }
 }
