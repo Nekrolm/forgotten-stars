@@ -18,7 +18,7 @@ use stars_core::content::Content;
 use stars_core::event::Event;
 use stars_core::player::Seat;
 use stars_core::session::{Controller, Progress, SaveGame, Session};
-use stars_core::{Command, GameConfig, Pending, RuleFlags};
+use stars_core::{Command, GameConfig, Pending};
 
 /// Раскладка по умолчанию: пока в игре только готовая дуэль.
 pub const DEFAULT_SETUP: &str = "duel";
@@ -139,7 +139,6 @@ impl Host {
             setup,
             factions,
             first_player: config.first_player.map(Seat),
-            rules: RuleFlags::default(),
         };
         let session = Session::start(content, game_config, controllers(&seats, config.seed))
             .map_err(|e| e.to_string())?;
