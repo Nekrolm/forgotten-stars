@@ -33,6 +33,29 @@ use crate::pieces::{AreaStatus, UnitClass, UnitId};
 use crate::player::Seat;
 use crate::state::GameState;
 
+/// Почему стороне некуда отступить. Клиент коротко показывает это в подсказке
+/// к неактивной кнопке отступления.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RetreatBlocked {
+    /// Ни один атакующий отряд не пришёл наступлением: их поставили способностью.
+    NotByAdvance,
+    /// Области, откуда пришли атакующие, стали вражескими или спорными либо отрезаны
+    /// штормом.
+    OriginsClosed,
+    /// У защитника рядом нет своей или ничьей области, до которой можно дойти.
+    NoArea,
+}
+
+/// Почему отступить нельзя, если [`destinations`] пуст.
+pub(crate) fn blocked_reason(role: Role, origins: &[AreaId]) -> RetreatBlocked {
+    match role {
+        Role::Attacker if origins.is_empty() => RetreatBlocked::NotByAdvance,
+        Role::Attacker => RetreatBlocked::OriginsClosed,
+        Role::Defender => RetreatBlocked::NoArea,
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "stage", content = "area", rename_all = "snake_case")]
 enum Stage {
@@ -239,6 +262,7 @@ impl Step for RetreatFrame {
                             ctx.emit(EventKind::RetreatImpossible {
                                 seat: self.seat,
                                 area: self.from,
+                                reason: blocked_reason(self.role, &self.origins),
                             });
                             for unit in units {
                                 effects::destroy_unit(ctx, unit, DestroyCause::NoRetreat);
@@ -369,5 +393,22 @@ mod tests {
             effect: Effect::Allow(Rule::CrossStorm { class: None }),
         });
         assert_eq!(ships(&scenario), [n02, n04]);
+    }
+
+    #[test]
+    fn the_reason_names_why_a_side_cannot_retreat() {
+        let area = AreaId(3);
+        assert_eq!(
+            blocked_reason(Role::Attacker, &[]),
+            RetreatBlocked::NotByAdvance
+        );
+        assert_eq!(
+            blocked_reason(Role::Attacker, &[area]),
+            RetreatBlocked::OriginsClosed
+        );
+        assert_eq!(
+            blocked_reason(Role::Defender, &[area]),
+            RetreatBlocked::NoArea
+        );
     }
 }

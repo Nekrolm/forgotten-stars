@@ -1166,3 +1166,42 @@ fn frenzied_hymn_is_stopped_by_a_rout_and_rallies_only_when_ahead() {
     }));
     assert_eq!(gained(&events, CHOIR), (0, 0));
 }
+
+#[test]
+fn the_deck_composition_is_public_and_does_not_change_during_combat() {
+    let mut scenario = Scenario::duel();
+    let osselun = scenario.world("osselun");
+    let ioskara = scenario.world("ioskara");
+    let composition = |scenario: &Scenario, viewer: Seat, seat: Seat| {
+        scenario.game.view(viewer).players[seat.index()]
+            .combat_cards
+            .iter()
+            .map(|entry| (entry.card.0.clone(), entry.count))
+            .collect::<Vec<_>>()
+    };
+    let before = composition(&scenario, CHOIR, WARDENS);
+    let mut expected: Vec<(String, u8)> = content()
+        .combat_cards()
+        .deck_of("wardens")
+        .into_iter()
+        .map(|card| (card.0, 2))
+        .collect();
+    expected.sort();
+    expected.dedup();
+    assert_eq!(before, expected);
+    let watcher = scenario
+        .state()
+        .pieces()
+        .units_in(osselun)
+        .find(|u| u.kind == "watcher")
+        .unwrap()
+        .id;
+    scenario.unit(CHOIR, "novice", ioskara);
+    scenario.script_dice("d");
+    scenario.script_dice("d");
+    scenario.advance(WARDENS, ioskara, &[watcher]);
+    assert!(scenario.state().combat().is_some());
+    // Рука вышла из колоды, но состав тот же и для владельца, и для соперника.
+    assert_eq!(composition(&scenario, CHOIR, WARDENS), before);
+    assert_eq!(composition(&scenario, WARDENS, WARDENS), before);
+}

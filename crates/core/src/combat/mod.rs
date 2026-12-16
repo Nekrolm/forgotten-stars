@@ -31,9 +31,11 @@ use crate::player::Seat;
 use crate::state::GameState;
 
 pub(crate) use damage::DamageFrame;
-pub(crate) use forces::{Fighter, fighters, meets_requisite, morale};
+pub use forces::TotalSources;
+pub(crate) use forces::{Fighter, fighters, meets_requisite, morale, sources};
 pub(crate) use frame::CombatFrame;
-pub(crate) use retreat::RetreatFrame;
+pub use retreat::RetreatBlocked;
+pub(crate) use retreat::{RetreatFrame, blocked_reason, destinations as retreat_destinations};
 pub use state::{
     Combat, CombatCardId, CombatSide, CombatTokens, Combatant, DamageResult, Icons, PlayedCard,
     ReinforcementToken, Role, Victory,

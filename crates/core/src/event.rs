@@ -6,7 +6,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::board::{AreaId, Border, SystemId};
-use crate::combat::{CombatCardId, Combatant, DamageResult, Victory};
+use crate::combat::{CombatCardId, Combatant, DamageResult, RetreatBlocked, Victory};
 use crate::content::EventCardId;
 use crate::dice::Face;
 use crate::economy::AssetKind;
@@ -313,6 +313,8 @@ pub enum EventKind {
     RetreatImpossible {
         seat: Seat,
         area: AreaId,
+        /// Почему отступать некуда.
+        reason: RetreatBlocked,
     },
     StructureCaptured {
         structure: StructureId,

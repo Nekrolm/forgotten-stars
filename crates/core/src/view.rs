@@ -18,7 +18,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::board::{AreaId, Board, Border, SystemId};
 use crate::combat::{
-    Combat, CombatCardId, CombatTokens, PlayedCard, ReinforcementToken, Role, Victory,
+    Combat, CombatCardId, CombatTokens, PlayedCard, ReinforcementToken, RetreatBlocked, Role,
+    TotalSources, Victory,
 };
 use crate::content::Content;
 use crate::decision::{DecisionKind, DecisionRequest, Pending};
@@ -27,7 +28,7 @@ use crate::economy::Assets;
 use crate::modifiers::Modifier;
 use crate::orbital::OrbitalStrike;
 use crate::orders::OrderKind;
-use crate::pieces::{Structure, Unit};
+use crate::pieces::{Structure, Unit, UnitClass};
 use crate::player::Seat;
 use crate::round::Phase;
 use crate::state::{GameState, ObjectiveToken};
@@ -52,9 +53,38 @@ pub struct PlayerView {
     /// Сколько карт в боевой колоде. Порядок скрыт; состав колоды известен по данным
     /// фракции, но какие карты сейчас на руке в бою, видит только владелец.
     pub combat_deck_size: u8,
+    /// Состав боевой колоды: все карты игрока, где бы они сейчас ни были (в колоде, на руке,
+    /// на столе). Он открыт: выводится из данных фракции и покупок. Что на руке и в каком
+    /// порядке лежит колода, отсюда не узнать.
+    pub combat_cards: Vec<CardCount>,
     /// Своих миров сейчас.
     pub friendly_worlds: u8,
     pub eliminated: bool,
+}
+
+/// Сколько копий карты в составе колоды.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CardCount {
+    pub card: CombatCardId,
+    pub count: u8,
+}
+
+/// Состав боевой колоды игрока по картам, по возрастанию идентификатора.
+fn combat_cards(state: &GameState, seat: Seat) -> Vec<CardCount> {
+    let mut counts: BTreeMap<CombatCardId, u8> = BTreeMap::new();
+    let player = state.player(seat);
+    let in_combat = state
+        .combat()
+        .map(|combat| combat.cards_of(seat))
+        .unwrap_or_default();
+    for card in player.combat_deck.iter().chain(in_combat.iter()) {
+        let count = counts.entry(card.clone()).or_default();
+        *count = count.saturating_add(1);
+    }
+    counts
+        .into_iter()
+        .map(|(card, count)| CardCount { card, count })
+        .collect()
 }
 
 /// Жетон приказа в стопке. Вид известен, только если это свой верхний приказ.
@@ -119,6 +149,47 @@ pub struct CombatSideView {
     pub offence: u8,
     pub defence: u8,
     pub morale: u8,
+    /// Из чего сложены атака, защита и боевой дух: для расшифровки по наведению.
+    pub offence_sources: TotalSources,
+    pub defence_sources: TotalSources,
+    pub morale_sources: TotalSources,
+    /// Куда отступили бы отряды стороны, если бы отступали сейчас. Пусто, если у стороны
+    /// нет фигур в области боя.
+    pub retreat: Option<RetreatView>,
+}
+
+/// Куда сторона могла бы отступить сейчас: области или причина, почему некуда.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RetreatView {
+    /// Области, куда можно отступить, по возрастанию.
+    pub to: Vec<AreaId>,
+    /// Почему отступить нельзя, когда `to` пуст.
+    pub blocked: Option<RetreatBlocked>,
+}
+
+impl RetreatView {
+    fn new(state: &GameState, combat: &Combat, role: Role) -> Option<Self> {
+        let seat = combat.seat(role);
+        let class = if combat.on_world {
+            UnitClass::Ground
+        } else {
+            UnitClass::Ship
+        };
+        let present = state
+            .pieces()
+            .units_in(combat.area)
+            .any(|unit| unit.owner == seat && unit.class == class);
+        if !present {
+            return None;
+        }
+        let origins = combat.origin_areas();
+        let to =
+            crate::combat::retreat_destinations(state, seat, role, combat.area, class, &origins);
+        let blocked = to
+            .is_empty()
+            .then(|| crate::combat::blocked_reason(role, &origins));
+        Some(Self { to, blocked })
+    }
 }
 
 /// Идущий бой глазами игрока.
@@ -162,6 +233,22 @@ impl CombatView {
                 offence: side.total(Face::Offence),
                 defence: side.total(Face::Defence),
                 morale: crate::combat::morale(content, state, combat, role),
+                offence_sources: crate::combat::sources(
+                    content,
+                    state,
+                    combat,
+                    role,
+                    Face::Offence,
+                ),
+                defence_sources: crate::combat::sources(
+                    content,
+                    state,
+                    combat,
+                    role,
+                    Face::Defence,
+                ),
+                morale_sources: crate::combat::sources(content, state, combat, role, Face::Morale),
+                retreat: RetreatView::new(state, combat, role),
             }
         };
         Self {
@@ -229,6 +316,7 @@ impl GameView {
                 command_level: state.pieces().command_level(player.seat),
                 event_deck_size: u8::try_from(player.event_deck_size()).unwrap_or(u8::MAX),
                 combat_deck_size: u8::try_from(player.combat_deck_size()).unwrap_or(u8::MAX),
+                combat_cards: combat_cards(state, player.seat),
                 friendly_worlds: crate::victory::friendly_worlds(state, player.seat),
                 eliminated: !state.round().is_active(player.seat),
             })

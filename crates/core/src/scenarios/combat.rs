@@ -5,7 +5,9 @@
 //! с Оссэлуна (домашняя система, северо-восток), соседнего мира через границу систем.
 
 use crate::board::AreaId;
-use crate::combat::{self, CombatCardId, CombatSetup, Combatant, DamageResult, Victory};
+use crate::combat::{
+    self, CombatCardId, CombatSetup, Combatant, DamageResult, RetreatBlocked, Victory,
+};
 use crate::decision::{Command, DecisionKind};
 use crate::dice::Face;
 use crate::economy::AssetKind;
@@ -144,7 +146,8 @@ fn retreating_units_with_nowhere_to_go_are_destroyed() {
     let events = kinds(&scenario.advance(WARDENS, ioskara, &[watcher]));
     assert!(events.contains(&EventKind::RetreatImpossible {
         seat: CHOIR,
-        area: ioskara
+        area: ioskara,
+        reason: RetreatBlocked::NoArea,
     }));
     assert!(events.contains(&EventKind::UnitDestroyed {
         unit: novice,
@@ -1038,4 +1041,67 @@ fn everyone_sees_the_combat_without_hidden_parts() {
     assert_eq!((a.attacker.morale, a.defender.morale), (3, 7));
     let json = serde_json::to_string(&scenario.game.view(CHOIR)).unwrap();
     let _: crate::view::GameView = serde_json::from_str(&json).unwrap();
+}
+
+#[test]
+fn the_view_breaks_totals_down_by_source_and_previews_the_retreat() {
+    let Field {
+        mut scenario,
+        osselun,
+        ioskara,
+        ..
+    } = field();
+    let watchers = scenario.units(WARDENS, "watcher", osselun, 2);
+    scenario.unit(CHOIR, "novice", ioskara);
+    scenario.structure(CHOIR, StructureKind::Bastion, ioskara);
+    scenario.give(WARDENS, AssetKind::Reinforcement, 1);
+    scenario.give(CHOIR, AssetKind::Reinforcement, 1);
+    scenario.script_dice("om");
+    scenario.script_dice("ddm");
+    scenario.advance(WARDENS, ioskara, &watchers);
+    scenario.play(WARDENS, Command::Reinforce { count: 1 });
+    // Бой ждёт подкреплений защитника, жетон атакующего уже в бою.
+    let view = scenario.game.view(CHOIR).combat.unwrap();
+    for side in [&view.attacker, &view.defender] {
+        assert_eq!(side.offence_sources.total(), side.offence);
+        assert_eq!(side.defence_sources.total(), side.defence);
+        assert_eq!(side.morale_sources.total(), side.morale);
+        // Отряды, жетоны подкрепления и бастион дают только боевой дух.
+        assert_eq!(side.offence_sources.units, 0);
+        assert_eq!(side.defence_sources.bastion, 0);
+    }
+    let attacker = &view.attacker;
+    assert_eq!(attacker.morale_sources.dice, 1);
+    // Два дозорных по 2 и жетон подкрепления как отряд нулевого уровня.
+    assert_eq!(attacker.morale_sources.units, 4);
+    assert_eq!(attacker.morale_sources.reinforcements, 2);
+    assert!(view.defender.morale_sources.bastion > 0);
+    // Атакующий отступил бы туда, откуда пришёл; защитнику некуда: соседние миры — это
+    // сторона атакующих, а до Юрмунда нет своего пути.
+    let retreat = attacker.retreat.as_ref().unwrap();
+    assert_eq!((retreat.to.clone(), retreat.blocked), (vec![osselun], None));
+    let retreat = view.defender.retreat.as_ref().unwrap();
+    assert!(retreat.to.is_empty());
+    assert_eq!(retreat.blocked, Some(RetreatBlocked::NoArea));
+}
+
+#[test]
+fn an_attacker_placed_by_an_effect_sees_why_it_cannot_retreat() {
+    let Field {
+        mut scenario,
+        ioskara,
+        ..
+    } = field();
+    scenario.unit(WARDENS, "watcher", ioskara);
+    scenario.unit(CHOIR, "novice", ioskara);
+    let setup = CombatSetup::by_effect(scenario.state(), ioskara, WARDENS).unwrap();
+    combat::defer(scenario.state_mut(), setup);
+    scenario.script_dice("dd");
+    let home = scenario.system("home-wardens");
+    let events = kinds(&scenario.reveal(WARDENS, home, OrderKind::Strategize));
+    assert!(events.contains(&EventKind::RetreatImpossible {
+        seat: WARDENS,
+        area: ioskara,
+        reason: RetreatBlocked::NotByAdvance,
+    }));
 }

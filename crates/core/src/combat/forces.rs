@@ -4,6 +4,8 @@
 //! жетоны подкрепления. Жетон считается отрядом нулевого уровня того класса, который
 //! стоит в этой области, во всём, кроме стартового броска.
 
+use serde::{Deserialize, Serialize};
+
 use crate::board::AreaId;
 use crate::combat::state::{Combat, Combatant, Role};
 use crate::content::{Content, FactionDef, UnitDef};
@@ -91,32 +93,88 @@ pub(crate) fn unit_count(state: &GameState, area: AreaId, seat: Seat) -> u8 {
     u8::try_from(units(state, area, seat).count()).unwrap_or(u8::MAX)
 }
 
-/// Боевой дух стороны: значки на кубиках и открытых картах, недрогнувшие отряды
-/// и жетоны, бастионы.
-pub(crate) fn morale(content: &Content, state: &GameState, combat: &Combat, role: Role) -> u8 {
+/// Из чего складывается сумма стороны боя: атака, защита или боевой дух по источникам.
+/// Клиент показывает эту расшифровку по наведению, ничего не считая сам.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TotalSources {
+    /// Значки на кубиках.
+    pub dice: u8,
+    /// Боевые жетоны (у боевого духа их не бывает).
+    pub tokens: u8,
+    /// Значки открытых карт на столе.
+    pub cards: u8,
+    /// Недрогнувшие отряды: только у боевого духа.
+    pub units: u8,
+    /// Недрогнувшие жетоны подкрепления: только у боевого духа.
+    pub reinforcements: u8,
+    /// Бастион: только у боевого духа.
+    pub bastion: u8,
+}
+
+impl TotalSources {
+    pub fn total(&self) -> u8 {
+        [
+            self.dice,
+            self.tokens,
+            self.cards,
+            self.units,
+            self.reinforcements,
+            self.bastion,
+        ]
+        .into_iter()
+        .fold(0, u8::saturating_add)
+    }
+}
+
+/// Источники суммы стороны по значку: кубики, жетоны и карты, а у боевого духа ещё
+/// недрогнувшие отряды и жетоны подкрепления и бастионы.
+pub(crate) fn sources(
+    content: &Content,
+    state: &GameState,
+    combat: &Combat,
+    role: Role,
+    face: Face,
+) -> TotalSources {
     let side = combat.side(role);
+    let cards = side.card_icons();
+    let mut sources = TotalSources {
+        dice: u8::try_from(side.dice.count(face)).unwrap_or(u8::MAX),
+        tokens: side.tokens.count(face),
+        cards: match face {
+            Face::Offence => cards.offence,
+            Face::Defence => cards.defence,
+            Face::Morale => cards.morale,
+        },
+        ..TotalSources::default()
+    };
+    if face != Face::Morale {
+        return sources;
+    }
     let faction = faction_of(content, state, side.seat);
-    let units = saturating_sum(
+    sources.units = saturating_sum(
         units(state, combat.area, side.seat)
             .filter(|unit| !unit.routed)
             .map(|unit| unit_def(content, state, unit).morale),
     );
     let token = token_unit(faction, class_of(combat)).morale;
-    let tokens = saturating_sum(
+    sources.reinforcements = saturating_sum(
         side.reinforcements
             .iter()
             .filter(|t| !t.routed)
             .map(|_| token),
     );
-    let bastions = saturating_sum(
+    sources.bastion = saturating_sum(
         bastions(state, combat.area, side.seat)
             .iter()
             .map(|_| faction.bastion.morale),
     );
-    side.total(Face::Morale)
-        .saturating_add(units)
-        .saturating_add(tokens)
-        .saturating_add(bastions)
+    sources
+}
+
+/// Боевой дух стороны: значки на кубиках и открытых картах, недрогнувшие отряды
+/// и жетоны, бастионы.
+pub(crate) fn morale(content: &Content, state: &GameState, combat: &Combat, role: Role) -> u8 {
+    sources(content, state, combat, role, Face::Morale).total()
 }
 
 /// Здоровье участника: сколько урона его уничтожает.
