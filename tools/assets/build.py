@@ -62,8 +62,8 @@ def selected(items: dict, args: list) -> list:
 def main() -> int:
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     items = catalogue()
-    keys = selected(items, args)
-    if not keys:
+    keys = selected(items, args) if args or "--icons" not in sys.argv else []
+    if not keys and "--icons" not in sys.argv:
         return 1
     total_bytes = 0
     print(f"{'модель':<34}{'треуг.':>8}{'байт':>9}  габариты (x, y, z)")
@@ -81,7 +81,7 @@ def main() -> int:
         extra = f"  узлов {info['nodes']}, {'/'.join(info['animations'])}" if info["animations"] else ""
         print(f"{key.removeprefix('models/'):<34}{info['triangles']:>8}{info['bytes']:>9}  {info['size']}{flag}{extra}")
     print(f"всего {total_bytes / 1024:.0f} КБ")
-    if ("--icons" in sys.argv or not args) and os.path.exists(os.path.join(os.path.dirname(os.path.abspath(__file__)), "icons.py")):
+    if "--icons" in sys.argv or not args:
         import icons
         icons.build_all(ASSET_ROOT, {k: v[1] for k, v in items.items()})
     return 0
