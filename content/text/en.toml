@@ -1,3 +1,5 @@
+# Player-facing texts by key: the table names the kind of object, the key is its id.
+
 # World names.
 
 [world]
@@ -71,3 +73,49 @@ dorrin = "Dorrin"
 embrith = "Embrith"
 gavrane = "Gavrane"
 hulmar = "Hulmar"
+
+# Factions.
+
+[faction]
+wardens = "Warden Conclave"
+choir = "Crimson Choir"
+remnant = "Ashar Remnant"
+clans = "Rust Clans"
+
+# Units and ships.
+
+[unit]
+watcher = "Watchers"
+lantern_frigate = "Lantern Frigate"
+plated_guard = "Plated Guard"
+siege_ark = "Siege Ark"
+beacon_ship = "Beacon Ship"
+lantern_colossus = "Lantern Colossus"
+novice = "Novices"
+herald_corvette = "Herald Corvette"
+blade_cantor = "Blade Cantors"
+bone_reaper = "Bone Reaper"
+cathedral_cruiser = "Cathedral Cruiser"
+rift_voice = "Rift Voice"
+
+# Structures.
+
+[structure]
+bastion = "Bastion"
+city = "City"
+factory = "Factory"
+
+# Orders.
+
+[order]
+advance = "Advance"
+deploy = "Deploy"
+dominate = "Dominate"
+strategize = "Strategize"
+
+# Asset tokens.
+
+[asset]
+forge = "Forge"
+cache = "Cache"
+reinforcement = "Reinforcement"

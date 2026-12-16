@@ -1,3 +1,5 @@
+# Тексты для игрока по ключам: таблица задаёт вид объекта, ключ — его идентификатор.
+
 # Названия миров.
 
 [world]
@@ -71,3 +73,49 @@ dorrin = "Доррин"
 embrith = "Эмбрит"
 gavrane = "Гавран"
 hulmar = "Хульмар"
+
+# Фракции.
+
+[faction]
+wardens = "Конклав Стражей"
+choir = "Багровый Хор"
+remnant = "Наследие Ашар"
+clans = "Ржавые кланы"
+
+# Отряды и корабли.
+
+[unit]
+watcher = "Дозорные"
+lantern_frigate = "Фонарный фрегат"
+plated_guard = "Латники"
+siege_ark = "Осадный ковчег"
+beacon_ship = "Корабль-маяк"
+lantern_colossus = "Фонарный колосс"
+novice = "Послушники"
+herald_corvette = "Корвет-глашатай"
+blade_cantor = "Певчие клинки"
+bone_reaper = "Костяной жнец"
+cathedral_cruiser = "Соборный крейсер"
+rift_voice = "Голос Разлома"
+
+# Постройки.
+
+[structure]
+bastion = "Бастион"
+city = "Город"
+factory = "Фабрика"
+
+# Приказы.
+
+[order]
+advance = "Наступление"
+deploy = "Развёртывание"
+dominate = "Господство"
+strategize = "Стратегия"
+
+# Жетоны ресурсов.
+
+[asset]
+forge = "Кузня"
+cache = "Тайник"
+reinforcement = "Подкрепление"

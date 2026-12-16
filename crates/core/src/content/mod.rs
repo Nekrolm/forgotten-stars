@@ -1,0 +1,108 @@
+//! Данные игры из `content/`: системы, фракции, готовые раскладки.
+//!
+//! Каждый файл разбирается и проверяется сам по себе, затем [`Content`] проверяет связи
+//! между ними: раскладка ссылается на существующие системы, фракции и отряды. Тексты для
+//! игрока ядру не нужны, их наличие проверяет тест содержимого `tests/content.rs`.
+
+mod faction;
+mod preset;
+
+use std::fmt;
+
+pub use faction::{
+    BastionDef, FactionCatalog, FactionDef, MAX_UNIT_LEVEL, ORDER_TOKENS, StartDef, StructureCosts,
+    UnitDef,
+};
+pub use preset::{AreaRef, ForcesDef, ObjectiveDef, SetupDef, StormDef, SystemPlacementDef};
+
+use crate::system::{CatalogError, SystemCatalog};
+
+/// Тексты файлов из `content/`, встроенные в ядро при сборке.
+pub mod builtin {
+    pub const SYSTEMS: &str = include_str!("../../../../content/systems.toml");
+    pub const FACTIONS: &str = include_str!("../../../../content/factions.toml");
+    pub const SETUPS: &str = include_str!("../../../../content/setups.toml");
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ContentError {
+    Systems(CatalogError),
+    Parse { file: &'static str, message: String },
+    Faction { faction: String, reason: String },
+    Setup { setup: String, reason: String },
+}
+
+impl fmt::Display for ContentError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ContentError::Systems(error) => error.fmt(f),
+            ContentError::Parse { file, message } => {
+                write!(f, "cannot parse {file}: {message}")
+            }
+            ContentError::Faction { faction, reason } => {
+                write!(f, "faction `{faction}`: {reason}")
+            }
+            ContentError::Setup { setup, reason } => write!(f, "setup `{setup}`: {reason}"),
+        }
+    }
+}
+
+impl std::error::Error for ContentError {}
+
+/// Все данные, нужные ядру для партии.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Content {
+    systems: SystemCatalog,
+    factions: FactionCatalog,
+    setups: Vec<SetupDef>,
+}
+
+impl Content {
+    /// Разобрать и проверить данные из текстов TOML.
+    pub fn from_toml(systems: &str, factions: &str, setups: &str) -> Result<Self, ContentError> {
+        let systems = SystemCatalog::from_toml(systems).map_err(ContentError::Systems)?;
+        let factions = FactionCatalog::from_toml(factions)?;
+        let setups = preset::parse(setups)?;
+        for faction in factions.factions() {
+            if systems.home_tile(&faction.id).is_none() {
+                return Err(ContentError::Faction {
+                    faction: faction.id.clone(),
+                    reason: "no home system in the system catalog".into(),
+                });
+            }
+        }
+        for setup in &setups {
+            preset::validate(setup, &systems, &factions)?;
+        }
+        Ok(Self {
+            systems,
+            factions,
+            setups,
+        })
+    }
+
+    /// Данные из `content/` этого репозитория.
+    pub fn builtin() -> Result<Self, ContentError> {
+        Self::from_toml(builtin::SYSTEMS, builtin::FACTIONS, builtin::SETUPS)
+    }
+
+    pub fn systems(&self) -> &SystemCatalog {
+        &self.systems
+    }
+
+    pub fn factions(&self) -> &[FactionDef] {
+        self.factions.factions()
+    }
+
+    pub fn faction(&self, id: &str) -> Option<&FactionDef> {
+        self.factions.faction(id)
+    }
+
+    pub fn setups(&self) -> &[SetupDef] {
+        &self.setups
+    }
+
+    pub fn setup(&self, id: &str) -> Option<&SetupDef> {
+        self.setups.iter().find(|setup| setup.id == id)
+    }
+}

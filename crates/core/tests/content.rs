@@ -1,13 +1,18 @@
-//! Проверки содержимого каталога систем из `content/`.
+//! Проверки содержимого `content/`.
 //!
-//! Здесь закреплены правила составления набора из `docs/systems.md`: состав, бюджеты дохода
-//! и вместимости, наличие названий на обоих языках.
+//! Здесь закреплены правила составления набора систем из `docs/systems.md` (состав, бюджеты
+//! дохода и вместимости), правила данных фракций из `docs/factions.md` и наличие названий
+//! на обоих языках.
 
 use std::collections::BTreeSet;
 
+use stars_core::content::{Content, builtin};
+use stars_core::economy::AssetKind;
+use stars_core::orders::OrderKind;
+use stars_core::pieces::StructureKind;
 use stars_core::system::{Side, SideDef, SystemCatalog, TileDef};
 
-const SYSTEMS: &str = include_str!("../../../content/systems.toml");
+const SYSTEMS: &str = builtin::SYSTEMS;
 const TEXT_EN: &str = include_str!("../../../content/text/en.toml");
 const TEXT_RU: &str = include_str!("../../../content/text/ru.toml");
 
@@ -30,19 +35,33 @@ fn capacity(side: &SideDef) -> u8 {
     side.worlds().map(|(_, world)| world.capacity).sum()
 }
 
-fn world_names(text: &str) -> BTreeSet<String> {
+/// Ключи таблицы `[section]` файла текстов. Пустых названий быть не должно.
+fn names(text: &str, section: &str) -> BTreeSet<String> {
     let table: toml::Table = text
         .parse()
         .expect("файл текстов должен быть корректным TOML");
-    let worlds = table
-        .get("world")
+    let entries = table
+        .get(section)
         .and_then(toml::Value::as_table)
-        .expect("в файле текстов должна быть таблица [world]");
-    for (id, name) in worlds {
+        .unwrap_or_else(|| panic!("в файле текстов должна быть таблица [{section}]"));
+    for (id, name) in entries {
         let name = name.as_str().unwrap_or_default();
-        assert!(!name.trim().is_empty(), "у мира {id} пустое название");
+        assert!(!name.trim().is_empty(), "у {section}.{id} пустое название");
     }
-    worlds.keys().cloned().collect()
+    entries.keys().cloned().collect()
+}
+
+fn world_names(text: &str) -> BTreeSet<String> {
+    names(text, "world")
+}
+
+/// Идентификатор так, как он записан в данных: `snake_case` через serde.
+fn key(value: impl serde::Serialize) -> String {
+    serde_json::to_value(value)
+        .unwrap()
+        .as_str()
+        .unwrap()
+        .to_owned()
 }
 
 #[test]
@@ -157,4 +176,77 @@ fn every_world_is_named_in_both_languages() {
         .collect();
     assert_eq!(ids, world_names(TEXT_EN), "английские названия миров");
     assert_eq!(ids, world_names(TEXT_RU), "русские названия миров");
+}
+
+#[test]
+fn all_content_loads_and_cross_checks() {
+    let content = Content::builtin().expect("данные игры должны загружаться");
+    assert_eq!(
+        content.factions().len(),
+        2,
+        "в стартовом наборе две фракции"
+    );
+    assert!(content.setup("duel").is_some());
+}
+
+#[test]
+fn factions_and_units_are_named_in_both_languages() {
+    let content = Content::builtin().unwrap();
+    for text in [TEXT_EN, TEXT_RU] {
+        let factions = names(text, "faction");
+        let units = names(text, "unit");
+        for faction in content.factions() {
+            assert!(
+                factions.contains(&faction.id),
+                "нет названия фракции {}",
+                faction.id
+            );
+            for unit in &faction.units {
+                assert!(units.contains(&unit.id), "нет названия отряда {}", unit.id);
+            }
+        }
+        let all_units: BTreeSet<String> = content
+            .factions()
+            .iter()
+            .flat_map(|f| f.units.iter().map(|u| u.id.clone()))
+            .collect();
+        assert_eq!(units, all_units, "лишние названия отрядов");
+    }
+}
+
+#[test]
+fn rule_terms_are_named_in_both_languages() {
+    for text in [TEXT_EN, TEXT_RU] {
+        let structures: BTreeSet<String> = StructureKind::ALL.into_iter().map(key).collect();
+        assert_eq!(names(text, "structure"), structures);
+        let orders: BTreeSet<String> = OrderKind::ALL.into_iter().map(key).collect();
+        assert_eq!(names(text, "order"), orders);
+        let assets: BTreeSet<String> = AssetKind::ALL.into_iter().map(key).collect();
+        assert_eq!(names(text, "asset"), assets);
+    }
+}
+
+#[test]
+fn starter_factions_follow_their_sheets() {
+    let content = Content::builtin().unwrap();
+    for faction in content.factions() {
+        assert_eq!(faction.materiel, 6, "стартовое снабжение {}", faction.id);
+        let figures: u32 = faction.units.iter().map(|u| u32::from(u.figures)).sum();
+        assert_eq!(figures, 27, "фигурок у {}", faction.id);
+        assert_eq!(
+            faction.start.structures.get(&StructureKind::Factory),
+            Some(&1)
+        );
+        // В стартовых силах ровно один корабль.
+        let ships: u32 = faction
+            .start
+            .units
+            .iter()
+            .filter(|(id, _)| {
+                faction.unit(id).unwrap().class == stars_core::pieces::UnitClass::Ship
+            })
+            .map(|(_, &n)| u32::from(n))
+            .sum();
+        assert_eq!(ships, 1, "стартовых кораблей у {}", faction.id);
+    }
 }
