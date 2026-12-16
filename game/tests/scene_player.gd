@@ -13,12 +13,9 @@ const MAX_FRAMES := 40000
 ## Сколько кадров подряд режим может не предлагать целей, пока ждёт ответа ядра.
 const MAX_IDLE := 200
 const STEP_KINDS := ["move_ships", "move_ground_units", "deploy_units", "deploy_structure"]
-## Виды решений этапа M3, у которых своего режима ещё нет: их показывает общая панель,
-## и «игрок» отвечает в ней случайной кнопкой. Для остальных видов панель — ошибка.
-const PANEL_KINDS := [
-	"buy_upgrades", "use_scheme", "use_order_upgrade", "destroy_for_upgrade", "choose_player",
-	"lose_asset",
-]
+## Виды решений, которые показывает общая панель, и «игрок» отвечает в ней случайной
+## кнопкой. Своего режима нет только у будущих видов; для остальных панель — ошибка.
+const PANEL_KINDS: Array[String] = []
 
 var failures: Array[String] = []
 ## Вид решения → места человека, до которых он дошёл.

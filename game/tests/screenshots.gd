@@ -12,6 +12,10 @@ extends SceneTree
 ## `SHOT_GAMES` — номера партий из [constant GAMES].
 
 const GAMES := [
+	# На четверых с полем, которое собирают игроки: решения подготовки, полоса игроков,
+	# окошко мира, обзор поля 4×3, бой двух ботов глазами человека.
+	{"config": {"seed": 8, "mode": "full", "seats": ["aggressive", "random", "human", "aggressive"],
+		"factions": ["clans", "wardens", "remnant", "choir"]}, "rng": 7},
 	{"config": {"seed": 2, "seats": ["human", "aggressive"]}, "rng": 3},
 	{"config": {"seed": 3, "seats": ["aggressive", "human"]}, "rng": 5},
 	{"config": {"seed": 6, "seats": ["aggressive", "human"]}, "rng": 11},
@@ -39,6 +43,18 @@ const SHOTS := {
 	"card_ability": "32_card_ability",
 	"assign_damage": "33_assign_damage",
 	"retreat": "34_retreat",
+	"setup_tile": "50_setup_tile",
+	"setup_cell": "51_setup_cell",
+	"setup_orientation": "52_setup_orientation",
+	"setup_forces": "53_setup_forces",
+	"setup_objective": "54_setup_objective",
+	"setup_storm": "55_setup_storm",
+	"buy_upgrades": "60_shop",
+	"use_scheme": "62_scheme",
+	"use_order_upgrade": "63_order_upgrade",
+	"choose_player": "64_choose_player",
+	"lose_asset": "65_lose_asset",
+	"destroy_for_upgrade": "66_destroy_for_upgrade",
 }
 
 var out_dir := "/tmp/m2-shots"
@@ -67,9 +83,20 @@ func _initialize() -> void:
 		var menu: Node = load("res://scenes/main_menu.tscn").instantiate()
 		root.add_child(menu)
 		await process_frame
+		await _frames(10)
+		await _shot("00_main_menu")
 		menu.get_node("%NewGameButton").pressed.emit()
 		await _frames(20)
-		await _shot("00_main_menu")
+		await _shot("01_new_game")
+		var panel: NewGamePanel = menu.get_node("%SetupPanel")
+		panel.set_opponent_count(3)
+		panel.set_opponent(1, "clans", 1)
+		panel.get_node("%AdvancedButton").button_pressed = true
+		await _frames(20)
+		await _shot("02_new_game_three")
+		panel.reference_requested.emit(panel.own_faction())
+		await _frames(20)
+		await _shot("03_new_game_reference")
 		menu.queue_free()
 		await process_frame
 	var games: Array = GAMES
@@ -109,10 +136,16 @@ func _play(game_spec: Dictionary, last: bool) -> void:
 			taken["strike"] = true
 			_pending_shot = "36_orbital_strike"
 			_pending_frames = 40
-		elif kind == "combat_started" and not taken.has("start"):
+		elif kind == "combat_started" and not taken.has("start") \
+				and client.human_seat() in [int(event["attacker"]), int(event["defender"])]:
 			taken["start"] = true
 			_pending_shot = "29_combat_start"
-			_pending_frames = 18)
+			_pending_frames = 18
+		elif kind == "combat_started" and not taken.has("spectate") \
+				and not client.human_seat() in [int(event["attacker"]), int(event["defender"])]:
+			taken["spectate"] = true
+			_pending_shot = "72_spectating_combat"
+			_pending_frames = 90)
 	for step in 20000:
 		await process_frame
 		if not _pending_shot.is_empty():
@@ -124,7 +157,10 @@ func _play(game_spec: Dictionary, last: bool) -> void:
 				_pending_shot = ""
 				client.queue.set_process(true)
 			continue
-		if not stage.is_active():
+		# Бои ботов между собой после снимка наблюдения и всё вне боя проматываются.
+		var watching := stage.is_active() and (stage.seats.has(client.human_seat()) \
+			or not taken.has("spectate"))
+		if not watching:
 			client.queue.skip()
 		else:
 			client.queue.speed = 3.0
@@ -141,6 +177,9 @@ func _play(game_spec: Dictionary, last: bool) -> void:
 			await _stage(kind, mode, map, client)
 			await _frames(60)
 			await _shot(wanted[kind])
+		if kind == "place_order" and not taken.has("planet") and not stage.is_active():
+			taken["planet"] = true
+			await _planet_and_overview(game, map, hud, client)
 		var targets := mode.targets()
 		if targets.is_empty():
 			continue
@@ -171,7 +210,7 @@ func _panels(hud: Hud, client: GameClient) -> void:
 	hud.open_faction(client.human_seat(), FactionPanel.TAB_REFERENCE)
 	await _frames(10)
 	await _shot("41_faction_reference")
-	var other := 1 - client.human_seat()
+	var other: int = (client.human_seat() + 1) % client.view["players"].size()
 	hud.open_faction(other, FactionPanel.TAB_OVERVIEW)
 	await _frames(10)
 	await _shot("42_opponent_panel")
@@ -211,12 +250,62 @@ func _stage(kind: String, mode: InteractionMode, map: SectorMap, client: GameCli
 			map.rig.focus(map.system_center(int(client.request["system"])), 30.0)
 		"faction_ability":
 			map.rig.focus(map.system_center(int(client.request["system"])), 30.0)
+		"setup_orientation":
+			mode.rotate(1)
+		"setup_forces":
+			for target: Dictionary in mode.targets():
+				if target["type"] == "button" and (target["button"] as Button).toggle_mode:
+					(target["button"] as Button).pressed.emit()
+					break
+		"buy_upgrades":
+			# Выбрать боевое улучшение: в колоде подсвечиваются карты на замену.
+			for target: Dictionary in mode.targets():
+				var button := target.get("button") as Button
+				if button != null and button.toggle_mode and not button.disabled:
+					button.pressed.emit()
+					break
 		"move_storm":
 			map.rig.overview()
 			for target: Dictionary in mode.targets():
 				if target["type"] == "marker":
 					mode.pick(target)
 					break
+
+
+## Окошко мира под мышью и обзор поля с полосой игроков.
+func _planet_and_overview(game: Node, map: SectorMap, hud: Hud, client: GameClient) -> void:
+	map.rig.overview(true)
+	await _frames(30)
+	await _shot("71_overview_players")
+	# Мир с отрядами: навести мышь и показать окошко.
+	var best := -1
+	var best_count := 0
+	for area: Dictionary in client.shown_view["board"]["areas"]:
+		if area["def"]["kind"] != "world":
+			continue
+		var count := 0
+		for unit: Dictionary in client.shown_view["units"]:
+			if int(unit["area"]) == int(area["id"]):
+				count += 1
+		for token: Dictionary in client.shown_view["objectives"]:
+			if int(token["area"]) == int(area["id"]):
+				count += 1
+		if count > best_count:
+			best = int(area["id"])
+			best_count = count
+	if best < 0:
+		return
+	map.rig.focus(map.area_center(best), 26.0, true)
+	await _frames(20)
+	var point := map.rig.camera.unproject_position(map.area_center(best) + Vector3(0, 1.0, 0))
+	Input.warp_mouse(point)
+	await _frames(2)
+	map.target_hovered.emit({"type": "area", "id": best, "area": best})
+	await _frames(10)
+	await _shot("70_planet_tip")
+	hud.show_planet(-1)
+	map.rig.overview(true)
+	await _frames(5)
 
 
 func _frames(count: int) -> void:

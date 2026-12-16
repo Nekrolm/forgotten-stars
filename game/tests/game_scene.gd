@@ -25,15 +25,20 @@ const GAMES := [
 		"rng": 11, "restart": false},
 	{"config": {"seed": 7, "seats": ["aggressive", "human"], "factions": ["clans", "remnant"]},
 		"rng": 12, "restart": false},
-	# На троих по готовой раскладке и на четверых с полем, которое собирают игроки:
-	# решения подготовки идут через общую панель.
+	{"config": {"seed": 11, "seats": ["aggressive", "human"]}, "rng": 102, "restart": false},
+	# На троих и на четверых по готовой раскладке и с полем, которое собирают игроки: подготовка
+	# поля, лавка, замыслы, улучшения приказов, потеря запаса по чужому событию.
 	{"config": {"seed": 3, "seats": ["random", "human", "aggressive"]}, "rng": 5,
-		"restart": false},
+		"restart": false, "rare": true},
+	{"config": {"seed": 4, "seats": ["aggressive", "human", "aggressive"],
+		"factions": ["wardens", "choir", "remnant"]}, "rng": 13, "restart": false},
+	{"config": {"seed": 5, "seats": ["aggressive", "human", "aggressive", "random"],
+		"factions": ["choir", "remnant", "clans", "wardens"]}, "rng": 16, "restart": false},
 	{"config": {"seed": 8, "mode": "full", "seats": ["aggressive", "random", "human", "aggressive"],
 		"factions": ["clans", "wardens", "remnant", "choir"]}, "rng": 7, "restart": false},
 ]
 ## Партия, которая сохраняется посреди боя и продолжается из сохранения.
-const RESUME_GAME := {"config": {"seed": 3, "seats": ["aggressive", "human"]}, "rng": 24}
+const RESUME_GAME := {"config": {"seed": 11, "seats": ["human", "aggressive"]}, "rng": 102}
 ## Решения, которые партии теста должны показать через свои режимы.
 const COVERED := [
 	"place_order", "reveal_order", "execute_or_defer", "deploy_units", "deploy_structure",
@@ -41,7 +46,12 @@ const COVERED := [
 	"choose_event_card", "move_storm", "resolve_event", "orbital_strike",
 	"commit_reinforcements", "choose_combat_card", "assign_damage", "retreat", "card_ability",
 	"buy_upgrades", "use_scheme", "use_order_upgrade",
+	"setup_tile", "setup_cell", "setup_orientation", "setup_forces", "setup_objective", "setup_storm",
 ]
+## Решения, которые проверяются на собранном вопросе (см. [method _check_rare_modes]).
+const RARE := ["choose_player", "lose_asset", "destroy_for_upgrade"]
+## Фракции, за которые человек должен сыграть хотя бы одну партию теста.
+const FACTIONS := ["wardens", "choir", "remnant", "clans"]
 ## Решения боя, до которых человек должен дойти на обоих местах.
 const BOTH_SEATS := ["choose_combat_card", "card_ability", "assign_damage"]
 ## Формы вопросов способностей боевых карт: выбор варианта, переворот и плата кубиком,
@@ -55,6 +65,8 @@ var handled := {}
 var kinds := {}
 var shapes := {}
 var restarts := 0
+var human_factions := {}
+var player_counts := {}
 
 
 func _initialize() -> void:
@@ -80,6 +92,15 @@ func _initialize() -> void:
 	for kind: String in handled:
 		if handled[kind] == "panel" and not kind in ScenePlayer.PANEL_KINDS:
 			failures.append("%s was shown by the fallback panel" % kind)
+	for kind: String in RARE:
+		if not handled.has(kind):
+			failures.append("%s was never shown" % kind)
+	for faction: String in FACTIONS:
+		if not human_factions.has(faction):
+			failures.append("no game has the human play %s" % faction)
+	for count in [2, 3, 4]:
+		if not player_counts.has(count):
+			failures.append("no game for %d players" % count)
 	if restarts == 0:
 		failures.append("the order restart was never tried")
 	for failure in failures.slice(0, 30):
@@ -114,6 +135,11 @@ func _play(spec: Dictionary) -> void:
 		if not checked[0] and not client.request.is_empty():
 			checked[0] = true
 			_check_map(game.get_node("SectorMap"), client)
+			var view := client.view
+			human_factions[String(view["players"][int(view["viewer"])]["faction"])] = true
+			player_counts[view["players"].size()] = true
+			if spec.get("rare", false):
+				_check_rare_modes(game, client)
 		return false)
 	if not (game.get_node("Hud").get_node("%GameOver") as Control).visible:
 		failures.append("game %s did not finish (%d actions)" % [spec["config"], actions])
@@ -186,6 +212,51 @@ func _resume_in_combat() -> void:
 	print("resumed game: %d actions" % actions)
 	resumed.queue_free()
 	await process_frame
+
+
+## Решения, до которых партии теста доходят редко: выбор соперника, у которого отнять
+## запас, потеря запаса, снос своего ради чужого улучшения приказа. Режим проверяется на
+## вопросе, собранном из вида партии: вопрос показан своим режимом (не общей панелью),
+## у каждого варианта есть цель для щелчка. Ответ не отправляется: после проверки режим
+## снова показывает настоящий вопрос партии.
+func _check_rare_modes(game: Node, client: GameClient) -> void:
+	var view := client.view
+	var human := int(view["viewer"])
+	var others := []
+	for seat in view["players"].size():
+		if seat != human:
+			others.append({"command": "choose_player", "seat": seat})
+	var assets := [{"command": "choose_asset", "kind": "materiel"},
+		{"command": "choose_asset", "kind": "cache"}]
+	var own := []
+	var area := -1
+	for unit: Dictionary in view["units"]:
+		if int(unit["owner"]) == human and (area < 0 or int(unit["area"]) == area):
+			area = int(unit["area"])
+			own.append({"command": "destroy_unit", "unit": int(unit["id"])})
+	var upgrade := String(client.content()["order_upgrades"][0]["id"])
+	var requests := [
+		{"decision": "choose_player", "seat": human, "options": others},
+		{"decision": "lose_asset", "seat": human, "by": others[0]["seat"], "options": assets},
+		{"decision": "destroy_for_upgrade", "seat": human, "upgrade": upgrade, "area": area,
+			"options": own},
+	]
+	var real := client.request
+	for request: Dictionary in requests:
+		var kind := String(request["decision"])
+		game._on_decision_requested(request)
+		var mode: InteractionMode = game.current_mode
+		if mode == null or game.handled.get(kind) == "panel":
+			failures.append("no mode shows %s" % kind)
+			continue
+		handled[kind] = mode.mode_name()
+		# Полоса раскладывается отложенно: здесь — сразу, чтобы кнопки были видны.
+		(game.get_node("Hud") as Hud).mode_bar.refit()
+		var targets: Array = mode.targets()
+		if targets.size() < request["options"].size():
+			failures.append("%s offers %d targets for %d options" % [kind, targets.size(),
+				request["options"].size()])
+	game._on_decision_requested(real)
 
 
 func _check_map(map: SectorMap, client: GameClient) -> void:
