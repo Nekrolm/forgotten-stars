@@ -44,6 +44,16 @@ pub fn duel() -> Game {
         .0
 }
 
+/// Партия на двоих по раскладке дуэли для любой пары фракций: первая на месте 0 и ходит
+/// первой, её домашняя система стоит на месте Стражей, вторая — на месте Хора.
+pub fn pair(first: &str, second: &str) -> Game {
+    let config = GameConfig {
+        factions: vec![first.into(), second.into()],
+        ..duel_config()
+    };
+    Game::start(content(), &config).expect("pair starts").0
+}
+
 pub fn duel_state() -> GameState {
     duel().state().clone()
 }
@@ -58,10 +68,24 @@ impl Scenario {
         Self { game: duel() }
     }
 
+    pub fn pair(first: &str, second: &str) -> Self {
+        Self {
+            game: pair(first, second),
+        }
+    }
+
     /// Партия на поле раскладки без единой фигуры, без целей и без боевых карт: бой идёт
     /// по базовым правилам, пока колоду не сложат через [`Scenario::combat_deck`].
     pub fn empty() -> Self {
-        let mut scenario = Self::duel();
+        Self::cleared(Self::duel())
+    }
+
+    /// То же, что [`Scenario::empty`], для любой пары фракций.
+    pub fn empty_pair(first: &str, second: &str) -> Self {
+        Self::cleared(Self::pair(first, second))
+    }
+
+    fn cleared(mut scenario: Self) -> Self {
         let state = scenario.state_mut();
         state.pieces = Default::default();
         state.objectives.clear();

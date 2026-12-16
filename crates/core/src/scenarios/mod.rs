@@ -23,6 +23,7 @@ mod orbital;
 mod order_upgrades;
 mod planning;
 mod refresh;
+mod remnant;
 mod schemes;
 mod upgrade_cards;
 mod upgrades;
