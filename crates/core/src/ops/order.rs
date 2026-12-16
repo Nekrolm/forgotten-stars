@@ -7,6 +7,7 @@ use super::deploy::DeployFrame;
 use super::dominate::DominateFrame;
 use super::strategize;
 use crate::board::SystemId;
+use crate::combat;
 use crate::content::Content;
 use crate::decision::{Command, DecisionKind, DecisionRequest};
 use crate::engine::frame::{Ctx, Flow, Frame, FrameResult, Step};
@@ -24,6 +25,8 @@ enum Stage {
     /// Исполнить приказ или положить жетон на колоду событий.
     Decide,
     Execute,
+    /// Приказ исполнен: разыграть бои, отложенные до конца действия.
+    DeferredCombats,
     /// Приказ исполнен: вернуть жетон и снять модификаторы на время приказа.
     Executed,
     /// Проверка вместимости завершена.
@@ -66,7 +69,7 @@ impl Step for OrderFrame {
                 Stage::Execute => {
                     // Следующая стадия выставляется до того, как дочерний шаг ляжет в стек:
                     // когда он завершится, этот шаг продолжится с неё.
-                    self.stage = Stage::Executed;
+                    self.stage = Stage::DeferredCombats;
                     let resolved = modifiers::resolved_order_kind(ctx.state, seat, self.kind);
                     match resolved {
                         OrderKind::Deploy => {
@@ -85,6 +88,10 @@ impl Step for OrderFrame {
                         }
                     }
                 }
+                Stage::DeferredCombats => match combat::next_deferred(ctx.state) {
+                    Some(frame) => return Flow::Push(Frame::Combat(frame)),
+                    None => self.stage = Stage::Executed,
+                },
                 Stage::Executed => {
                     // Жетон стратегии всегда уходит на колоду событий, остальные в запас.
                     let to_event_deck = self.kind == OrderKind::Strategize;
@@ -103,7 +110,7 @@ impl Step for OrderFrame {
                     ctx.state.modifiers.expire(Duration::Order);
                     ctx.state.triggers.expire(Duration::Order);
                     self.stage = Stage::CapacityChecked;
-                    return Flow::Push(Frame::Capacity(CapacityFrame));
+                    return Flow::Push(Frame::Capacity(CapacityFrame::after_order()));
                 }
                 Stage::CapacityChecked => {
                     victory::after_order(ctx);

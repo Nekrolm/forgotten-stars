@@ -95,7 +95,12 @@ pub(crate) fn build(
         reactions: VecDeque::new(),
         stack: vec![Frame::Round(RoundFrame::new())],
         active_order: None,
+        combat: None,
+        deferred_combats: VecDeque::new(),
+        orbital: None,
         rng,
+        #[cfg(test)]
+        dice_script: VecDeque::new(),
         finished: false,
     };
     populate(content, preset, &mut state);

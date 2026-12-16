@@ -54,6 +54,16 @@ pub enum Rule {
     CrossStorm { class: Option<UnitClass> },
     /// Покупать отряды приказом развёртывания без своей фабрики в системе.
     DeployWithoutFactory,
+    /// Отряды игрока становятся дрогнувшими, когда получают урон меньше здоровья.
+    /// Обычно разрешено; способность может запретить.
+    BecomeRouted,
+    /// Игрок получает урон на шаге урона в бою. Обычно разрешено.
+    SufferDamage,
+    /// Игрок получает боевые жетоны. Обычно разрешено.
+    GainCombatTokens,
+    /// Орбитальный удар по миру с бастионом. Обычно запрещено; бастион тогда получает
+    /// урон как отряд.
+    StrikeBastionWorld,
 }
 
 /// Что именно меняет модификатор. Числовые поправки складываются.
@@ -84,6 +94,18 @@ pub enum Effect {
         extra: u8,
     },
     UnitCapacity {
+        delta: i8,
+    },
+    /// Поправка к числу кубиков стартового броска в бою.
+    CombatDice {
+        delta: i8,
+    },
+    /// Поправка к числу кубиков орбитального удара.
+    StrikeDice {
+        delta: i8,
+    },
+    /// Поправка к пределу жетонов подкрепления, которые можно ввести в бой.
+    ReinforcementLimit {
         delta: i8,
     },
     /// Раскрытый приказ одного вида исполняется как приказ другого.
@@ -255,8 +277,66 @@ pub fn structures_per_world(state: &GameState, seat: Seat) -> u8 {
 pub fn can_cross_storm(state: &GameState, seat: Seat, class: UnitClass) -> bool {
     state.modifiers.permits(seat, false, |rule| match rule {
         Rule::CrossStorm { class: filter } => filter.is_none_or(|c| c == class),
-        Rule::DeployWithoutFactory => false,
+        _ => false,
     })
+}
+
+/// Сколько кубиков игрок бросает в начале боя. `base` — сумма боевой силы его
+/// недрогнувших отрядов и бастиона; предел в восемь кубиков применяет сам бросок.
+pub fn combat_dice(state: &GameState, seat: Seat, base: u8) -> u8 {
+    let delta = state.modifiers.sum(seat, |effect| match effect {
+        Effect::CombatDice { delta } => Some(*delta),
+        _ => None,
+    });
+    adjust(base, delta)
+}
+
+/// Сколько кубиков игрок бросает при орбитальном ударе. `base` — сумма боевой силы
+/// участвующих кораблей.
+pub fn strike_dice(state: &GameState, seat: Seat, base: u8) -> u8 {
+    let delta = state.modifiers.sum(seat, |effect| match effect {
+        Effect::StrikeDice { delta } => Some(*delta),
+        _ => None,
+    });
+    adjust(base, delta)
+}
+
+/// Сколько жетонов подкрепления игрок может ввести в бой. `units` — число его отрядов
+/// в бою; бастион в счёт не идёт.
+pub fn reinforcement_limit(state: &GameState, seat: Seat, units: u8) -> u8 {
+    let delta = state.modifiers.sum(seat, |effect| match effect {
+        Effect::ReinforcementLimit { delta } => Some(*delta),
+        _ => None,
+    });
+    adjust(units, delta)
+}
+
+/// Может ли отряд игрока стать дрогнувшим от урона.
+pub fn can_be_routed(state: &GameState, seat: Seat) -> bool {
+    state
+        .modifiers
+        .permits(seat, true, |rule| matches!(rule, Rule::BecomeRouted))
+}
+
+/// Получает ли игрок урон на шаге урона в бою.
+pub fn can_suffer_damage(state: &GameState, seat: Seat) -> bool {
+    state
+        .modifiers
+        .permits(seat, true, |rule| matches!(rule, Rule::SufferDamage))
+}
+
+/// Может ли игрок получать боевые жетоны.
+pub fn can_gain_combat_tokens(state: &GameState, seat: Seat) -> bool {
+    state
+        .modifiers
+        .permits(seat, true, |rule| matches!(rule, Rule::GainCombatTokens))
+}
+
+/// Может ли игрок провести орбитальный удар по миру с бастионом.
+pub fn can_strike_bastion_world(state: &GameState, seat: Seat) -> bool {
+    state
+        .modifiers
+        .permits(seat, false, |rule| matches!(rule, Rule::StrikeBastionWorld))
 }
 
 /// Сколько своих отрядов может оказаться в области после перемещения.
@@ -377,6 +457,33 @@ mod tests {
             Duration::Permanent,
         );
         assert_eq!(structures_per_world(&state, Seat(0)), 2);
+    }
+
+    #[test]
+    fn combat_questions_default_to_the_rules_and_take_modifiers() {
+        let state = testkit::duel_state();
+        assert!(can_be_routed(&state, Seat(0)));
+        assert!(can_suffer_damage(&state, Seat(0)));
+        assert!(can_gain_combat_tokens(&state, Seat(0)));
+        assert!(!can_strike_bastion_world(&state, Seat(0)));
+        assert_eq!(combat_dice(&state, Seat(0), 4), 4);
+        assert_eq!(reinforcement_limit(&state, Seat(0), 2), 2);
+
+        let state = with(Effect::Forbid(Rule::BecomeRouted), Duration::ExecutionRound);
+        assert!(!can_be_routed(&state, Seat(0)));
+        assert!(can_be_routed(&state, Seat(1)));
+        let state = with(Effect::Forbid(Rule::SufferDamage), Duration::ExecutionRound);
+        assert!(!can_suffer_damage(&state, Seat(0)));
+        let state = with(Effect::Forbid(Rule::GainCombatTokens), Duration::Combat);
+        assert!(!can_gain_combat_tokens(&state, Seat(0)));
+        let state = with(Effect::Allow(Rule::StrikeBastionWorld), Duration::Order);
+        assert!(can_strike_bastion_world(&state, Seat(0)));
+        let state = with(Effect::CombatDice { delta: 1 }, Duration::Combat);
+        assert_eq!(combat_dice(&state, Seat(0), 4), 5);
+        let state = with(Effect::StrikeDice { delta: -1 }, Duration::Order);
+        assert_eq!(strike_dice(&state, Seat(0), 0), 0);
+        let state = with(Effect::ReinforcementLimit { delta: 2 }, Duration::Combat);
+        assert_eq!(reinforcement_limit(&state, Seat(0), 1), 3);
     }
 
     #[test]

@@ -3,7 +3,7 @@
 use crate::board::AreaId;
 use crate::combat::CombatSetup;
 use crate::decision::{Command, DecisionKind};
-use crate::event::{DestroyCause, EventKind};
+use crate::event::EventKind;
 use crate::modifiers::{Duration, Effect, Modifier, Rule, Source};
 use crate::ops::movement::Movement;
 use crate::orders::OrderKind;
@@ -322,6 +322,8 @@ fn contested_area_starts_combat() {
         .into_iter()
         .find(|&id| scenario.state().pieces().unit(id).unwrap().kind == "watcher")
         .unwrap();
+    // Равный боевой дух: защитник побеждает, атакующий отступает туда, откуда пришёл.
+    scenario.script_dice("dd");
     advance(&mut scenario, "n01");
     scenario.play(WARDENS, Command::Done);
     scenario.play(WARDENS, mv(watcher, ioskara));
@@ -331,13 +333,11 @@ fn contested_area_starts_combat() {
         attacker: WARDENS,
         defender: CHOIR
     }));
-    // ЗАГЛУШКА боя: защитник побеждает, атакующие уничтожены.
-    assert!(events.contains(&EventKind::UnitDestroyed {
-        unit: watcher,
-        owner: WARDENS,
-        kind: "watcher".into(),
-        area: ioskara,
-        cause: DestroyCause::Combat
+    assert!(events.contains(&EventKind::UnitsRetreated {
+        seat: WARDENS,
+        units: vec![watcher],
+        from: ioskara,
+        to: osselun
     }));
     assert!(events.contains(&EventKind::CombatEnded {
         area: ioskara,

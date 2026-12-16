@@ -113,6 +113,6 @@ impl Game {
 
     /// Партия глазами игрока, без скрытой информации.
     pub fn view(&self, seat: Seat) -> GameView {
-        GameView::new(&self.state, &self.pending(), seat)
+        GameView::new(&self.content, &self.state, &self.pending(), seat)
     }
 }

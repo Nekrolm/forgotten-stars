@@ -4,7 +4,8 @@ use std::sync::Arc;
 
 use crate::board::{AreaId, SystemId};
 use crate::content::Content;
-use crate::decision::{Command, DecisionRequest, Pending};
+use crate::decision::{Command, DecisionKind, DecisionRequest, Pending};
+use crate::dice::Face;
 use crate::economy::{AssetKind, Materiel};
 use crate::engine::frame::Frame;
 use crate::engine::{Game, GameConfig, driver};
@@ -12,7 +13,7 @@ use crate::event::{Event, EventKind};
 use crate::flow::operations::OperationsFrame;
 use crate::flow::round::RoundFrame;
 use crate::orders::{OrderKind, OrderStacks, OrderToken};
-use crate::pieces::{StructureKind, UnitClass, UnitId};
+use crate::pieces::{StructureId, StructureKind, UnitClass, UnitId};
 use crate::player::Seat;
 use crate::round::Phase;
 use crate::state::GameState;
@@ -100,8 +101,16 @@ impl Scenario {
         (0..count).map(|_| self.unit(seat, kind, area)).collect()
     }
 
-    pub fn structure(&mut self, seat: Seat, kind: StructureKind, area: AreaId) {
-        self.state_mut().pieces.add_structure(seat, kind, area);
+    pub fn structure(&mut self, seat: Seat, kind: StructureKind, area: AreaId) -> StructureId {
+        self.state_mut().pieces.add_structure(seat, kind, area)
+    }
+
+    pub fn rout(&mut self, unit: UnitId) {
+        self.state_mut()
+            .pieces
+            .unit_mut(unit)
+            .expect("unit on board")
+            .routed = true;
     }
 
     pub fn set_materiel(&mut self, seat: Seat, amount: u8) {
@@ -145,6 +154,46 @@ impl Scenario {
         driver::drive(&game.content, &mut game.state, &mut Vec::new());
     }
 
+    /// Задать грани следующих брошенных кубиков: `o` атака, `d` защита, `m` боевой дух.
+    /// В бою первым бросает атакующий, затем защитник.
+    pub fn script_dice(&mut self, faces: &str) {
+        self.state_mut().dice_script.extend(self::faces(faces));
+    }
+
+    /// Раскрыть наступление игрока на систему области `target` и ввести туда отряды:
+    /// сначала корабли, затем наземные, в заданном порядке. Возвращает все события,
+    /// включая бой или запрос орбитального удара после движения.
+    pub fn advance(&mut self, seat: Seat, target: AreaId, units: &[UnitId]) -> Vec<Event> {
+        let system = self.state().board.area(target).system;
+        let mut events = self.reveal(seat, system, OrderKind::Advance);
+        events.extend(self.play(seat, Command::Execute));
+        for &unit in units {
+            let class = self.state().pieces.unit(unit).expect("unit on board").class;
+            if class == UnitClass::Ground
+                && self.awaits(seat, |k| matches!(k, DecisionKind::MoveShips { .. }))
+            {
+                events.extend(self.play(seat, Command::Done));
+            }
+            events.extend(self.play(seat, Command::MoveUnit { unit, to: target }));
+        }
+        while self.awaits(seat, |k| {
+            matches!(
+                k,
+                DecisionKind::MoveShips { .. } | DecisionKind::MoveGroundUnits { .. }
+            )
+        }) {
+            events.extend(self.play(seat, Command::Done));
+        }
+        events
+    }
+
+    /// Ждёт ли ядро от игрока решения такого рода.
+    pub fn awaits(&self, seat: Seat, kind: impl Fn(&DecisionKind) -> bool) -> bool {
+        self.pending()
+            .for_seat(seat)
+            .is_some_and(|request| kind(&request.kind))
+    }
+
     pub fn pending(&self) -> Pending {
         self.game.pending()
     }
@@ -165,6 +214,18 @@ impl Scenario {
             .apply(seat, command.clone())
             .unwrap_or_else(|error| panic!("{command:?} by {seat:?} rejected: {error}"))
     }
+}
+
+/// Грани кубиков из строки: `o` атака, `d` защита, `m` боевой дух.
+pub fn faces(text: &str) -> Vec<Face> {
+    text.chars()
+        .map(|c| match c {
+            'o' => Face::Offence,
+            'd' => Face::Defence,
+            'm' => Face::Morale,
+            other => panic!("unknown face `{other}`"),
+        })
+        .collect()
 }
 
 /// Виды событий без обёртки видимости.
