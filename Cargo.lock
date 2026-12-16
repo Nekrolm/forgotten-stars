@@ -233,6 +233,7 @@ dependencies = [
  "serde_json",
  "stars-ai",
  "stars-core",
+ "stars-net",
 ]
 
 [[package]]

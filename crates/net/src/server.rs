@@ -325,6 +325,13 @@ impl Server {
         &self.settings
     }
 
+    /// Посадить бота на место лобби или открыть его: настройка выделенного сервера
+    /// до подключений.
+    pub fn place(&mut self, seat: u8, choice: crate::protocol::SeatChoice) -> Result<(), String> {
+        self.lobby(|lobby| lobby.place(seat, choice))
+            .map_err(|error| error.to_string())
+    }
+
     /// Сессия идущей партии: для тестов и консоли.
     pub fn session(&self) -> Option<&Session> {
         match &self.stage {

@@ -402,6 +402,11 @@ impl Lobby {
         choice: SeatChoice,
     ) -> Result<(), LobbyError> {
         self.require_host(id)?;
+        self.place(seat, choice)
+    }
+
+    /// Открыть место или посадить бота без проверки прав: настройка выделенного сервера.
+    pub fn place(&mut self, seat: u8, choice: SeatChoice) -> Result<(), LobbyError> {
         let slot = self.seat_mut(seat)?;
         slot.occupant = match choice {
             SeatChoice::Open => Occupant::Open,
