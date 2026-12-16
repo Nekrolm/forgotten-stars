@@ -119,6 +119,11 @@ func _follow_suggestions() -> void:
 		if client.request.is_empty() or answered.get("request") == client.request:
 			continue
 		answered["request"] = client.request
+		# Решение боя показывается на арене, даже если перед ним было окно замысла.
+		var stage: CombatStage = game.get("stage")
+		if String(client.request["decision"]) == "choose_combat_card" and stage.kind == "combat" \
+				and (stage.is_map_open() or not stage.is_arena_shown()):
+			failures.append("a combat card is chosen with the map instead of the arena")
 		var index := tutor.suggested
 		if index < 0:
 			without += 1

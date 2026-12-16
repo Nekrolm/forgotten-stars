@@ -267,8 +267,12 @@ func _on_decision_requested(request: Dictionary) -> void:
 		_finish_mode()
 	current_mode = mode
 	# Решение вне боя посреди постановки (лишние отряды после отступления): карта вокруг.
-	if stage.is_active() and (mode == null or mode.mode_name() != "combat"):
+	# Окно замысла карты не требует: арена остаётся. Решение боя возвращает арену.
+	var mode_name := mode.mode_name() if mode != null else ""
+	if stage.is_active() and mode_name != "combat" and mode_name != "scheme":
 		stage.open_map()
+	elif stage.is_active() and mode_name == "combat" and stage.is_map_open() and kind != "retreat":
+		stage.close_map()
 	if mode == null:
 		handled[kind] = "panel"
 		hud.decision_panel.show_request(request, client.view, client.labels)
