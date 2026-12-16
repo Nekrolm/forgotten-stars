@@ -6,7 +6,7 @@ extends Control
 ##
 ## Виды: `forge`, `cache`, `reinforcement`, `any` (жетоны и значки ресурсов мира),
 ## `ground`, `ship` (отряды), `bastion`, `city`, `factory` (постройки), `objective`,
-## `capacity`, `materiel`.
+## `capacity`, `materiel`, `dot` (метка цвета).
 
 const COLORS := {
 	"forge": Color(0.95, 0.55, 0.25),
@@ -101,6 +101,10 @@ func _draw() -> void:
 			# Цель: треугольник вершиной вниз, как маркер на карте.
 			draw_colored_polygon(PackedVector2Array([c + Vector2(-r, -r * 0.7), c + Vector2(r, -r * 0.7),
 				c + Vector2(0, r)]), tint)
+		"dot":
+			# Метка цвета: круг с тёмной каймой.
+			draw_circle(c, r * 0.75, dark)
+			draw_circle(c, r * 0.6, tint)
 		"materiel":
 			# Снабжение: монета.
 			draw_circle(c, r * 0.9, tint)
