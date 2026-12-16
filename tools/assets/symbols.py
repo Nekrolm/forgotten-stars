@@ -91,34 +91,53 @@ def asset_reinforcement():
 
 
 def asset_any():
-    """На выбор: три малых ромба вокруг точки."""
-    gem = [(0, 0.17), (0.12, 0), (0, -0.17), (-0.12, 0)]
-    return [move(gem, 0.34 * math.cos(math.radians(a)), 0.34 * math.sin(math.radians(a)) - 0.04, angle=a - 90) for a in (90, 210, 330)] + [circle(0.09, 0, -0.04, 12)]
+    """На выбор: три крупных ромба звездой — «любой из ресурсов»."""
+    gem = [(0, 0.24), (0.17, 0), (0, -0.24), (-0.17, 0)]
+    return [move(gem, 0.27 * math.cos(math.radians(a)), 0.27 * math.sin(math.radians(a)) - 0.03, angle=a - 90) for a in (90, 210, 330)]
 
 
 def capacity():
-    """Вместимость: площадка под фигуру — уголки рамки и опора."""
-    corners = []
-    for sx in (-1, 1):
-        for sy in (-1, 1):
-            corners.append([(sx * 0.44, sy * 0.44), (sx * 0.14, sy * 0.44), (sx * 0.14, sy * 0.32), (sx * 0.32, sy * 0.32), (sx * 0.32, sy * 0.14), (sx * 0.44, sy * 0.14)])
-    return corners + [rect(-0.14, -0.14, 0.14, 0.14)]
+    """Вместимость: место под отряд — фигура-пешка на широкой площадке."""
+    pawn = mirrored([(0.0, 0.02), (0.1, 0.02), (0.2, -0.2), (0.0, -0.2)])
+    return [circle(0.15, 0.0, 0.22, 20), pawn, rect(-0.44, -0.44, 0.44, -0.27)]
 
 
 def materiel():
     """Снабжение: стопка из трёх слитков."""
-    bar = [(-0.2, -0.09), (0.2, -0.09), (0.15, 0.09), (-0.15, 0.09)]
-    return [move(bar, -0.22, -0.28), move(bar, 0.22, -0.28), move(bar, 0, -0.04), move(star(4, 0.17, 0.06), 0, 0.3)]
+    bar = [(-0.22, -0.13), (0.22, -0.13), (0.15, 0.13), (-0.15, 0.13)]
+    return [move(bar, -0.235, -0.26), move(bar, 0.235, -0.26), move(bar, 0, 0.08)]
 
 
 def command():
     """Командование: три шеврона-ступени, как нашивка звания (тот же знак, что у `Glyph`)."""
-    return [move(chevron(0.8, 0.24, 0.12), dy=0.3 - 0.26 * i) for i in range(3)]
+    return [move(chevron(0.86, 0.26, 0.15), dy=0.31 - 0.28 * i) for i in range(3)]
 
 
 def objective():
-    """Цель: клин вершиной вниз с вырезанным уголком сверху."""
-    return [[(-0.44, 0.36), (-0.14, 0.36), (0.0, 0.14), (0.14, 0.36), (0.44, 0.36), (0.0, -0.44)]]
+    """Цель: клин вершиной вниз с вырезанным уголком сверху, как маркер цели на карте."""
+    return [[(-0.46, 0.4), (-0.16, 0.4), (0.0, 0.16), (0.16, 0.4), (0.46, 0.4), (0.0, -0.46)]]
+
+
+def strength():
+    """Сила отряда: кулак-молот — тяжёлая головка на рукояти, удар сверху вниз."""
+    return [move(rect(-0.3, -0.15, 0.3, 0.15), 0.06, 0.2, angle=-40), move(rect(-0.07, -0.34, 0.07, 0.2), -0.12, -0.14, angle=-40)]
+
+
+def health():
+    """Здоровье отряда: сердце — сколько урона он держит."""
+    half = [(0.0, 0.24), (0.1, 0.4), (0.26, 0.45), (0.4, 0.38), (0.46, 0.22), (0.42, 0.04), (0.28, -0.16), (0.0, -0.44)]
+    return [mirrored(half)]
+
+
+def control():
+    """Контроль мира: знамя с вырезом-ласточкой на древке."""
+    return [rect(-0.4, -0.46, -0.27, 0.46), [(-0.21, 0.46), (0.44, 0.46), (0.24, 0.2), (0.44, -0.06), (-0.21, -0.06)]]
+
+
+def storm():
+    """Шторм Разлома: ломаная молния между двумя берегами."""
+    bolt = [(0.12, 0.46), (-0.3, 0.02), (-0.04, 0.02), (-0.2, -0.46), (0.3, 0.1), (0.04, 0.1), (0.3, 0.46)]
+    return [bolt, rect(-0.46, -0.46, -0.32, 0.46), rect(0.36, -0.46, 0.46, 0.46)]
 
 
 # --- Грани кубика: меч, щит, птица --------------------------------------------------------
@@ -145,11 +164,10 @@ def rounded(poly, passes=1):
 
 
 def face_offence():
-    """Атака: прямой меч остриём вверх — длинный сужающийся клинок, крестовина с загнутыми
-    к клинку концами, рукоять, круглое навершие."""
-    blade = [(0.0, 0.49), (0.075, 0.37), (0.1, -0.1), (0.2, -0.1), (0.29, -0.04), (0.31, -0.13), (0.22, -0.21),
-             (0.05, -0.21), (0.05, -0.33)]
-    pommel = [(0.1 * math.sin(math.radians(a)), -0.4 + 0.09 * math.cos(math.radians(a))) for a in (50, 90, 125, 155, 180)]
+    """Атака: прямой меч остриём вверх — широкий сужающийся клинок, тяжёлая крестовина,
+    рукоять, круглое навершие. Рисунок жирный: читается в 12–16 точек."""
+    blade = [(0.0, 0.49), (0.12, 0.33), (0.135, -0.06), (0.36, -0.06), (0.36, -0.22), (0.085, -0.22), (0.085, -0.31)]
+    pommel = [(0.15 * math.sin(math.radians(a)), -0.37 + 0.12 * math.cos(math.radians(a))) for a in (40, 75, 110, 145, 180)]
     return [mirrored(blade + pommel)]
 
 
@@ -193,6 +211,7 @@ def structure_factory():
 ORDERS = {"advance": order_advance, "deploy": order_deploy, "dominate": order_dominate, "strategize": order_strategize}
 ASSETS = {"forge": asset_forge, "cache": asset_cache, "reinforcement": asset_reinforcement}
 RESOURCES = {"forge": asset_forge, "cache": asset_cache, "reinforcement": asset_reinforcement, "any": asset_any,
-             "capacity": capacity, "materiel": materiel, "objective": objective, "command": command}
+             "capacity": capacity, "materiel": materiel, "objective": objective, "command": command,
+             "strength": strength, "health": health, "control": control, "storm": storm}
 FACES = {"offence": face_offence, "defence": face_defence, "morale": face_morale}
 STRUCTURES = {"bastion": structure_bastion, "city": structure_city, "factory": structure_factory}

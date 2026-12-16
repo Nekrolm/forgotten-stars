@@ -104,6 +104,18 @@ func _tokens() -> void:
 		var scene := _load("res://assets/models/tokens/%s.glb" % token)
 		if scene == null:
 			continue
+		if token == "storm":
+			# Шторм длиной в сторону клетки (12 м): в ряду жетонов он уменьшен до шага ряда
+			# и стоит одной стороной.
+			var storm := scene.instantiate() as Node3D
+			var length := maxf(Models.measure(storm).size.x, 0.01)
+			var holder := Node3D.new()
+			holder.add_child(storm)
+			holder.scale = Vector3.ONE * (1.1 / length)
+			holder.position = Vector3((column - 4.5) * 1.25, 0.0, 0.0)
+			items.add_child(holder)
+			column += 1
+			continue
 		for row in 2:
 			var node := scene.instantiate() as Node3D
 			_paint(node, COLORS.values()[column % 4])

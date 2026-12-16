@@ -25,6 +25,10 @@ var ability_shapes := {}
 ## Кто показал запросы каждого вида: имя режима или `panel`.
 var handled := {}
 var restarts := 0
+## Где карты показаны лицом и проверены: `buy_upgrades` (колода в лавке), `move_storm` (взятая
+## карта события), `use_scheme` (замысел в окне применения), `held_scheme` (замысел в своей
+## панели).
+var card_views := {}
 ## Пробовать «Начать заново» (по разу за партию).
 var try_restart := true
 ## Пропускать показ на каждом кадре (1.0) или изредка, с такой вероятностью на кадр: тогда
@@ -53,6 +57,7 @@ func play(tree: SceneTree, game: Node, rng_seed: int, until := Callable()) -> in
 	var order_start_units := ""
 	var restart_pending := ""
 	var last_request := {}
+	var last_checked := {}
 	var restarted := false
 	var skip_rng := RandomNumberGenerator.new()
 	skip_rng.seed = rng_seed + 1
@@ -106,6 +111,9 @@ func play(tree: SceneTree, game: Node, rng_seed: int, until := Callable()) -> in
 			continue
 		if not hud.mode_bar.visible:
 			failures.append("mode bar hidden for %s" % kind)
+		if request != last_checked:
+			last_checked = request
+			_check_cards(kind, request, client, hud)
 		if try_restart and not restarted and client.can_restart_order and rng.randf() < 0.5:
 			var restart := _restart_button(hud)
 			if restart == null:
@@ -139,6 +147,45 @@ func play(tree: SceneTree, game: Node, rng_seed: int, until := Callable()) -> in
 	for kind: String in game.handled:
 		handled[kind] = game.handled[kind]
 	return actions
+
+
+## Карты лицом ([CardFace]) там, где решение от них зависит: колода в лавке, взятая карта
+## события при ходе шторма, замысел в окне применения и замысел в своей панели.
+func _check_cards(kind: String, request: Dictionary, client: GameClient, hud: Hud) -> void:
+	var bar := hud.mode_bar.content()
+	match kind:
+		"buy_upgrades":
+			var deck := bar.find_child("Deck", true, false)
+			var shown := _face_ids(deck) if deck != null else []
+			var player: Dictionary = client.view["players"][client.human_seat()]
+			for entry: Dictionary in player.get("combat_cards", []):
+				if not shown.has(String(entry["card"])):
+					failures.append("the shop shows no card face for deck card %s" % entry["card"])
+			card_views[kind] = true
+		"move_storm":
+			var drawn := bar.find_child("DrawnCard", true, false) as CardFace
+			if drawn == null or drawn.card != String(request["card"]) or drawn.type != "event":
+				failures.append("the storm decision does not show the drawn card %s" % request["card"])
+			card_views[kind] = true
+		"use_scheme":
+			if not _face_ids(bar).has(String(request["card"])):
+				failures.append("the scheme prompt does not show the card %s" % request["card"])
+			card_views[kind] = true
+	var scheme: Variant = client.view["players"][client.human_seat()].get("scheme")
+	if scheme != null:
+		var slot := hud.find_child("SchemeSlot", true, false)
+		if slot == null or not _face_ids(slot).has(String(scheme)):
+			failures.append("the own panel does not show the held scheme %s as a card" % scheme)
+		card_views["held_scheme"] = true
+
+
+## Идентификаторы карт ([CardFace]) внутри узла.
+static func _face_ids(node: Node) -> Array:
+	var ids: Array = []
+	for button in node.find_children("*", "Button", true, false):
+		if button is CardFace and not (button as CardFace).back:
+			ids.append((button as CardFace).card)
+	return ids
 
 
 func _restart_button(hud: Hud) -> Button:

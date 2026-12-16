@@ -114,6 +114,54 @@ static func card_back(faction_id: String, is_chosen := false, back_size := BACK_
 	return face
 
 
+## Карта, которая только показывается (не кнопка выбора): наведение увеличивает её.
+static func shown(card_type: String, card_id: String, card_layout := Layout.HAND) -> CardFace:
+	var face := of(card_type, card_id, card_layout)
+	face.disabled = true
+	face.mouse_filter = Control.MOUSE_FILTER_PASS
+	return face
+
+
+## Уменьшенная карта: обёртка размером `factor` от карты, внутри карта в масштабе. Щелчок
+## и наведение (увеличенная карта) работают как у самой карты; `count` больше 1 — значок
+## «×N» в углу (копии в колоде).
+static func shrink(face: CardFace, factor: float, count := 1) -> Control:
+	var holder := Control.new()
+	holder.name = "Card_" + face.card
+	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	holder.custom_minimum_size = (face.card_size() * factor).floor()
+	face.scale = Vector2(factor, factor)
+	face.size = face.card_size()
+	holder.add_child(face)
+	if count > 1:
+		var badge := Label.new()
+		badge.name = "Count"
+		badge.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+		badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		badge.text = "×%d" % count
+		badge.add_theme_font_size_override("font_size", 13)
+		badge.add_theme_color_override("font_color", TITLE_COLOR)
+		badge.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+		badge.add_theme_constant_override("outline_size", 4)
+		badge.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+		badge.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+		badge.grow_vertical = Control.GROW_DIRECTION_BEGIN
+		badge.offset_right = -4
+		badge.offset_bottom = -1
+		holder.add_child(badge)
+	return holder
+
+
+## Карта внутри обёртки [method shrink] (или сам узел, если это карта).
+static func face_of(node: Node) -> CardFace:
+	if node is CardFace:
+		return node
+	for child in node.get_children():
+		if child is CardFace:
+			return child
+	return null
+
+
 static func _create(card_type: String, card_data: Dictionary, card_layout: Layout) -> CardFace:
 	var face := CardFace.new()
 	face.type = card_type

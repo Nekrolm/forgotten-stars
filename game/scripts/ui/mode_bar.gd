@@ -59,6 +59,29 @@ func set_info(text: String) -> void:
 	_fit.call_deferred()
 
 
+## Запасы в заголовке значками с числами: `[[вид ресурса, число, подсказка], ...]`
+## (снабжение, жетоны, уровень командования). Значок — [method Icons.resource].
+func add_counters(items: Array) -> void:
+	var row := HBoxContainer.new()
+	row.name = "Counters"
+	row.add_theme_constant_override("separation", 10)
+	for item: Array in items:
+		var kind := String(item[0])
+		var cell := HBoxContainer.new()
+		cell.name = "Counter_" + kind
+		cell.add_theme_constant_override("separation", 3)
+		cell.mouse_filter = Control.MOUSE_FILTER_PASS
+		cell.tooltip_text = String(item[2]) if item.size() > 2 else ""
+		cell.add_child(Icons.resource(kind, 18.0, Glyph.COLORS.get(kind, Color.WHITE)))
+		var value := Label.new()
+		value.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+		value.text = str(item[1])
+		value.mouse_filter = Control.MOUSE_FILTER_PASS
+		cell.add_child(value)
+		row.add_child(cell)
+	add_chip(row)
+
+
 ## Маленькая карточка в заголовке (улучшение приказа, замысел): рядом с названием режима.
 func add_chip(chip: Control) -> void:
 	_chips.add_child(chip)

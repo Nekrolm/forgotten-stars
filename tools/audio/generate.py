@@ -476,10 +476,121 @@ def combat_music(t: np.ndarray, length: float, seed: int) -> np.ndarray:
     return out + hits * 0.35
 
 
+def sequence(t: np.ndarray, length: float, step: float, pattern: list, make) -> np.ndarray:
+    """Ритм по кругу: на шаге `i` звучит `make(pattern[i % len])`, если там не `None`.
+    Шагов в петле целое число, и рисунок продолжается за её конец (на перекрёстное затухание
+    шва), поэтому петля сходится без сбоя ритма."""
+    out = np.zeros(t.size)
+    count = int(round(length / step))
+    for i in range(count + int(3.5 / step) + 1):
+        value = pattern[i % len(pattern)]
+        start = int(i * step * MUSIC_RATE)
+        if value is None or start >= t.size:
+            continue
+        sound = make(value, i)
+        end = min(t.size, start + sound.size)
+        out[start:end] += sound[: end - start]
+    return out
+
+
+def drum(f0: float, f1: float, seconds: float, decay: float, seed: int, grit: float) -> np.ndarray:
+    """Низкий барабан: тон, скользящий вниз, с хлопком шума в начале."""
+    n = int(seconds * MUSIC_RATE)
+    body = np.sin(TAU * np.cumsum(glide(f0, f1, n, 0.35)) / MUSIC_RATE) * env_ad(n, 0.002, decay)
+    slap = band(noise(n, seed), 200, 1800) * env_ad(n, 0.001, 0.05) * grit
+    return body + slap
+
+
+def snare(seconds: float, seed: int, bright: float = 1.0) -> np.ndarray:
+    n = int(seconds * MUSIC_RATE)
+    rattle = band(noise(n, seed), 1200, 6500 * bright) * env_ad(n, 0.001, seconds * 0.8)
+    tone = np.sin(TAU * 190 * np.arange(n) / MUSIC_RATE) * env_ad(n, 0.001, 0.06)
+    return rattle * 0.8 + tone * 0.3
+
+
+def ground_combat_music(t: np.ndarray, length: float, seed: int) -> np.ndarray:
+    # Наземный бой: тяжёлая низкая перкуссия и маршевый шаг, 96 ударов в минуту, ре минор.
+    # Низкие «медные» голоса твердят короткий мотив восьмыми, под ними дрон; малый барабан
+    # отбивает марш с дробью в конце каждой четвёртой доли такта.
+    beat = 60.0 / 96.0
+    eighth = beat / 2
+    sixteenth = beat / 4
+    drone = voice(hz(38), t, 6, 0.4 + 0.15 * np.sin(TAU * 2 * t / length), 0.003, seed) * 0.22
+    # Большой барабан и томы: «БУМ . . бум | БУМ . бум .» по восьмым.
+    big = drum(70, 34, 0.9, 0.7, seed + 3, 0.6)
+    tom = drum(120, 62, 0.5, 0.35, seed + 4, 0.4)
+    kicks = [1.0, None, None, 0.55, 0.9, None, 0.5, None]
+    low = sequence(t, length, eighth, kicks,
+                   lambda w, i: (big if i % 8 in (0, 4) else tom) * w)
+    # Марш малого барабана по шестнадцатым: акценты на 2 и 4, тихие удары между ними.
+    hits = [None, None, 0.12, None, 1.0, None, 0.15, 0.1, None, 0.12, None, None, 1.0, 0.2, 0.35, 0.55]
+    sn = [snare(0.18, seed + 20 + k) for k in range(4)]
+    march = sequence(t, length, sixteenth, hits, lambda w, i: sn[i % 4] * w)
+    # Мотив низкой меди: ре, ре, фа, ре, до, ре, ля(низ), ре — по восьмым, затем вариант.
+    notes = [38, 38, 41, 38, 36, 38, 33, 38, 38, 38, 41, 43, 41, 40, 38, None]
+    m = int(eighth * 0.9 * MUSIC_RATE)
+    tt = np.arange(m) / MUSIC_RATE
+    brass_env = env_ad(m, 0.012, eighth * 1.6)
+
+    def brass(note: int, i: int) -> np.ndarray:
+        bright = np.full(m, 0.55 if i % 8 == 0 else 0.4)
+        return voice(hz(note), tt, 7, bright, 0.004, seed + 40 + note) * brass_env
+    riff = sequence(t, length, eighth, notes, brass)
+    # Каждый второй такт мотив звучит и октавой выше, тише: нарастание.
+    swell = 0.5 + 0.5 * np.sin(TAU * 4 * t / length - np.pi / 2)
+    out = drone + low * 0.5 + march * 0.22 + riff * 0.2 * (0.8 + 0.4 * swell)
+    # Мягкое насыщение срезает пики ударов: петля звучит не тише карты.
+    return np.tanh(out / 0.4) * 0.4
+
+
+def void_combat_music(t: np.ndarray, length: float, seed: int) -> np.ndarray:
+    # Бой в пустоте: холодные широкие пэды и бегущее арпеджио шестнадцатыми, 122 удара в
+    # минуту, ми минор. Пульс баса восьмыми «дышит» под долю, сверху тихий хэт. Левый и
+    # правый каналы считаются с разным зерном: эхо арпеджио у них разной длины — шире.
+    beat = 60.0 / 122.0
+    sixteenth = beat / 4
+    right = (seed // 1000) % 2 == 1
+    chords = [[hz(n) for n in c] for c in ([52, 59, 64, 67, 71], [48, 55, 60, 64, 71],
+                                           [50, 57, 62, 66, 69], [47, 54, 59, 62, 66])]
+    pads = chord_track(t, chords, length, 2, seed + 5, harmonics=3, detune=0.007) * 0.075
+    # Арпеджио: звуки аккорда текущей четверти петли, вверх и вниз.
+    span = length / len(chords)
+    shape = [0, 2, 3, 4, 3, 2, 1, 2]
+    n = int(0.22 * MUSIC_RATE)
+    tt = np.arange(n) / MUSIC_RATE
+    pluck_env = env_ad(n, 0.002, 0.18)
+
+    def pluck(index: int, i: int) -> np.ndarray:
+        chord = chords[int((i * sixteenth) // span) % len(chords)]
+        freq = chord[index] * 2
+        accent = 1.0 if i % 4 == 0 else 0.7
+        return np.sin(TAU * freq * tt + 1.2 * np.sin(TAU * freq * 2.0 * tt) * pluck_env) * pluck_env * accent
+    arp = sequence(t, length, sixteenth, shape, pluck)
+    arp = echo(arp, sixteenth * (3 if right else 2), 0.35, 3)[: t.size]
+    # Бас восьмыми: корень аккорда, с провалом громкости на каждой доле (как под «качели»).
+    m = int(beat / 2 * MUSIC_RATE)
+    bt = np.arange(m) / MUSIC_RATE
+    bass_env = env_ad(m, 0.03, beat * 0.9)
+
+    def bass(_value: int, i: int) -> np.ndarray:
+        root = chords[int((i * beat / 2) // span) % len(chords)][0] / 2
+        return (np.sin(TAU * root * bt) + 0.3 * np.sin(TAU * root * 2 * bt)) * bass_env
+    pulse = sequence(t, length, beat / 2, [1], bass)
+    hat_n = int(0.05 * MUSIC_RATE)
+    hats = [band(noise(hat_n, seed + 60 + k), 6000, 12000) * env_ad(hat_n, 0.001, 0.035) for k in range(2)]
+    hat = sequence(t, length, sixteenth, [0.5, 0.2, 1.0, 0.2], lambda w, i: hats[i % 2] * w)
+    shimmer = band(noise(t.size, seed + 9), 4000, 9000) * 0.008 * (0.5 + 0.5 * np.sin(TAU * 2 * t / length))
+    out = pads + arp * 0.09 + pulse * 0.2 + hat * 0.035 + shimmer
+    return np.tanh(out / 0.3) * 0.3
+
+
 MUSIC = {
     "menu": (menu_music, 48.0, 501),
     "map": (map_music, 56.0, 601),
     "combat": (combat_music, 32.0, 701),
+    # 16 тактов по 4 доли при 96 и 122 ударах в минуту: целое число тактов в петле.
+    "combat_ground": (ground_combat_music, 16 * 4 * 60.0 / 96.0, 801),
+    "combat_void": (void_combat_music, 16 * 4 * 60.0 / 122.0, 901),
 }
 
 

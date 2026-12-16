@@ -26,15 +26,15 @@ func reset() -> void:
 func show() -> void:
 	var player := own_player()
 	var assets: Dictionary = player["assets"]
-	var info := Texts.fmt("ui.assets_info", {
-		"forge": int(assets["forge"]),
-		"cache": int(assets["cache"]),
-		"reinforcement": int(assets["reinforcement"]),
-		"materiel": int(player["materiel"]),
-	})
+	var counters := [
+		["materiel", int(player["materiel"]), tr("ui.materiel")],
+		["forge", int(assets["forge"]), tr("asset.forge")],
+		["cache", int(assets["cache"]), tr("asset.cache")],
+		["reinforcement", int(assets["reinforcement"]), tr("asset.reinforcement")],
+	]
 	if String(request["decision"]) == "choose_asset":
 		open_bar()
-		ctx.bar.set_info(info)
+		ctx.bar.add_counters(counters)
 		var world := int(request["world"])
 		ctx.map.highlight({"areas": [world]}, "selected")
 		ctx.map.ensure_visible(ctx.map.area_center(world))
@@ -52,7 +52,7 @@ func show() -> void:
 	var faction := String(player["faction"])
 	open_bar(tr("ability." + faction))
 	add_upgrade_chips("dominate")
-	ctx.bar.set_info(info)
+	ctx.bar.add_counters(counters)
 	ctx.map.ensure_visible(ctx.map.system_center(int(request["system"])))
 	var done := command_index("done")
 	if done >= 0:

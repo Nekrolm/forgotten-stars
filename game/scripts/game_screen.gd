@@ -27,6 +27,8 @@ var tutor: Tutor
 var _hud_speed := 1.0
 ## Режим, который показывает текущий или последний запрос, или `null`.
 var current_mode: InteractionMode
+## Прогрев отрисовки и картинок карт ([Warmup]).
+var warmup: Warmup
 ## Кто показал запросы каждого вида: имя режима или `panel`. Для тестов.
 var handled: Dictionary = {}
 
@@ -134,6 +136,8 @@ func _start() -> void:
 	if not error.is_empty():
 		hud.show_error(error)
 		return
+	# Шейдеры редких эффектов и картинки карт — до первого боя, а не посреди него.
+	warmup = Warmup.start(map.rig.camera, client.view, client.content())
 	tutor.on_start()
 
 
@@ -185,15 +189,29 @@ func _on_view_changed(view: Dictionary) -> void:
 	# Самый первый вид (в том числе продолжение посреди боя) сначала строит поле.
 	var first := map.view.is_empty()
 	var instant := first or client.queue.instant_now
+	var started := Perf.now()
 	if first:
 		map.show_view(view, true)
 	stage.show_view(view, instant)
+	Perf.add("view.stage", started)
+	started = Perf.now()
 	map.show_view(view, instant)
+	Perf.add("view.map", started)
+	started = Perf.now()
 	animator.after_view(instant)
+	Perf.add("view.animator", started)
+	started = Perf.now()
 	hud.update_view(view, client.names)
+	Perf.add("view.hud", started)
 
 
 func _on_event_presented(event: Dictionary, line: String, duration: float, instant: bool) -> void:
+	var started := Perf.now()
+	_present_event(event, line, duration, instant)
+	Perf.add("event." + String(event.get("event", "")), started)
+
+
+func _present_event(event: Dictionary, line: String, duration: float, instant: bool) -> void:
 	map.present_event(event, duration, instant)
 	stage.present_event(event, duration, instant)
 	animator.present(event, duration, instant)
@@ -249,8 +267,9 @@ func _on_stage_opened(kind: String) -> void:
 		client.names, client.content())
 	hud.combat_hud.update(client.shown_view)
 	hud.set_combat(true)
+	# Музыка боя своя у наземного боя и у боя в пустоте; после боя — снова карта.
 	if kind == "combat":
-		Sound.music("combat")
+		Sound.music(Sound.combat_track(map.is_world(stage.area)))
 
 
 func _on_stage_closed() -> void:
@@ -260,6 +279,12 @@ func _on_stage_closed() -> void:
 
 
 func _on_decision_requested(request: Dictionary) -> void:
+	var started := Perf.now()
+	_show_decision(request)
+	Perf.add("decision." + String(request.get("decision", "")), started)
+
+
+func _show_decision(request: Dictionary) -> void:
 	hud.update_view(client.view, client.names)
 	var kind := String(request.get("decision", ""))
 	var mode := modes.mode_for(kind)
@@ -346,15 +371,14 @@ func _on_target_hovered(target: Dictionary) -> void:
 	var text := ""
 	if current_mode != null and current_mode.is_ready():
 		text = current_mode.hover_text(target)
-	# Окошко мира — над миром под мышью, кроме постановки боя: там важнее строй.
+	# Окошко области — над миром или пустотой под мышью, кроме постановки боя: там важнее строй.
 	var area := int(target.get("area", -1))
-	var world := area >= 0 and map.is_world(area) and String(target.get("type", "")) in ["area", "unit"] \
-		and not stage.is_active()
-	# Сведения о мире уже в окошке: строка внизу повторяет только подсказку режима.
-	if text.is_empty() and not world:
+	var tip := area >= 0 and String(target.get("type", "")) in ["area", "unit"] and not stage.is_active()
+	# Сведения об области уже в окошке: строка внизу повторяет только подсказку режима.
+	if text.is_empty() and not tip:
 		text = MapTooltips.text(target, client.shown_view, client.names)
 	hud.show_info(text)
-	hud.show_planet(area if world else -1)
+	hud.show_planet(area if tip else -1)
 
 
 ## Наведение на строку журнала: вспыхивает то, о чём строка (система, область, отряд).

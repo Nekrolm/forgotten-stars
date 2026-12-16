@@ -1,11 +1,14 @@
 class_name PlanetTip
 extends PanelContainer
-## Окошко-подсказка над миром под мышью: портрет мира, название, вместимость, доход и значок
-## ресурса, владелец, цель, отряды и постройки значками по владельцам. Только то, что
-## открыто в виде партии. Значки — картинки из `res://assets/icons/` или заглушки ([Icons]).
+## Окошко-подсказка над областью под мышью: портрет мира, название, вместимость, доход и
+## значок ресурса, владелец, цель; ниже раздельно войска (в пустоте — корабли) и постройки,
+## значками по владельцам. Только то, что открыто в виде партии. Значки — картинки из
+## `res://assets/icons/` или заглушки ([Icons]).
 
 const OFFSET := Vector2(22, 18)
 const DIM := Color(0.68, 0.72, 0.8)
+## Размер значков отрядов и построек в окошке.
+const ICON := 32.0
 
 var area := -1
 
@@ -22,16 +25,18 @@ func _ready() -> void:
 	add_theme_stylebox_override("panel", style)
 
 
-## Показать окошко для мира `world_area` по виду партии.
+## Показать окошко для области `world_area` (мира или пустоты) по виду партии.
 func show_world(world_area: int, view: Dictionary, names: Names) -> void:
 	area = world_area
 	for child in get_children():
 		remove_child(child)
 		child.queue_free()
 	var def: Dictionary = names.area_data(world_area).get("def", {})
+	var world := String(def.get("kind", "")) == "world"
 	var info: Dictionary = view["areas"][world_area]
 	var owners: Array = info["owners"]
 	var column := VBoxContainer.new()
+	column.name = "Column"
 	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	column.add_theme_constant_override("separation", 5)
 	add_child(column)
@@ -40,7 +45,8 @@ func show_world(world_area: int, view: Dictionary, names: Names) -> void:
 	var header := HBoxContainer.new()
 	header.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	header.add_theme_constant_override("separation", 8)
-	header.add_child(PlanetSwatch.make(names.world_id(world_area), 40.0))
+	if world:
+		header.add_child(PlanetSwatch.make(names.world_id(world_area), 40.0))
 	var head := VBoxContainer.new()
 	head.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	head.add_theme_constant_override("separation", 1)
@@ -55,7 +61,8 @@ func show_world(world_area: int, view: Dictionary, names: Names) -> void:
 	if int(def.get("materiel", 0)) > 0:
 		_stat(stats, "materiel", "+%d" % int(def["materiel"]))
 	if def.get("asset") != null:
-		stats.add_child(Icons.make("resources", String(def["asset"]), String(def["asset"]), 16.0))
+		var asset := String(def["asset"])
+		stats.add_child(Icons.resource(asset, 18.0, Glyph.COLORS.get(asset, Color.WHITE)))
 	head.add_child(stats)
 	header.add_child(head)
 	column.add_child(header)
@@ -75,6 +82,11 @@ func show_world(world_area: int, view: Dictionary, names: Names) -> void:
 		owner_text = names.seat(int(owners[0]))
 		owner_color = _color(view, int(owners[0])).lightened(0.45)
 		owner_row.add_child(_swatch(_color(view, int(owners[0]))))
+	# Знамя контроля: строка о том, кто владеет областью.
+	var flag := Icons.resource("control", 15.0, owner_color)
+	flag.name = "Control"
+	owner_row.add_child(flag)
+	owner_row.move_child(flag, 0)
 	owner_row.add_child(_label(owner_text, 13, owner_color))
 	column.add_child(owner_row)
 
@@ -84,66 +96,86 @@ func show_world(world_area: int, view: Dictionary, names: Names) -> void:
 			row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			row.add_theme_constant_override("separation", 4)
 			var seat := int(token["owner"])
-			row.add_child(Icons.resource("objective", 14.0, _color(view, seat).lightened(0.3)))
+			row.add_child(Icons.resource("objective", 16.0, _color(view, seat).lightened(0.3)))
 			row.add_child(_label(Texts.fmt("ui.objective_of", {"who": names.faction(seat)}), 13, DIM))
 			column.add_child(row)
 
-	# Силы на мире по владельцам: строка на владельца с полоской его цвета, в ней значки
-	# видов отрядов (крупнее — выше уровень) с числом, дрогнувшие тускло, затем постройки.
-	var forces := {}
+	# Силы раздельно: войска (в пустоте — корабли) и постройки. В разделе строка на
+	# владельца с полоской его цвета; в строке значки видов с уровнем и числом,
+	# дрогнувшие тускло.
+	var troops := {}
 	for unit: Dictionary in view.get("units", []):
 		if int(unit["area"]) != world_area:
 			continue
-		var seat := int(unit["owner"])
-		var list: Array = forces.get_or_add(seat, [])
-		var key := "unit|%s|%s" % [unit["kind"], unit["routed"]]
+		var list: Array = troops.get_or_add(int(unit["owner"]), [])
+		var kind := String(unit["kind"])
+		var key := "%s|%s" % [kind, unit["routed"]]
 		var entry := _entry(list, key)
 		if entry.is_empty():
-			var kind := String(unit["kind"])
-			entry = {"key": key, "category": "units", "name": kind, "glyph": String(unit["class"]),
-				"level": int(Models.levels.get(kind, 1)), "routed": bool(unit["routed"]), "count": 0}
+			entry = {"key": key, "kind": kind, "class": String(unit["class"]),
+				"routed": bool(unit["routed"]), "count": 0}
 			list.append(entry)
 		entry["count"] = int(entry["count"]) + 1
+	var buildings := {}
 	for structure: Dictionary in view.get("structures", []):
 		if int(structure["area"]) != world_area:
 			continue
-		var seat := int(structure["owner"])
-		var list: Array = forces.get_or_add(seat, [])
+		var list: Array = buildings.get_or_add(int(structure["owner"]), [])
 		var kind := String(structure["kind"])
-		var key := "structure|" + kind
-		var entry := _entry(list, key)
+		var entry := _entry(list, kind)
 		if entry.is_empty():
-			entry = {"key": key, "category": "structures", "name": kind, "glyph": kind, "level": 1,
-				"routed": false, "count": 0}
+			entry = {"key": kind, "kind": kind, "count": 0}
 			list.append(entry)
 		entry["count"] = int(entry["count"]) + 1
-	for seat: int in forces:
-		var color := _color(view, seat)
-		var row := HBoxContainer.new()
-		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		row.add_theme_constant_override("separation", 7)
-		var bar := ColorRect.new()
-		bar.color = color
-		bar.custom_minimum_size = Vector2(3, 22)
-		bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		row.add_child(bar)
-		for entry: Dictionary in forces[seat]:
-			var tint := color.lightened(0.3)
-			if entry["routed"]:
-				tint = Color(tint.darkened(0.2), 0.45)
-			var item := HBoxContainer.new()
-			item.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			item.add_theme_constant_override("separation", 1)
-			var icon_size := 15.0 + 2.5 * float(entry["level"])
-			item.add_child(Icons.make(String(entry["category"]), String(entry["name"]), String(entry["glyph"]),
-				icon_size, tint))
-			if int(entry["count"]) > 1:
-				item.add_child(_label("×%d" % int(entry["count"]), 12, DIM))
-			row.add_child(item)
-		column.add_child(row)
+	if not troops.is_empty():
+		column.add_child(_section("Troops", tr("ui.tip_troops" if world else "ui.tip_ships"), troops, view, true))
+	if not buildings.is_empty():
+		column.add_child(_section("Structures", tr("ui.tip_structures"), buildings, view, false))
 	visible = true
 	reset_size()
 	follow_mouse()
+
+
+## Раздел окошка: тонкая черта, заголовок и строки по владельцам. Узел `Troops` или
+## `Structures`; у каждого значка — мета `kind`.
+func _section(node_name: String, heading: String, by_owner: Dictionary, view: Dictionary, units: bool) -> Control:
+	var section := VBoxContainer.new()
+	section.name = node_name
+	section.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	section.add_theme_constant_override("separation", 3)
+	var line := ColorRect.new()
+	line.color = Color(0.3, 0.34, 0.44, 0.8)
+	line.custom_minimum_size = Vector2(0, 1)
+	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	section.add_child(line)
+	section.add_child(_label(heading.to_upper(), 11, DIM))
+	for seat: int in by_owner:
+		var color := _color(view, seat)
+		var row := HBoxContainer.new()
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_theme_constant_override("separation", 8)
+		var bar := ColorRect.new()
+		bar.color = color
+		bar.custom_minimum_size = Vector2(3, ICON)
+		bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_child(bar)
+		for entry: Dictionary in by_owner[seat]:
+			var tint := color.lightened(0.3)
+			if entry.get("routed", false):
+				tint = Color(tint.darkened(0.2), 0.45)
+			var item := HBoxContainer.new()
+			item.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			item.add_theme_constant_override("separation", 5)
+			var kind := String(entry["kind"])
+			var icon := Icons.unit(kind, String(entry["class"]), ICON, tint) if units \
+				else Icons.structure(kind, ICON, tint)
+			icon.set_meta("kind", kind)
+			item.add_child(icon)
+			if int(entry["count"]) > 1:
+				item.add_child(_label("×%d" % int(entry["count"]), 12, DIM))
+			row.add_child(item)
+		section.add_child(row)
+	return section
 
 
 static func _entry(list: Array, key: String) -> Dictionary:
@@ -182,7 +214,7 @@ func _process(_delta: float) -> void:
 
 
 func _stat(row: HBoxContainer, glyph: String, text: String) -> void:
-	row.add_child(Icons.resource(glyph, 15.0))
+	row.add_child(Icons.resource(glyph, 18.0, Glyph.COLORS.get(glyph, Color.WHITE)))
 	row.add_child(_label(text, 14, Color(0.9, 0.92, 0.96)))
 
 

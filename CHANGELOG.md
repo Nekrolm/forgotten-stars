@@ -28,6 +28,21 @@ screen, alone against bots or over the network.
 - Combat shown where it happens: faction emblems and a simultaneous dice throw, then an arena
   on the world's surface or in the void; animations for every event, skippable at any time.
 - Built-in rules reference, faction sheets, decks, opponent panels and an event log.
+- Readable map: a plate over every area with its name, capacity, income, resource and
+  objectives as large icons; a permanent map key in the top-left corner; resource icons in
+  the resource panel and on faction sheets; unit icons show the unit level everywhere; the
+  area tooltip lists troops (ships) and structures apart; storms move and flicker.
+- Separate combat music for ground and void battles.
+- Cards are shown as cards where the choice depends on them: the combat deck in the upgrade
+  shop (scaled-down faces; the pairs an upgrade can replace are framed), the scheme in play
+  (a small card in the own panel, on faction sheets and bars; full card on hover), the scheme
+  prompt, and the drawn event card stays on screen while the storm move is decided.
+- Map key shows the storm when storms are on the board; strength, health and morale columns
+  of unit tables and the owner line of the area tooltip carry icons.
+- Fewer hitches when cards are played: order stacks are no longer rebuilt after every event,
+  effects that first appear mid-combat (routed units, dice, combat tokens, flashes, smoke,
+  floating text) are drawn once while the game loads and their shaders stay alive, and card
+  pictures are loaded in the background and kept in memory.
 - Procedural models, emblems, icons, synthesised sound and music.
 - Settings: animation speed, graphics, window, UI scale, language (English, Russian; first run
   follows the system language), volume, key bindings, first-game hints; reset to defaults.

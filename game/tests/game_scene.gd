@@ -7,7 +7,9 @@ extends SceneTree
 ## партии доходят до конца, каждое решение (планирование, приказы, бой, способности боевых
 ## карт) показал свой режим, а общая панель не открывалась ни разу; карта строит узлы для
 ## всех объектов; «Начать заново» возвращает фигуры к началу приказа; партия, сохранённая
-## посреди боя, продолжается в бою: постановка и интерфейс боя на месте, тот же запрос.
+## посреди боя, продолжается в бою: постановка и интерфейс боя на месте, тот же запрос;
+## у каждой области есть плашка; бой на мире и бой в пустоте включают каждый свою музыку,
+## после боя снова играет музыка карты.
 ## Запуск: godot --headless --path game --script res://tests/game_scene.gd
 
 ## Партии: настройки, зерно «игрока» и пробовать ли «Начать заново». Зёрна подобраны так,
@@ -67,6 +69,10 @@ var shapes := {}
 var restarts := 0
 var human_factions := {}
 var player_counts := {}
+## Петли боя, которые включались при открытии постановки боя (наземный бой, бой в пустоте).
+var combat_music := {}
+## Где карты лицом проверены ([member ScenePlayer.card_views]).
+var card_views := {}
 
 
 func _initialize() -> void:
@@ -103,6 +109,12 @@ func _initialize() -> void:
 			failures.append("no game for %d players" % count)
 	if restarts == 0:
 		failures.append("the order restart was never tried")
+	for where: String in ["buy_upgrades", "move_storm", "use_scheme", "held_scheme"]:
+		if not card_views.has(where):
+			failures.append("card faces were never checked in %s: pick other seeds" % where)
+	for track: String in [Sound.COMBAT_GROUND, Sound.COMBAT_VOID]:
+		if not combat_music.has(track):
+			failures.append("no combat played %s: pick other seeds" % track)
 	for failure in failures.slice(0, 30):
 		printerr("FAIL: ", failure)
 	print("decisions by mode: ", handled)
@@ -128,6 +140,7 @@ func _play(spec: Dictionary) -> void:
 	var client: GameClient = game.get_node("GameClient")
 	client.autosave = false
 	client.bot_delay = 0.0
+	_watch_music(game)
 	var player := ScenePlayer.new()
 	player.try_restart = spec["restart"]
 	var checked := [false]
@@ -149,6 +162,23 @@ func _play(spec: Dictionary) -> void:
 	await process_frame
 
 
+## Музыка боя: при открытии боя играет петля по месту боя (на мире — наземная, в
+## пустоте — космическая), после боя — снова карта.
+func _watch_music(game: Node) -> void:
+	var stage: CombatStage = game.get_node("CombatStage")
+	var map: SectorMap = game.get_node("SectorMap")
+	stage.opened.connect(func(kind: String) -> void:
+		if kind != "combat":
+			return
+		var want := Sound.COMBAT_GROUND if map.is_world(stage.area) else Sound.COMBAT_VOID
+		if Sound.current_music() != want:
+			failures.append("combat in area %d plays %s, not %s" % [stage.area, Sound.current_music(), want])
+		combat_music[want] = true)
+	stage.closed.connect(func() -> void:
+		if Sound.current_music() != "map":
+			failures.append("after combat the music is %s, not map" % Sound.current_music()))
+
+
 func _collect(player: ScenePlayer) -> void:
 	failures.append_array(player.failures)
 	restarts += player.restarts
@@ -162,6 +192,8 @@ func _collect(player: ScenePlayer) -> void:
 				kinds[kind].append(seat)
 	for shape: String in player.ability_shapes:
 		shapes[shape] = true
+	for where: String in player.card_views:
+		card_views[where] = true
 
 
 ## Сохранить партию на выборе боевой карты, продолжить её из сохранения и доиграть.
@@ -274,8 +306,8 @@ func _check_map(map: SectorMap, client: GameClient) -> void:
 		var node := map.area_node(int(area["id"]))
 		if node == null:
 			failures.append("no node for area %d" % int(area["id"]))
-		elif area["def"]["kind"] == "world" and node.get_node_or_null("Summary") == null:
-			failures.append("world %d has no summary" % int(area["id"]))
+		elif map.plates.plate(int(area["id"])) == null:
+			failures.append("area %d has no plate" % int(area["id"]))
 	for unit: Dictionary in view["units"]:
 		var node := map.unit_node(int(unit["id"]))
 		if node == null:

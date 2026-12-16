@@ -35,11 +35,16 @@ python3 tools/assets/build.py watcher city     # собрать названны
 | `wardens.py`, `choir.py`, `remnant.py`, `clans.py` | Отряды фракций; словарь `UNITS` |
 | `structures.py`, `faction_structures.py` | Общие постройки (`STRUCTURES`) и постройки фракций (`ASSETS`) |
 | `symbols.py` | Плоские знаки приказов, ресурсов, граней, построек |
-| `tabletop.py` | Кубик, жетоны приказов и ресурсов, цель, шторм |
+| `tabletop.py` | Кубик, жетоны приказов и ресурсов, цель, шторм с анимацией `idle` |
 | `emblems.py` | Эмблемы фракций |
 | `arena.py` | Детали арены боя |
 | `icons.py` | Значки SVG: знаки из `symbols.py` и силуэты моделей отрядов |
 | `build.py` | Сборка и таблица |
+| `render.py` | Программный рендер на numpy: растеризация, свет с тенью, полупрозрачность, запись и чтение PNG |
+| `card_stage.py` | Постановка картинки карты: модели в позах анимаций, свет, фон, эффекты |
+| `card_scenes.py` | Сцены карт: функция на карту, имя — идентификатор карты |
+| `card_art.py` | Сборка `game/assets/cards/*.png` по списку карт из `content/`, листы для просмотра, проверка полноты |
+| `icon_sheet.py` | Лист всех значков в 64, 32, 24 и 16 точек |
 
 ## Проверка глазами
 
@@ -58,3 +63,14 @@ xvfb-run -a -s "-screen 0 1600x900x24" godot --path game --rendering-driver open
 анимаций и лист значков в 64, 32, 24, 20 и 16 точек. `GALLERY_ONLY=dice,tokens,emblems,arena,structures,units,anim,icons`
 ограничивает снимки; `GALLERY_PAINT=game` красит через `Models.paint`, иначе галерея
 красит сама по соглашению о материалах. В `tools/check.sh` галереи не входят.
+
+## Картинки карт и значки без Godot
+
+```sh
+python3 tools/assets/card_art.py --sheet /tmp/cards   # все 108 картинок и листы по фракциям
+python3 tools/assets/icon_sheet.py /tmp/icons.png     # все значки в четырёх размерах
+```
+
+Картинки карт собираются отдельно от `build.py` (около трёх минут) и зависят от моделей:
+после правки модели отряда пересоберите картинки карт, где он стоит. Правила сцен — в
+[docs/art.md](../../docs/art.md), «Картинки карт».

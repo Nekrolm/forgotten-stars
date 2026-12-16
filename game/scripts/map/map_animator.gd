@@ -204,7 +204,9 @@ func _token_mesh(seat: int) -> Node3D:
 	return token
 
 
-func _glow_material(color: Color, energy := 2.5) -> StandardMaterial3D:
+## Светящийся материал вспышек карты (свой у каждой: гаснет через прозрачность). Его же
+## рисует прогрев ([Warmup]).
+static func glow_material(color: Color, energy := 2.5) -> StandardMaterial3D:
 	var material := StandardMaterial3D.new()
 	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -225,7 +227,7 @@ func _ring(point: Vector3, color: Color, radius: float, duration: float, delay :
 	torus.rings = 24
 	torus.ring_segments = 6
 	ring.mesh = torus
-	var material := _glow_material(Color(color, 0.9))
+	var material := glow_material(Color(color, 0.9))
 	ring.material_override = material
 	ring.position = point + Vector3(0, 0.15, 0)
 	ring.scale = Vector3.ONE * 0.2
@@ -248,7 +250,7 @@ func _burst(point: Vector3, color: Color, radius: float, duration: float) -> voi
 	sphere.radial_segments = 16
 	sphere.rings = 8
 	ball.mesh = sphere
-	var material := _glow_material(Color(color, 0.95), 4.0)
+	var material := glow_material(Color(color, 0.95), 4.0)
 	ball.material_override = material
 	ball.position = point
 	ball.scale = Vector3.ONE * 0.1
@@ -267,7 +269,7 @@ func _debris(point: Vector3, color: Color, count: int, duration: float) -> void:
 		return
 	var mesh := BoxMesh.new()
 	mesh.size = Vector3(0.12, 0.12, 0.12)
-	var material := _glow_material(color.lightened(0.3), 2.0)
+	var material := glow_material(color.lightened(0.3), 2.0)
 	for index in count:
 		var bit := MeshInstance3D.new()
 		bit.mesh = mesh
@@ -566,7 +568,7 @@ func _spark(point: Vector3, color: Color) -> void:
 	sphere.radial_segments = 8
 	sphere.rings = 4
 	ball.mesh = sphere
-	var material := _glow_material(Color(color, 0.8), 3.0)
+	var material := glow_material(Color(color, 0.8), 3.0)
 	ball.material_override = material
 	ball.position = point
 	ball.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

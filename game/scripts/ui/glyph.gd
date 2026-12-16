@@ -6,8 +6,8 @@ extends Control
 ##
 ## Виды: `forge`, `cache`, `reinforcement`, `any` (жетоны и значки ресурсов мира),
 ## `ground`, `ship` (отряды), `bastion`, `city`, `factory` (постройки), `objective`,
-## `capacity`, `materiel`, `command`, `income`, `dot` (метка цвета), виды приказов
-## (`advance`, `deploy`, `dominate`, `strategize`). Обычно значок берут через [Icons]:
+## `capacity`, `materiel`, `command`, `income`, `orders`, `worlds`, `upgrade` (счётчики
+## панелей), `dot` (метка цвета), виды приказов (`advance`, `deploy`, `dominate`, `strategize`). Обычно значок берут через [Icons]:
 ## там картинка художника заменяет заглушку.
 
 const COLORS := {
@@ -20,6 +20,13 @@ const COLORS := {
 	"materiel": Color(0.95, 0.8, 0.35),
 	"command": Color(0.8, 0.84, 0.92),
 	"income": Color(0.95, 0.8, 0.35),
+	"orders": Color(0.8, 0.84, 0.92),
+	"worlds": Color(0.55, 0.8, 0.95),
+	"upgrade": Color(1.0, 0.85, 0.4),
+	"strength": Color(1.0, 0.62, 0.42),
+	"health": Color(0.95, 0.5, 0.55),
+	"control": Color(0.8, 0.84, 0.92),
+	"storm": Color(0.72, 0.58, 1.0),
 }
 
 @export var kind := "capacity":
@@ -133,6 +140,20 @@ func _draw() -> void:
 			# Снабжение: монета.
 			draw_circle(c, r * 0.9, tint)
 			draw_circle(c, r * 0.5, dark)
+		"orders":
+			# Приказы: стопка из трёх жетонов.
+			for i in 3:
+				var y := c.y + r * 0.55 - i * r * 0.5
+				draw_rect(Rect2(Vector2(c.x - r * 0.85, y - r * 0.18), Vector2(r * 1.7, r * 0.36)), tint)
+				draw_rect(Rect2(Vector2(c.x - r * 0.85, y - r * 0.18), Vector2(r * 1.7, r * 0.36)), dark, false, 1.0)
+		"worlds":
+			# Миры: шар с кольцом.
+			draw_circle(c, r * 0.62, tint)
+			draw_arc(c, r * 0.95, -0.35, PI + 0.35, 20, tint, maxf(1.2, side / 12.0))
+		"upgrade":
+			# Улучшение: треугольник вершиной вверх.
+			draw_colored_polygon(PackedVector2Array([c + Vector2(0, -r), c + Vector2(r * 0.9, r * 0.7),
+				c + Vector2(-r * 0.9, r * 0.7)]), tint)
 		_:
 			# Вместимость: квадрат-рамка.
 			draw_rect(Rect2(c - Vector2(r, r) * 0.85, Vector2(r, r) * 1.7), tint, false, 2.0)

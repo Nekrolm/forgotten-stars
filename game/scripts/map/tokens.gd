@@ -13,8 +13,9 @@ extends RefCounted
 ##   нейтральные плитки, +Y вверх;
 ## - `models/tokens/objective` — маркер цели над миром: плоский клин, +Y вверх, остриё
 ##   в +Z (к зрителю); приводится к размеру по наибольшему габариту и ставится центром;
-## - `models/tokens/storm` — шторм на границе систем (вдоль оси X длиной около 1,
-##   основание на y = 0), необязательно; не перекрашивается.
+## - `models/tokens/storm` — шторм на границе систем: гряда вдоль оси X длиной в сторону
+##   клетки (12 м карты, [constant SectorMap.TILE]), основание на y = 0, клип `idle` по кругу;
+##   модель другой длины приводится к стороне клетки. Необязательно; не перекрашивается.
 ## Начало координат жетона — центр его нижней грани; модель любого размера приводится
 ## к диаметру [constant ORDER_DIAMETER] (1,2 м карты) по габаритам, толщина при этом около
 ## [constant ORDER_THICKNESS]. Материалы `faction*` и `glow*` перекрашиваются, как у
@@ -36,6 +37,7 @@ const ASSET_COLORS := {
 }
 
 static var _mark_meshes: Dictionary = {}
+static var _mark_materials: Dictionary = {}
 
 
 ## Жетон приказа лицом вниз (так он лежит в стопке): рубашка и знак фракции сверху.
@@ -146,8 +148,9 @@ static func paint_objective(root: Node3D, color: Color) -> void:
 	Models.paint(root, color)
 
 
-## Модель шторма длиной `length` вдоль X или `null`, если файла нет. Высота и толщина
-## растут вместе с длиной, пока высота не дойдёт до [constant STORM_HEIGHT].
+## Модель шторма длиной `length` вдоль X или `null`, если файла нет. Модель художника уже
+## длиной в сторону клетки (множитель около 1); модель другой длины растягивается, высота
+## и толщина растут вместе с длиной, пока высота не дойдёт до [constant STORM_HEIGHT].
 static func storm(length: float) -> Node3D:
 	var model := Assets.instantiate(DIR + "storm")
 	if model == null:
@@ -170,11 +173,16 @@ static func faction_mark(faction: String, color: Color) -> MeshInstance3D:
 	if not _mark_meshes.has(faction):
 		_mark_meshes[faction] = FactionMark.mesh(faction, 0.3, 0.04)
 	mark.mesh = _mark_meshes[faction]
-	var material := StandardMaterial3D.new()
-	material.albedo_color = color.lightened(0.55)
-	material.cull_mode = BaseMaterial3D.CULL_DISABLED
-	material.metallic = 0.3
-	mark.material_override = material
+	# Один материал на цвет: жетоны стопок перестраиваются, а новый материал — это работа
+	# для видеокарты.
+	var key := color.to_html()
+	if not _mark_materials.has(key):
+		var material := StandardMaterial3D.new()
+		material.albedo_color = color.lightened(0.55)
+		material.cull_mode = BaseMaterial3D.CULL_DISABLED
+		material.metallic = 0.3
+		_mark_materials[key] = material
+	mark.material_override = _mark_materials[key]
 	return mark
 
 

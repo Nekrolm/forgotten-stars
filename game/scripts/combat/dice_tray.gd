@@ -630,10 +630,7 @@ func _ring_flash(at: Vector3, color: Color) -> void:
 	torus.inner_radius = DIE_SIZE * 0.5
 	torus.outer_radius = DIE_SIZE * 0.62
 	ring.mesh = torus
-	var material := StandardMaterial3D.new()
-	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	material.albedo_color = color
+	var material := flash_material(color)
 	ring.material_override = material
 	ring.position = Vector3(at.x, 0.03, at.z)
 	add_child(ring)
@@ -641,3 +638,13 @@ func _ring_flash(at: Vector3, color: Color) -> void:
 	tween.tween_property(ring, "scale", Vector3.ONE * 2.4, 0.45)
 	tween.tween_property(material, "albedo_color:a", 0.0, 0.45)
 	tween.chain().tween_callback(ring.queue_free)
+
+
+## Материал вспышки-кольца: свой у каждой вспышки (она гаснет через прозрачность цвета).
+## Его же рисует прогрев ([Warmup]), чтобы шейдер был готов к первой вспышке.
+static func flash_material(color: Color) -> StandardMaterial3D:
+	var material := StandardMaterial3D.new()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	material.albedo_color = color
+	return material

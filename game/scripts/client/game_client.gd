@@ -162,7 +162,9 @@ func human_seat() -> int:
 
 
 func _refresh_view() -> void:
+	var started := Perf.now()
 	var fresh := _parse(session.view())
+	Perf.add("bridge.view", started)
 	if fresh.is_empty():
 		return
 	view = fresh
@@ -173,7 +175,9 @@ func _refresh_view() -> void:
 func choose(index: int) -> bool:
 	if request.is_empty():
 		return false
+	var started := Perf.now()
 	var answer: Dictionary = _parse(session.submit_option(index))
+	Perf.add("bridge.submit", started)
 	if _fatal_sent:
 		return false
 	if not answer.get("ok", false):
@@ -215,7 +219,9 @@ func restart_order() -> bool:
 
 ## Сделать один ход бота. Возвращает ответ моста как словарь.
 func step_bot() -> Dictionary:
+	var started := Perf.now()
 	var answer: Dictionary = _parse(session.step_bot())
+	Perf.add("bridge.step_bot", started)
 	if answer.get("progress") == "applied":
 		_refresh_view()
 		queue.push(answer["events"], view)
@@ -225,7 +231,10 @@ func step_bot() -> Dictionary:
 
 
 func status() -> Dictionary:
-	return _parse(session.status())
+	var started := Perf.now()
+	var answer := _parse(session.status())
+	Perf.add("bridge.status", started)
+	return answer
 
 
 func save_to(path: String) -> bool:

@@ -1,7 +1,8 @@
 extends InteractionMode
 ## Лавка улучшений (`buy_upgrades`): приказ стратегии или карта события.
 ##
-## Слева — своя боевая колода по картам: она же служит выбором замены. Посередине —
+## Слева — своя боевая колода уменьшенными картами (лицо с картинкой, «×2» — копии; наведение
+## показывает карту целиком): она же служит выбором замены. Посередине —
 ## боевые улучшения, справа — улучшения приказов: карточки с ценой и требованием уровня
 ## командования, у улучшения приказа ещё приказ, к которому оно относится. Недоступное
 ## серое, подсказка коротко говорит почему (причину называет ядро). Щелчок по боевому
@@ -10,6 +11,11 @@ extends InteractionMode
 ## не повторяется: оно видно в колоде слева.
 
 const DIM := Color(0.66, 0.7, 0.78)
+## Масштаб карт колоды и витрины (от размера `MINI`): лавка помещается в полосу режима.
+const DECK_SCALE := 0.72
+const OFFER_SCALE := 0.86
+## Карт колоды в строке.
+const DECK_COLUMNS := 3
 
 var _card := ""
 var _deck_buttons: Dictionary = {}
@@ -31,8 +37,10 @@ func show() -> void:
 	if request.get("system") != null:
 		add_upgrade_chips("strategize")
 	var player := own_player()
-	ctx.bar.set_info(Texts.fmt("ui.shop_info", {"materiel": int(player["materiel"]),
-		"level": int(player["command_level"])}))
+	ctx.bar.add_counters([
+		["materiel", int(player["materiel"]), tr("ui.materiel")],
+		["command", int(player["command_level"]), tr("ui.command_level")],
+	])
 	_deck_buttons.clear()
 	_tiles.clear()
 	var row := ctx.bar.content()
@@ -63,22 +71,24 @@ func _combat_offers() -> Array:
 
 func _deck_column(player: Dictionary) -> Control:
 	var column := VBoxContainer.new()
-	column.add_theme_constant_override("separation", 2)
+	column.name = "Deck"
+	column.add_theme_constant_override("separation", 4)
 	column.add_child(_caption(Texts.fmt("ui.shop_deck", {"count": int(player["combat_deck_size"])})))
+	var grid := GridContainer.new()
+	grid.columns = DECK_COLUMNS
+	grid.add_theme_constant_override("h_separation", 5)
+	grid.add_theme_constant_override("v_separation", 5)
 	for entry: Dictionary in player.get("combat_cards", []):
 		var card := String(entry["card"])
-		var button := Button.new()
-		button.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-		button.text = "%d× %s" % [int(entry["count"]), ctx.names.combat_card(card)]
-		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		button.add_theme_font_size_override("font_size", 13)
-		button.custom_minimum_size = Vector2(176, 24)
-		button.clip_text = true
-		button.tooltip_text = tr("combat_card_text." + card)
-		button.focus_mode = Control.FOCUS_NONE
-		button.pressed.connect(func() -> void: replace(card))
-		column.add_child(button)
-		_deck_buttons[card] = button
+		# Цена купленной карты в колоде уже не важна.
+		var item := _content_card(card).merged({"id": card})
+		item.erase("cost")
+		var face := CardFace.combat(item, CardFace.Layout.MINI)
+		face.mouse_filter = Control.MOUSE_FILTER_PASS
+		face.pressed.connect(func() -> void: replace(card))
+		grid.add_child(CardFace.shrink(face, DECK_SCALE, int(entry["count"])))
+		_deck_buttons[card] = face
+	column.add_child(grid)
 	return column
 
 
@@ -91,7 +101,7 @@ func _section(title: String, offers: Array, columns: int, combat: bool) -> Contr
 	grid.add_theme_constant_override("h_separation", 6)
 	grid.add_theme_constant_override("v_separation", 6)
 	for offer: Dictionary in offers:
-		grid.add_child(_tile(offer, combat))
+		grid.add_child(CardFace.shrink(_tile(offer, combat), OFFER_SCALE))
 	column.add_child(grid)
 	return column
 
@@ -108,7 +118,7 @@ func _caption(text: String) -> Label:
 ## Карточка улучшения ([CardFace]): название, значки (у боевой карты) или приказ, цена
 ## (из витрины ядра, со всеми скидками) и уровень. Недоступное притушено, причина —
 ## под увеличенной картой в подсказке.
-func _tile(offer: Dictionary, combat: bool) -> Button:
+func _tile(offer: Dictionary, combat: bool) -> CardFace:
 	var id := String(offer["id"])
 	var item: Dictionary = (_content_card(id) if combat else _content_upgrade(id)).duplicate()
 	item["id"] = id
@@ -196,14 +206,16 @@ func buy_order(upgrade: String) -> void:
 func _refresh() -> void:
 	for id: String in _tiles:
 		(_tiles[id] as Button).set_pressed_no_signal(id == _card)
+	# Карты колоды: пока улучшение не выбрано, все обычные; после выбора те, что можно
+	# заменить, в золотой рамке, остальные притушены.
 	var replacements := _replacements(_card)
 	for card: String in _deck_buttons:
-		var button := _deck_buttons[card] as Button
+		var face := _deck_buttons[card] as CardFace
 		var usable := replacements.has(card)
-		button.disabled = not usable
-		button.set_meta("disabled_by_mode", not usable)
-		button.add_theme_color_override("font_color", ModeBar.SELECTED_COLOR if usable else Color(0.9, 0.92, 0.96))
-		button.add_theme_color_override("font_disabled_color", Color(0.85, 0.87, 0.92))
+		face.disabled = not usable
+		face.set_meta("disabled_by_mode", not usable)
+		face.mark(usable)
+		face.modulate = Color(0.6, 0.6, 0.64, 0.85) if not _card.is_empty() and not usable else Color.WHITE
 	if not _card.is_empty():
 		ctx.bar.set_info(Texts.fmt("ui.shop_pick_replace", {"card": ctx.names.combat_card(_card)}))
 
