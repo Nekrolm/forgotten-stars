@@ -475,6 +475,7 @@ fn forged_aegis_gives_two_defence_tokens_and_one_per_forge() {
             **e == EventKind::CombatTokenGained {
                 seat: WARDENS,
                 face: Face::Defence,
+                mirrored: false,
             }
         })
         .count();

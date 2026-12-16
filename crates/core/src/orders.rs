@@ -68,6 +68,22 @@ impl OrderStacks {
         token
     }
 
+    /// Переложить жетон с места `index` (снизу) наверх или вниз стопки.
+    pub fn shift(&mut self, system: SystemId, index: usize, top: bool) {
+        let Some(stack) = self.stacks.get_mut(&system) else {
+            return;
+        };
+        if index >= stack.len() {
+            return;
+        }
+        let token = stack.remove(index);
+        if top {
+            stack.push(token);
+        } else {
+            stack.insert(0, token);
+        }
+    }
+
     pub fn is_empty(&self) -> bool {
         self.stacks.is_empty()
     }

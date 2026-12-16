@@ -40,6 +40,12 @@ pub struct Icons {
 }
 
 /// Идентификатор боевой карты из `content/combat.toml`.
+impl Icons {
+    pub fn is_empty(&self) -> bool {
+        *self == Icons::default()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct CombatCardId(pub String);
@@ -129,6 +135,9 @@ pub struct CombatSide {
     pub played: Vec<PlayedCard>,
     /// Урон, который сторона получит на текущем шаге урона.
     pub pending_damage: u8,
+    /// Значки чужой карты, полученные способностью до конца раунда исполнения.
+    #[serde(default, skip_serializing_if = "Icons::is_empty")]
+    pub borrowed: Icons,
 }
 
 impl CombatSide {
@@ -144,6 +153,7 @@ impl CombatSide {
             face_down_seen: false,
             played: Vec::new(),
             pending_damage: 0,
+            borrowed: Icons::default(),
         }
     }
 
@@ -170,10 +180,12 @@ impl CombatSide {
     pub fn card_icons(&self) -> Icons {
         self.played
             .iter()
+            .map(|card| card.icons)
+            .chain(std::iter::once(self.borrowed))
             .fold(Icons::default(), |sum, card| Icons {
-                offence: sum.offence.saturating_add(card.icons.offence),
-                defence: sum.defence.saturating_add(card.icons.defence),
-                morale: sum.morale.saturating_add(card.icons.morale),
+                offence: sum.offence.saturating_add(card.offence),
+                defence: sum.defence.saturating_add(card.defence),
+                morale: sum.morale.saturating_add(card.morale),
             })
     }
 

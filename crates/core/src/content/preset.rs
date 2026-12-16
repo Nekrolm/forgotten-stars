@@ -108,12 +108,163 @@ impl SetupDef {
         Board::new(&placements)
     }
 
+    /// Раскладка для другого набора фракций того же размера. Фракции раскладки, которых
+    /// нет в наборе, по порядку заменяются недостающими фракциями набора: домашняя система
+    /// заменённой фракции уступает место домашней системе новой (та же сторона, поворот
+    /// и место на поле), стартовые силы новой фракции расставляются по её данным, жетоны
+    /// целей и шторм остаются на своих местах и переходят к ней. Для того же набора
+    /// фракций раскладка не меняется.
+    pub fn for_factions(
+        &self,
+        wanted: &[String],
+        systems: &SystemCatalog,
+        factions: &FactionCatalog,
+    ) -> Result<SetupDef, String> {
+        if wanted.len() != self.factions.len() {
+            return Err(format!(
+                "{} factions, the setup is made for {}",
+                wanted.len(),
+                self.factions.len()
+            ));
+        }
+        let leaving: Vec<&String> = self
+            .factions
+            .iter()
+            .filter(|faction| !wanted.contains(faction))
+            .collect();
+        let coming: Vec<&String> = wanted
+            .iter()
+            .filter(|faction| !self.factions.contains(faction))
+            .collect();
+        if leaving.is_empty() {
+            return Ok(self.clone());
+        }
+        let swap: BTreeMap<&str, &str> = leaving
+            .iter()
+            .zip(&coming)
+            .map(|(old, new)| (old.as_str(), new.as_str()))
+            .collect();
+        let rename = |faction: &str| swap.get(faction).copied().unwrap_or(faction).to_owned();
+        let mut setup = self.clone();
+        setup.factions = self.factions.iter().map(|f| rename(f)).collect();
+        for placed in &mut setup.systems {
+            let home = systems
+                .tile(&placed.tile)
+                .and_then(|tile| tile.home.clone());
+            if let Some(new) = home.as_deref().and_then(|old| swap.get(old)) {
+                placed.tile = systems
+                    .home_tile(new)
+                    .ok_or_else(|| format!("no home system of `{new}`"))?
+                    .id
+                    .clone();
+                // Сторона a: так выкладываются домашние системы в готовых раскладках.
+                placed.side = Side::A;
+            }
+        }
+        setup
+            .forces
+            .retain(|forces| !swap.contains_key(forces.faction.as_str()));
+        for objective in &mut setup.objectives {
+            objective.faction = rename(&objective.faction);
+        }
+        let board = setup.board(systems);
+        for &new in swap.values() {
+            let faction = factions
+                .faction(new)
+                .ok_or_else(|| format!("unknown faction `{new}`"))?;
+            let tile = &systems.home_tile(new).expect("checked above").id;
+            setup.forces.extend(starting_forces(&board, tile, faction)?);
+        }
+        check(&setup, systems, factions)?;
+        Ok(setup)
+    }
+
     /// Найти область на поле этой раскладки.
     pub fn resolve(board: &Board, area: &AreaRef) -> Option<AreaId> {
         board
             .system_by_tile(&area.tile)
             .map(|system| board.area_at(system, area.quadrant))
     }
+}
+
+/// Стартовые силы фракции в её домашней системе: постройки на самые вместительные миры,
+/// наземные отряды (старшие первыми) на миры по вместимости, начиная с мира с постройкой,
+/// корабли в пустоты.
+fn starting_forces(
+    board: &Board,
+    tile: &str,
+    faction: &crate::content::FactionDef,
+) -> Result<Vec<ForcesDef>, String> {
+    let system = board
+        .system_by_tile(tile)
+        .ok_or_else(|| format!("home system `{tile}` is not on the board"))?;
+    let mut worlds: Vec<&crate::board::Area> = board
+        .areas_of(system)
+        .filter(|area| area.is_world())
+        .collect();
+    // Устойчивая сортировка: при равной вместимости порядок четвертей сохраняется.
+    worlds.sort_by_key(|area| std::cmp::Reverse(area.base_capacity()));
+    let voids: Vec<&crate::board::Area> = board
+        .areas_of(system)
+        .filter(|area| area.is_void())
+        .collect();
+    let mut forces: Vec<ForcesDef> = Vec::new();
+    let entry = |area: &crate::board::Area, forces: &mut Vec<ForcesDef>| -> usize {
+        if let Some(index) = forces.iter().position(|f| f.area.quadrant == area.quadrant) {
+            return index;
+        }
+        forces.push(ForcesDef {
+            faction: faction.id.clone(),
+            area: AreaRef {
+                tile: tile.to_owned(),
+                quadrant: area.quadrant,
+            },
+            units: BTreeMap::new(),
+            structures: Vec::new(),
+        });
+        forces.len() - 1
+    };
+    let mut next_world = 0;
+    for (&kind, &count) in &faction.start.structures {
+        for _ in 0..count {
+            let area = worlds
+                .get(next_world)
+                .ok_or("not enough worlds for the starting structures")?;
+            next_world += 1;
+            let index = entry(area, &mut forces);
+            forces[index].structures.push(kind);
+        }
+    }
+    let mut units: Vec<&crate::content::UnitDef> = faction
+        .start
+        .units
+        .keys()
+        .filter_map(|id| faction.unit(id))
+        .collect();
+    units.sort_by_key(|unit| std::cmp::Reverse(unit.level));
+    for unit in units {
+        let areas: &[&crate::board::Area] = if unit.class == UnitClass::Ship {
+            &voids
+        } else {
+            &worlds
+        };
+        for _ in 0..faction.start.units[&unit.id] {
+            let area = areas
+                .iter()
+                .find(|area| {
+                    let placed: u8 = forces
+                        .iter()
+                        .filter(|f| f.area.quadrant == area.quadrant)
+                        .flat_map(|f| f.units.values())
+                        .sum();
+                    placed < area.base_capacity()
+                })
+                .ok_or_else(|| format!("no room for the starting `{}`", unit.id))?;
+            let index = entry(area, &mut forces);
+            *forces[index].units.entry(unit.id.clone()).or_default() += 1;
+        }
+    }
+    Ok(forces)
 }
 
 #[derive(Debug, Deserialize)]

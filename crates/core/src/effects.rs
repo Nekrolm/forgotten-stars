@@ -24,6 +24,26 @@ pub(crate) fn gain_asset(ctx: &mut Ctx<'_>, seat: Seat, kind: AssetKind) {
     }
 }
 
+/// Потерять жетон ресурса. `false`, если такого жетона нет.
+pub(crate) fn lose_asset(ctx: &mut Ctx<'_>, seat: Seat, kind: AssetKind) -> bool {
+    if ctx.state.player_mut(seat).assets.spend(kind).is_err() {
+        return false;
+    }
+    ctx.emit(EventKind::AssetLost { seat, kind });
+    true
+}
+
+/// Потерять до `amount` снабжения: уходит столько, сколько есть.
+pub(crate) fn lose_materiel(ctx: &mut Ctx<'_>, seat: Seat, amount: u8) {
+    let materiel = &mut ctx.state.player_mut(seat).materiel;
+    let lost = amount.min(materiel.amount());
+    if lost == 0 {
+        return;
+    }
+    materiel.spend(lost).expect("checked above");
+    ctx.emit(EventKind::MaterielLost { seat, amount: lost });
+}
+
 /// Получить снабжение. Излишек сверх 14 сгорает.
 pub(crate) fn gain_materiel(ctx: &mut Ctx<'_>, seat: Seat, amount: u8) {
     let materiel = &mut ctx.state.player_mut(seat).materiel;
@@ -239,7 +259,17 @@ pub(crate) fn rout(ctx: &mut Ctx<'_>, owner: Seat, area: AreaId, target: Combata
 /// Получить боевой жетон атаки или защиты. Жетоны не ограничены, но способность может
 /// запретить их получать. `false`, если жетон не получен.
 pub(crate) fn gain_combat_token(ctx: &mut Ctx<'_>, seat: Seat, face: Face) -> bool {
-    if face == Face::Morale || !modifiers::can_gain_combat_tokens(ctx.state, seat) {
+    gain_token(ctx, seat, face, false)
+}
+
+/// Получить боевой жетон, повторяя чужое получение. Такое получение не вызывает
+/// триггеров «противник получил жетон», иначе два повторителя гоняли бы жетоны по кругу.
+pub(crate) fn mirror_combat_token(ctx: &mut Ctx<'_>, seat: Seat, face: Face) -> bool {
+    gain_token(ctx, seat, face, true)
+}
+
+fn gain_token(ctx: &mut Ctx<'_>, seat: Seat, face: Face, mirrored: bool) -> bool {
+    if face == Face::Morale || !modifiers::can_gain_combat_token(ctx.state, seat, face) {
         return false;
     }
     let Some(combat) = ctx.state.combat.as_mut() else {
@@ -254,7 +284,11 @@ pub(crate) fn gain_combat_token(ctx: &mut Ctx<'_>, seat: Seat, face: Face) -> bo
         Face::Defence => tokens.defence = tokens.defence.saturating_add(1),
         Face::Morale => unreachable!("checked above"),
     }
-    ctx.emit(EventKind::CombatTokenGained { seat, face });
+    ctx.emit(EventKind::CombatTokenGained {
+        seat,
+        face,
+        mirrored,
+    });
     true
 }
 
@@ -325,6 +359,22 @@ pub(crate) fn reroll_dice(ctx: &mut Ctx<'_>, seat: Seat, face: Face, count: u8) 
         });
     }
     u8::try_from(indices.len()).expect("at most eight dice")
+}
+
+/// Перебросить все свои кубики. Возвращает, сколько переброшено.
+pub(crate) fn reroll_all(ctx: &mut Ctx<'_>, seat: Seat) -> u8 {
+    let faces: Vec<Face> = combat_side(ctx.state, seat)
+        .map(|side| side.dice.dice().to_vec())
+        .unwrap_or_default();
+    for (index, &from) in faces.iter().enumerate() {
+        let to = roll_face(ctx.state);
+        combat_side(ctx.state, seat)
+            .expect("checked above")
+            .dice
+            .set(index, to);
+        ctx.emit(EventKind::DieRerolled { seat, from, to });
+    }
+    u8::try_from(faces.len()).expect("at most eight dice")
 }
 
 /// Перевернуть один кубик с грани `from` на грань `to`. `false`, если такого кубика нет.

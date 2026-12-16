@@ -177,3 +177,166 @@ structures = { factory = 1 }
 [faction.dominate]
 ability = "relocate"
 unit = "novice"
+
+# ---------------------------------------------------------------- Наследие Ашар
+
+[[faction]]
+id = "remnant"
+materiel = 6
+objective_tokens = 6
+control_markers = 9
+orders = { advance = 2, deploy = 2, dominate = 2, strategize = 2 }
+structure_costs = { bastion = 2, city = 3, factory = 2 }
+bastion = { strength = 2, health = 3, morale = 2 }
+
+[[faction.unit]]
+id = "glass_husk"
+class = "ground"
+level = 0
+cost = 2
+strength = 2
+health = 1
+morale = 2
+figures = 6
+
+[[faction.unit]]
+id = "shard_skiff"
+class = "ship"
+level = 0
+cost = 2
+strength = 3
+health = 2
+morale = 1
+figures = 6
+
+[[faction.unit]]
+id = "lightbearer"
+class = "ground"
+level = 1
+cost = 3
+strength = 2
+health = 4
+morale = 2
+figures = 3
+
+[[faction.unit]]
+id = "mirror_strider"
+class = "ground"
+level = 2
+cost = 4
+strength = 3
+health = 4
+morale = 3
+figures = 3
+
+[[faction.unit]]
+id = "nacre_spire"
+class = "ship"
+level = 2
+cost = 5
+forge = true
+strength = 4
+health = 5
+morale = 4
+figures = 3
+
+[[faction.unit]]
+id = "hollow_sovereign"
+class = "ground"
+level = 3
+cost = 5
+forge = true
+strength = 4
+health = 5
+morale = 3
+figures = 3
+
+[faction.start]
+units = { glass_husk = 3, lightbearer = 1, shard_skiff = 2 }
+structures = { factory = 1 }
+
+# Перенос сквозь свет: один свой отряд с мира активной системы встаёт на любой свой мир поля.
+[faction.dominate]
+ability = "transfer"
+
+# ---------------------------------------------------------------- Ржавые кланы
+
+[[faction]]
+id = "clans"
+materiel = 6
+objective_tokens = 6
+control_markers = 9
+orders = { advance = 2, deploy = 2, dominate = 2, strategize = 2 }
+structure_costs = { bastion = 2, city = 3, factory = 2 }
+bastion = { strength = 2, health = 3, morale = 2 }
+
+[[faction.unit]]
+id = "scrapper"
+class = "ground"
+level = 0
+cost = 2
+strength = 2
+health = 2
+morale = 1
+figures = 9
+
+[[faction.unit]]
+id = "hulk_raft"
+class = "ship"
+level = 0
+cost = 2
+strength = 1
+health = 3
+morale = 2
+figures = 3
+
+[[faction.unit]]
+id = "welder"
+class = "ground"
+level = 1
+cost = 3
+strength = 2
+health = 4
+morale = 2
+figures = 6
+
+[[faction.unit]]
+id = "junk_crawler"
+class = "ground"
+level = 2
+cost = 4
+strength = 3
+health = 5
+morale = 2
+figures = 3
+
+[[faction.unit]]
+id = "chain_hulk"
+class = "ship"
+level = 2
+cost = 5
+forge = true
+strength = 3
+health = 6
+morale = 4
+figures = 3
+
+[[faction.unit]]
+id = "furnace_walker"
+class = "ground"
+level = 3
+cost = 5
+forge = true
+strength = 3
+health = 6
+morale = 3
+figures = 3
+
+[faction.start]
+units = { scrapper = 4, welder = 1 }
+structures = { factory = 1 }
+assets = { reinforcement = 1 }
+
+# Сварка на месте: купить один наземный отряд на свой мир активной системы без фабрики.
+[faction.dominate]
+ability = "field_assembly"

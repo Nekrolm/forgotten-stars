@@ -75,6 +75,8 @@ impl TokenFace {
 pub enum Target {
     Own,
     Opponent,
+    /// Оба участника боя: сначала разыгрывающий, затем противник.
+    Both,
 }
 
 /// Куда ставится бесплатный отряд.
@@ -99,6 +101,9 @@ pub enum Condition {
     MoreDice { face: Face },
     /// У противника в бою есть хотя бы один дрогнувший отряд.
     OpponentHasRouted,
+    /// У разыгрывающего в бою больше недрогнувших отрядов, чем у противника. Жетоны
+    /// подкрепления считаются отрядами, бастионы нет.
+    MoreStandingUnits,
 }
 
 /// Плата, которой противник может предотвратить эффект.
@@ -114,6 +119,8 @@ pub enum Payment {
         #[serde(default)]
         routed: bool,
     },
+    /// Позволить разыгрывающему сбросить одну свою открытую карту со стола по его выбору.
+    AllowDiscard,
 }
 
 /// Событие, на которое карта ставит триггер.
@@ -122,6 +129,8 @@ pub enum Payment {
 pub enum CardTrigger {
     /// Отряд противника в бою стал дрогнувшим.
     OpponentUnitRouted,
+    /// Противник получил боевой жетон.
+    OpponentGainsToken,
 }
 
 /// Срок действия триггера карты.
@@ -157,13 +166,76 @@ pub enum CardEffect {
         count: u8,
         then: Box<CardEffect>,
     },
-    /// Перевернуть до `up_to` своих кубиков на грань `to`, по одному на выбор.
-    ConvertDice { to: Face, up_to: u8 },
-    /// Перебросить кубики с гранью: свои или противника.
+    /// Перевернуть до `up_to` своих кубиков на грань `to`, по одному на выбор; только
+    /// кубики с гранью `from`, если она задана.
+    ConvertDice {
+        to: Face,
+        up_to: u8,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        from: Option<Face>,
+    },
+    /// Перебросить кубики с гранью: свои, противника или обоих.
     RerollDice {
         target: Target,
         face: Face,
         count: u8,
+    },
+    /// Перебросить все кубики: свои, противника или обоих.
+    RerollAllDice { target: Target },
+    /// Противник перебрасывает по одному кубику с гранью `face` за каждый свой
+    /// недрогнувший отряд перечисленных видов в бою.
+    RerollPerUnit { face: Face, units: Vec<String> },
+    /// Противник перебрасывает один свой кубик, грань которого выбирает разыгрывающий.
+    RerollOpponentDie,
+    /// Противник теряет один свой кубик по своему выбору.
+    OpponentLosesDie,
+    /// Взять карты из своей боевой колоды в руку.
+    DrawCards { count: u8 },
+    /// Выложить карту с руки на стол только ради значков: её способности не действуют.
+    PlayForIcons,
+    /// Противник сбрасывает случайную карту с руки.
+    OpponentDiscardsRandom,
+    /// Сбросить одну открытую карту противника со стола по своему выбору.
+    DiscardOpponentPlayed,
+    /// Противник сбрасывает верхнюю карту своей боевой колоды; разыгрывающий получает её
+    /// значки до конца раунда исполнения.
+    BorrowOpponentIcons,
+    /// До конца раунда исполнения противник не может получать боевые жетоны этой грани.
+    ForbidOpponentTokens { token: TokenFace },
+    /// Получить такой же боевой жетон, какой только что получил противник. Только внутри
+    /// триггера `opponent_gains_token`.
+    MirrorToken,
+    /// Поставить в область боя бесплатный жетон подкрепления из общего запаса.
+    PlaceReinforcement,
+    /// Привести в дрожь свой отряд по своему выбору, чтобы разыграть `then`.
+    RoutOwnUnit { then: Box<CardEffect> },
+    /// До срока `until` никто в бою не получает урон на шаге урона.
+    PreventDamage { until: CardDuration },
+    /// Увести из боя свои отряды в соседнюю область: один отряд или любое число
+    /// (`any_number`), все в одну область. `max_level` — предел уровня командования,
+    /// `enemy_allowed` — можно во вражескую или спорную область, тогда там будет бой.
+    /// Пустоты для кораблей, миры для наземных; шторм на границе систем мешает.
+    MoveOut {
+        #[serde(default)]
+        max_level: Option<u8>,
+        #[serde(default)]
+        any_number: bool,
+        #[serde(default)]
+        enemy_allowed: bool,
+        /// Область, выбранная первым отрядом: заполняет ядро, в данных её нет.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        chosen: Option<crate::board::AreaId>,
+    },
+    /// Противник может отступить из боя одним своим отрядом.
+    OpponentMayRetreat,
+    /// Выбрать отряд противника в бою; он уничтожается, если противник не потратит
+    /// столько своих кубиков любых граней, каков уровень командования отряда.
+    DestroyUnlessLevelDice,
+    /// Вторая половина `destroy_unless_level_dice`: противник решает, платить ли за
+    /// выбранный отряд. Заполняет ядро, в данных её нет.
+    Ransom {
+        target: crate::combat::Combatant,
+        dice: u8,
     },
     /// Вернуть в строй один свой дрогнувший отряд в бою.
     Rally,
@@ -228,8 +300,13 @@ pub enum CardEffect {
     },
     /// Противник выбирает и сбрасывает одну свою открытую карту со стола.
     OpponentDiscardsPlayed,
-    /// Уничтожить свой отряд в бою по своему выбору, чтобы разыграть `then`.
-    DestroyOwnUnit { then: Box<CardEffect> },
+    /// Уничтожить свой отряд в бою по своему выбору (из `units`, если задано), чтобы
+    /// разыграть `then`.
+    DestroyOwnUnit {
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        units: Vec<String>,
+        then: Box<CardEffect>,
+    },
     /// Уничтожить отряд противника в бою по своему выбору: не выше уровня `max_level`
     /// (жетон подкрепления — нулевой уровень), только дрогнувший, если `routed`.
     DestroyOpponentUnit {
@@ -456,7 +533,41 @@ fn check_effect(effect: &CardEffect, faction: &FactionDef, subject: bool) -> Res
         | CardEffect::LoseDice { count, .. }
         | CardEffect::LoseTokens { count, .. }
         | CardEffect::RerollDice { count, .. } => positive(*count),
-        CardEffect::ConvertDice { up_to, .. } => positive(*up_to),
+        CardEffect::ConvertDice { to, up_to, from } => {
+            if *from == Some(*to) {
+                return Err("a die is converted to another face".into());
+            }
+            positive(*up_to)
+        }
+        CardEffect::DrawCards { count } => positive(*count),
+        CardEffect::RerollPerUnit { units, .. } => own_units(units),
+        CardEffect::RerollAllDice { .. }
+        | CardEffect::RerollOpponentDie
+        | CardEffect::OpponentLosesDie
+        | CardEffect::PlayForIcons
+        | CardEffect::OpponentDiscardsRandom
+        | CardEffect::DiscardOpponentPlayed
+        | CardEffect::BorrowOpponentIcons
+        | CardEffect::ForbidOpponentTokens { .. }
+        | CardEffect::PlaceReinforcement
+        | CardEffect::PreventDamage { .. }
+        | CardEffect::OpponentMayRetreat
+        | CardEffect::DestroyUnlessLevelDice => Ok(()),
+        CardEffect::MirrorToken => {
+            if subject {
+                Ok(())
+            } else {
+                Err("mirror_token works only inside a trigger".into())
+            }
+        }
+        CardEffect::MoveOut { chosen, .. } => {
+            if chosen.is_some() {
+                return Err("the destination is chosen in play".into());
+            }
+            Ok(())
+        }
+        CardEffect::Ransom { .. } => Err("ransom is filled in by the core".into()),
+        CardEffect::RoutOwnUnit { then } => check_effect(then, faction, subject),
         CardEffect::GainTokensPerUnit { units, .. } => own_units(units),
         CardEffect::PlaceUnit { units, at } => {
             own_units(units)?;
@@ -511,8 +622,12 @@ fn check_effect(effect: &CardEffect, faction: &FactionDef, subject: bool) -> Res
             }
             check_effect(otherwise, faction, subject)
         }
-        CardEffect::ForEachDie { each, .. } | CardEffect::DestroyOwnUnit { then: each } => {
-            check_effect(each, faction, subject)
+        CardEffect::ForEachDie { each, .. } => check_effect(each, faction, subject),
+        CardEffect::DestroyOwnUnit { units, then } => {
+            if !units.is_empty() {
+                own_units(units)?;
+            }
+            check_effect(then, faction, subject)
         }
         CardEffect::SpendAnyDice { up_to, each, .. } => {
             if let Some(up_to) = up_to {

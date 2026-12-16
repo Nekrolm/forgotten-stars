@@ -207,6 +207,16 @@ pub enum EventKind {
         seat: Seat,
         kind: AssetKind,
     },
+    /// Игрок потерял жетон ресурса по чужой способности.
+    AssetLost {
+        seat: Seat,
+        kind: AssetKind,
+    },
+    /// Игрок потерял снабжение по чужой способности.
+    MaterielLost {
+        seat: Seat,
+        amount: u8,
+    },
     /// Жетон не выдан: у игрока уже три жетона этого вида.
     AssetAtLimit {
         seat: Seat,
@@ -265,6 +275,26 @@ pub enum EventKind {
     CombatTokenGained {
         seat: Seat,
         face: Face,
+        /// Жетон получен повтором чужого получения: такие триггеров не вызывают.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        mirrored: bool,
+    },
+    /// Игрок выложил карту с руки на стол ради значков: её способности не действуют.
+    CombatCardPlayedForIcons {
+        seat: Seat,
+        card: CombatCardId,
+    },
+    /// Игрок сбросил верхнюю карту своей боевой колоды; её значки до конца раунда
+    /// исполнения получил `to`.
+    CombatIconsBorrowed {
+        seat: Seat,
+        card: CombatCardId,
+        to: Seat,
+    },
+    /// В бой поставлен бесплатный жетон подкрепления из общего запаса.
+    ReinforcementPlaced {
+        seat: Seat,
+        area: AreaId,
     },
     /// Личное событие для того, кто подсмотрел: карта соперника, лежащая лицом вниз.
     FaceDownCardSeen {
@@ -405,6 +435,24 @@ pub enum EventKind {
         winner: Seat,
     },
     /// Корабли из пустоты бьют по соседнему вражескому миру.
+    /// Игрок увёл все свои отряды из боя по замыслу.
+    UnitsWithdrawn {
+        seat: Seat,
+        units: Vec<UnitId>,
+        from: AreaId,
+        to: AreaId,
+    },
+    /// Игрок переложил свой жетон приказа в стопке системы наверх или вниз.
+    OrderShifted {
+        seat: Seat,
+        system: SystemId,
+        top: bool,
+    },
+    /// Способность выбрала вражеский отряд, который получит урон удара первым.
+    StrikeAimed {
+        seat: Seat,
+        unit: UnitId,
+    },
     OrbitalStrikeStarted {
         seat: Seat,
         from: AreaId,

@@ -28,7 +28,10 @@ pub(crate) use cards::CardFrame;
 pub(crate) use dominate::FactionAbilityFrame;
 pub(crate) use upgrades::{UpgradeFrame, UpgradePlace};
 pub(crate) use windows::WindowFrame;
-pub(crate) use windows::{advance_window, instead_of_reveal_options, storm_window};
+pub(crate) use windows::{
+    advance_window, discard_scheme, instead_of_reveal_options, planning_window, scheme_reactions,
+    storm_window,
+};
 
 use crate::board::SystemId;
 use crate::combat::{CombatCardId, CombatWindow};
@@ -52,6 +55,9 @@ pub(crate) fn dominate_ability(ctx: &mut Ctx<'_>, seat: Seat, system: SystemId) 
 /// часть `then` того выражения `trigger` карты, которое подписано на это событие. Карта
 /// должна лежать на столе своими способностями: сброшенная карта больше не действует.
 pub(crate) fn reaction_frame(ctx: &mut Ctx<'_>, reaction: Reaction) -> Option<Frame> {
+    if let Source::Event(_) = &reaction.source {
+        return windows::routed_window(ctx, reaction.owner, &reaction.event);
+    }
     let Source::Card(id) = &reaction.source else {
         return None;
     };
@@ -67,21 +73,32 @@ pub(crate) fn reaction_frame(ctx: &mut Ctx<'_>, reaction: Reaction) -> Option<Fr
     if !on_table {
         return None;
     }
-    let EventKind::UnitRouted { target, area, .. } = reaction.event else {
-        return None;
+    let find = |trigger: CardTrigger| {
+        card_triggers(def)
+            .find(|(on, _)| *on == trigger)
+            .map(|(_, then)| then.clone())
     };
-    if area != combat.area {
-        return None;
+    match reaction.event {
+        EventKind::UnitRouted { target, area, .. } if area == combat.area => {
+            let then = find(CardTrigger::OpponentUnitRouted)?;
+            Some(Frame::Card(CardFrame::reaction(
+                reaction.owner,
+                card,
+                then,
+                target,
+            )))
+        }
+        EventKind::CombatTokenGained { face, .. } => {
+            let then = find(CardTrigger::OpponentGainsToken)?;
+            Some(Frame::Card(CardFrame::token_reaction(
+                reaction.owner,
+                card,
+                then,
+                face,
+            )))
+        }
+        _ => None,
     }
-    let then = card_triggers(def)
-        .find(|(on, _)| *on == CardTrigger::OpponentUnitRouted)
-        .map(|(_, then)| then.clone())?;
-    Some(Frame::Card(CardFrame::reaction(
-        reaction.owner,
-        card,
-        then,
-        target,
-    )))
 }
 
 /// Триггеры, которые ставит карта: событие и что разыграть.
@@ -92,7 +109,8 @@ fn card_triggers(def: &CombatCardDef) -> impl Iterator<Item = (CardTrigger, &Car
             CardEffect::If { then, .. }
             | CardEffect::May { then }
             | CardEffect::SpendDice { then, .. }
-            | CardEffect::DestroyOwnUnit { then }
+            | CardEffect::DestroyOwnUnit { then, .. }
+            | CardEffect::RoutOwnUnit { then }
             | CardEffect::ForEachDie { each: then, .. }
             | CardEffect::SpendAnyDice { each: then, .. } => walk(then, found),
             CardEffect::Choose { options } => options.iter().for_each(|o| walk(o, found)),

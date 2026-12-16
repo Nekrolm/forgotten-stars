@@ -74,7 +74,11 @@ impl TriggerEvent {
             | (TriggerEvent::UnitRouted { whose }, EventKind::UnitRouted { owner: subject, .. })
             | (
                 TriggerEvent::CombatTokenGained { whose },
-                EventKind::CombatTokenGained { seat: subject, .. },
+                EventKind::CombatTokenGained {
+                    seat: subject,
+                    mirrored: false,
+                    ..
+                },
             )
             | (TriggerEvent::StormMoved { whose }, EventKind::StormMoved { seat: subject, .. }) => {
                 whose.accepts(owner, *subject)

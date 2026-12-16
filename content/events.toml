@@ -157,3 +157,126 @@ faction = "choir"
 kind = "scheme"
 storm = ["north_east", "south_west"]
 effect = { effect = "turn_storm" }
+
+# ---------------------------------------------------------------- Наследие Ашар
+
+[[event]]
+id = "silent_flotilla"
+faction = "remnant"
+kind = "tactic"
+storm = ["north", "south"]
+effect = { effect = "drift_ship", unit = "shard_skiff" }
+
+[[event]]
+id = "relic_exchange"
+faction = "remnant"
+kind = "tactic"
+storm = ["north_west", "south_east"]
+effect = { effect = "combat_upgrade_discount" }
+
+[[event]]
+id = "glass_forges"
+faction = "remnant"
+kind = "tactic"
+storm = ["east", "west"]
+effect = { effect = "gain_assets", assets = ["forge", "forge"] }
+
+[[event]]
+id = "lightborne_city"
+faction = "remnant"
+kind = "tactic"
+storm = ["north_east", "south_west"]
+effect = { effect = "place_city", cost = 1 }
+
+[[event]]
+id = "vanishing_light"
+faction = "remnant"
+kind = "scheme"
+storm = ["north", "south"]
+effect = { effect = "withdraw_all" }
+
+[[event]]
+id = "foreseen_path"
+faction = "remnant"
+kind = "scheme"
+storm = ["east", "west"]
+effect = { effect = "shift_order" }
+
+# Записано с официальным исправлением: переносятся только свои отряды.
+[[event]]
+id = "woven_passage"
+faction = "remnant"
+kind = "scheme"
+storm = ["north_east", "south_west"]
+effect = { effect = "relocate_group" }
+
+[[event]]
+id = "sky_lens"
+faction = "remnant"
+kind = "scheme"
+storm = ["north_west", "south_east"]
+effect = { effect = "strike_reroll_and_die" }
+
+# ---------------------------------------------------------------- Ржавые кланы
+
+[[event]]
+id = "spare_hands"
+faction = "clans"
+kind = "tactic"
+storm = ["east", "west"]
+effect = { effect = "gain_assets", assets = ["reinforcement", "reinforcement"] }
+
+[[event]]
+id = "drop_crew"
+faction = "clans"
+kind = "tactic"
+storm = ["north_east", "south_west"]
+effect = { effect = "drop_unit" }
+
+[[event]]
+id = "fresh_recruits"
+faction = "clans"
+kind = "tactic"
+storm = ["north", "south"]
+
+[event.effect]
+effect = "place_free_units"
+choices = [
+    { unit = "scrapper", count = 2, world = "with_own_unit", beside = "welder" },
+    { unit = "scrapper", count = 1, world = "any" },
+]
+
+[[event]]
+id = "shakedown"
+faction = "clans"
+kind = "tactic"
+storm = ["north_west", "south_east"]
+effect = { effect = "shakedown", materiel = 2 }
+
+[[event]]
+id = "torch_the_works"
+faction = "clans"
+kind = "scheme"
+storm = ["north_west", "south_east"]
+effect = { effect = "raze_structure" }
+
+[[event]]
+id = "sudden_raid"
+faction = "clans"
+kind = "scheme"
+storm = ["east", "west"]
+effect = { effect = "raid_advance", min_units = 2 }
+
+[[event]]
+id = "no_quarter"
+faction = "clans"
+kind = "scheme"
+storm = ["north_east", "south_west"]
+effect = { effect = "finish_routed" }
+
+[[event]]
+id = "bulk_haggle"
+faction = "clans"
+kind = "scheme"
+storm = ["north", "south"]
+effect = { effect = "cheap_unit" }

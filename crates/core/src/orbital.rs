@@ -52,6 +52,9 @@ pub struct OrbitalStrike {
     /// Отряды на мире-цели, получившие урон и уцелевшие.
     #[serde(default)]
     pub damaged: Vec<UnitId>,
+    /// Вражеский отряд, выбранный способностью: он получает урон первым.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aimed: Option<UnitId>,
 }
 
 /// Окна орбитального удара, см. `docs/effect-hooks.md`. Выбор цели и распределение урона
@@ -195,13 +198,34 @@ impl OrbitalFrame {
         self.stage = Stage::AfterDamageWindow;
         let strike = strike(ctx.state);
         let target = strike.target;
-        let damage = u8::try_from(strike.dice.count(Face::Offence)).unwrap_or(u8::MAX);
+        let mut damage = u8::try_from(strike.dice.count(Face::Offence)).unwrap_or(u8::MAX);
+        let aimed = strike.aimed;
         let owner = ctx
             .state
             .pieces()
             .owners(target)
             .into_iter()
             .find(|&owner| owner != self.seat)?;
+        // Выбранный способностью отряд получает урон первым: погибает, если урона хватает,
+        // иначе уцелевает, и распределение на этом кончается.
+        if let Some(unit) = aimed
+            && damage > 0
+            && let Some(piece) = ctx.state.pieces().unit(unit).filter(|u| u.area == target)
+        {
+            let health = faction_of(ctx.content, ctx.state, piece.owner)
+                .unit(&piece.kind)
+                .map_or(1, |def| def.health);
+            if damage >= health {
+                damage -= health;
+                effects::destroy_unit(ctx, unit, crate::event::DestroyCause::OrbitalStrike);
+            } else {
+                damage = 0;
+                let strike = ctx.state.orbital.as_mut().expect("strike is under way");
+                if !strike.damaged.contains(&unit) {
+                    strike.damaged.push(unit);
+                }
+            }
+        }
         let bastion = modifiers::can_strike_bastion_world(ctx.state, self.seat);
         (damage > 0).then(|| {
             Flow::Push(Frame::Damage(DamageFrame::strike(
@@ -217,7 +241,9 @@ impl Step for OrbitalFrame {
             let flow = match self.stage {
                 Stage::Choose => return Flow::Await,
                 Stage::BeforeRollUpgrades => {
-                    self.upgrades(ctx, UpgradePlace::StrikeBeforeRoll, Stage::BeforeRollWindow)
+                    upgrades::declare_strike_dice(ctx, self.seat);
+                    self.stage = Stage::BeforeRollWindow;
+                    None
                 }
                 Stage::BeforeRollWindow => self.window(ctx, StrikeWindow::BeforeRoll, Stage::Roll),
                 Stage::Roll => {
@@ -289,6 +315,7 @@ impl Step for OrbitalFrame {
                     upgrades: Vec::new(),
                     terror: false,
                     damaged: Vec::new(),
+                    aimed: None,
                 });
                 ctx.emit(EventKind::OrbitalStrikeStarted {
                     seat,

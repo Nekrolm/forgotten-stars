@@ -26,6 +26,7 @@ use crate::state::GameState;
 /// Может ли игрок покупать улучшения этим приказом.
 pub(crate) fn may_purchase_upgrades(state: &GameState, seat: Seat, system: SystemId) -> bool {
     state.is_present_in_system(seat, system)
+        || crate::modifiers::allows(state, seat, crate::modifiers::Rule::StrategizeAbsent)
 }
 
 /// Лавка одного рода: предложение и команды покупки (пусто, если купить нельзя).
@@ -36,9 +37,16 @@ pub(crate) type Market = Vec<(UpgradeOffer, Vec<Command>)>;
 pub(crate) struct Pricing {
     /// Скидка к цене улучшений приказов.
     pub order_discount: u8,
+    /// Скидка к цене боевых улучшений.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub combat_discount: u8,
     /// Улучшение даётся бесплатно, а его уровень ограничен этим числом вместо уровня
     /// командования.
     pub free_up_to: Option<u8>,
+}
+
+fn is_zero(value: &u8) -> bool {
+    *value == 0
 }
 
 impl Pricing {
@@ -91,7 +99,7 @@ pub(crate) fn combat_market(
         .combat_cards()
         .of_faction(&faction.id)
         .map(|card| {
-            let cost = pricing.cost(card.price(), 0);
+            let cost = pricing.cost(card.price(), pricing.combat_discount);
             let level = card.command_level();
             let owned = player.deck_cards.contains(&card.id);
             let reason = unavailable(state, seat, pricing, owned, level, cost);
@@ -327,7 +335,7 @@ impl Step for ShopFrame {
         match command {
             Command::BuyCombatUpgrade { card, replace } => {
                 let price = ctx.content.combat_card(&card).price();
-                let cost = self.pricing.cost(price, 0);
+                let cost = self.pricing.cost(price, self.pricing.combat_discount);
                 buy_combat(ctx, seat, &card, &replace, cost);
                 self.combat_open = false;
             }

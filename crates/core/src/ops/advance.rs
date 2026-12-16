@@ -11,6 +11,7 @@ use crate::decision::{Command, DecisionKind, DecisionRequest};
 use crate::effects;
 use crate::engine::frame::{Ctx, Flow, Frame, FrameResult, Step};
 use crate::event::EventKind;
+use crate::modifiers;
 use crate::orbital;
 use crate::player::Seat;
 use crate::state::GameState;
@@ -25,6 +26,10 @@ enum Stage {
     Ground,
     /// Движение закончено: бой, если есть спорная область, иначе орбитальный удар.
     Resolve,
+    /// Бой закончился: улучшение может разрешить орбитальный удар.
+    AfterCombat,
+    /// Удар после боя, если улучшение его разрешило.
+    StrikeAfterCombat,
     Finished,
 }
 
@@ -51,7 +56,7 @@ impl AdvanceFrame {
         let moves = match self.stage {
             Stage::Ships => self.movement.ship_moves(state),
             Stage::Ground => self.movement.ground_moves(state),
-            Stage::Start | Stage::Window | Stage::Resolve | Stage::Finished => Vec::new(),
+            _ => Vec::new(),
         };
         moves
             .into_iter()
@@ -93,6 +98,7 @@ impl Step for AdvanceFrame {
                 Stage::Resolve => {
                     self.stage = Stage::Finished;
                     if let Some(area) = self.movement.contested {
+                        self.stage = Stage::AfterCombat;
                         let (seat, system) = (self.movement.seat, self.movement.active);
                         upgrades::reinforce_abroad(ctx, seat, system);
                         let setup = CombatSetup::after_advance(ctx.state, area, &self.movement);
@@ -100,6 +106,23 @@ impl Step for AdvanceFrame {
                     }
                     if let Some(frame) =
                         orbital::offer(ctx, self.movement.seat, self.movement.active)
+                    {
+                        return Flow::Push(frame);
+                    }
+                }
+                Stage::AfterCombat => {
+                    self.stage = Stage::StrikeAfterCombat;
+                    let (seat, system) = (self.movement.seat, self.movement.active);
+                    let place = UpgradePlace::AfterCombat;
+                    if let Some(frame) = upgrades::offer(ctx, seat, system, place) {
+                        return Flow::Push(frame);
+                    }
+                }
+                Stage::StrikeAfterCombat => {
+                    self.stage = Stage::Finished;
+                    let (seat, system) = (self.movement.seat, self.movement.active);
+                    if modifiers::allows(ctx.state, seat, modifiers::Rule::StrikeAfterCombat)
+                        && let Some(frame) = orbital::offer(ctx, seat, system)
                     {
                         return Flow::Push(frame);
                     }
@@ -114,9 +137,7 @@ impl Step for AdvanceFrame {
         let kind = match self.stage {
             Stage::Ships => DecisionKind::MoveShips { system },
             Stage::Ground => DecisionKind::MoveGroundUnits { system },
-            Stage::Start | Stage::Window | Stage::Resolve | Stage::Finished => {
-                return Vec::new();
-            }
+            _ => return Vec::new(),
         };
         let mut options = self.moves(state);
         options.push(Command::Done);

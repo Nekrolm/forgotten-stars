@@ -107,3 +107,87 @@ order = "advance"
 level = 1
 cost = 2
 effect = { effect = "cross_storms", class = "ship" }
+
+# ---------------------------------------------------------------- Наследие Ашар
+
+[[upgrade]]
+id = "veiled_withdrawal"
+faction = "remnant"
+order = "advance"
+level = 2
+cost = 3
+effect = { effect = "strike_withdraw", spend = "defence", count = 2 }
+
+[[upgrade]]
+id = "guided_lance"
+faction = "remnant"
+order = "advance"
+level = 0
+cost = 1
+effect = { effect = "strike_aim", spend = "morale" }
+
+[[upgrade]]
+id = "distant_counsel"
+faction = "remnant"
+order = "strategize"
+level = 1
+cost = 2
+effect = { effect = "strategize_absent" }
+
+[[upgrade]]
+id = "twin_foundations"
+faction = "remnant"
+order = "deploy"
+level = 1
+cost = 2
+effect = { effect = "share_world" }
+
+[[upgrade]]
+id = "afterglow_strike"
+faction = "remnant"
+order = "advance"
+level = 1
+cost = 2
+effect = { effect = "strike_after_combat" }
+
+# ---------------------------------------------------------------- Ржавые кланы
+
+[[upgrade]]
+id = "plunder_run"
+faction = "clans"
+order = "advance"
+level = 2
+cost = 3
+effect = { effect = "strike_plunder", spend = "morale" }
+
+[[upgrade]]
+id = "skim_raid"
+faction = "clans"
+order = "advance"
+level = 0
+cost = 1
+effect = { effect = "strike_skim" }
+
+[[upgrade]]
+id = "scrap_orders"
+faction = "clans"
+order = "strategize"
+level = 1
+cost = 2
+effect = { effect = "order_as_any" }
+
+[[upgrade]]
+id = "scaffold_first"
+faction = "clans"
+order = "deploy"
+level = 1
+cost = 2
+effect = { effect = "structure_first" }
+
+[[upgrade]]
+id = "hull_bridge"
+faction = "clans"
+order = "advance"
+level = 0
+cost = 2
+effect = { effect = "void_bridge", units = 2 }

@@ -582,3 +582,412 @@ unit.abilities = [
       otherwise = { effect = "opponent_destroys_unit", routed = true },
     },
 ]
+
+# ---------------------------------------------------------------- Наследие Ашар
+
+[[card]]
+id = "echo_of_light"
+faction = "remnant"
+copies = 2
+general = [
+    { effect = "choose", options = [
+        { effect = "rally" },
+        { effect = "gain_dice", die = "morale", count = 1 },
+    ] },
+    { effect = "play_for_icons" },
+]
+
+[[card]]
+id = "glass_veil"
+faction = "remnant"
+copies = 2
+icons = { defence = 1 }
+general = [
+    { effect = "gain_dice", die = "rolled", count = 1 },
+]
+unit.requires = ["glass_husk", "shard_skiff"]
+unit.abilities = [
+    { effect = "opponent_loses_die" },
+]
+
+[[card]]
+id = "fading_step"
+faction = "remnant"
+copies = 2
+icons = { defence = 1, morale = 1 }
+general = [
+    { effect = "if", when = { is = "attacking" }, then = { effect = "gain_tokens", token = "offence", count = 1 } },
+    { effect = "if", when = { is = "attacking" }, then = { effect = "gain_tokens", token = "defence", count = 1 } },
+    { effect = "if", when = { is = "defending" }, then = { effect = "may", then = { effect = "retreat_unit" } } },
+]
+
+[[card]]
+id = "needle_light"
+faction = "remnant"
+copies = 2
+icons = { offence = 1 }
+general = [
+    { effect = "gain_dice", die = "rolled", count = 1 },
+]
+unit.requires = ["glass_husk", "shard_skiff"]
+unit.abilities = [
+    { effect = "may", then = { effect = "spend_dice", face = "morale", count = 1, then = { effect = "opponent_routs_unit" } } },
+]
+
+[[card]]
+id = "drifting_shards"
+faction = "remnant"
+copies = 2
+icons = { offence = 1 }
+general = [
+    { effect = "gain_tokens", token = "offence", count = 2 },
+]
+unit.requires = ["glass_husk", "shard_skiff"]
+unit.abilities = [
+    { effect = "may", then = { effect = "spend_dice", face = "morale", count = 1, then = { effect = "move_out" } } },
+]
+
+[[card]]
+id = "lucent_tide"
+faction = "remnant"
+copies = 2
+level = 2
+cost = 4
+icons = { offence = 1, defence = 2 }
+general = [
+    { effect = "gain_dice", die = "rolled", count = 1 },
+    { effect = "unless_opponent_pays",
+      pay = [{ cost = "spend_die", face = "morale" }],
+      otherwise = { effect = "gain_tokens", token = "defence", count = 3 } },
+]
+unit.requires = ["mirror_strider", "nacre_spire"]
+unit.abilities = [
+    { effect = "may", then = { effect = "spend_dice", face = "morale", count = 1, then = { effect = "move_out", max_level = 1, any_number = true, enemy_allowed = true } } },
+]
+
+[[card]]
+id = "shattered_mirror"
+faction = "remnant"
+copies = 2
+level = 2
+cost = 4
+icons = { offence = 2, defence = 1 }
+general = [
+    { effect = "convert_dice", to = "offence", up_to = 8, from = "morale" },
+]
+unit.requires = ["mirror_strider", "nacre_spire"]
+unit.abilities = [
+    { effect = "if", when = { is = "attacking" }, then = { effect = "gain_tokens", token = "offence", count = 2 } },
+    { effect = "if", when = { is = "defending" }, then = { effect = "lose_tokens", token = "defence", count = 5 } },
+]
+
+[[card]]
+id = "sovereign_recall"
+faction = "remnant"
+copies = 2
+level = 3
+cost = 6
+icons = { offence = 1, defence = 2, morale = 1 }
+general = [
+    { effect = "gain_dice", die = "rolled", count = 1 },
+    { effect = "draw_cards", count = 1 },
+]
+unit.requires = ["hollow_sovereign", "nacre_spire"]
+unit.abilities = [
+    { effect = "play_for_icons" },
+]
+
+[[card]]
+id = "hollow_verdict"
+faction = "remnant"
+copies = 2
+level = 3
+cost = 6
+icons = { offence = 2, defence = 1 }
+general = [
+    { effect = "gain_dice", die = "rolled", count = 1 },
+    { effect = "opponent_discards_random" },
+]
+unit.requires = ["hollow_sovereign", "nacre_spire"]
+unit.abilities = [
+    { effect = "unless_opponent_pays",
+      pay = [{ cost = "allow_discard" }],
+      otherwise = { effect = "gain_tokens", token = "offence", count = 4 } },
+]
+
+[[card]]
+id = "still_moment"
+faction = "remnant"
+copies = 2
+level = 2
+cost = 4
+icons = { offence = 1, defence = 1, morale = 1 }
+general = [
+    { effect = "gain_dice", die = "morale", count = 1 },
+    { effect = "may", then = { effect = "rout_own_unit", then = { effect = "prevent_damage", until = "execution_round" } } },
+]
+
+[[card]]
+id = "pale_ward"
+faction = "remnant"
+copies = 2
+level = 0
+cost = 2
+icons = { defence = 1, morale = 1 }
+general = [
+    { effect = "choose", options = [
+        { effect = "gain_dice", die = "rolled", count = 1 },
+        { effect = "gain_dice", die = "morale", count = 1 },
+    ] },
+    { effect = "convert_dice", to = "defence", up_to = 2, from = "offence" },
+]
+unit.requires = ["lightbearer", "shard_skiff", "nacre_spire"]
+unit.abilities = [
+    { effect = "may", then = { effect = "spend_dice", face = "morale", count = 1, then = { effect = "rally" } } },
+]
+
+[[card]]
+id = "keen_edge"
+faction = "remnant"
+copies = 2
+level = 0
+cost = 2
+icons = { offence = 1, morale = 1 }
+general = [
+    { effect = "choose", options = [
+        { effect = "gain_dice", die = "rolled", count = 1 },
+        { effect = "gain_dice", die = "morale", count = 1 },
+    ] },
+    { effect = "convert_dice", to = "offence", up_to = 2, from = "defence" },
+]
+unit.requires = ["lightbearer", "shard_skiff", "nacre_spire"]
+unit.abilities = [
+    { effect = "unless_opponent_pays",
+      pay = [{ cost = "spend_die", face = "morale" }],
+      otherwise = { effect = "opponent_routs_unit" } },
+]
+
+[[card]]
+id = "mirror_guard"
+faction = "remnant"
+copies = 2
+level = 0
+cost = 2
+icons = { defence = 2 }
+general = [
+    { effect = "if", when = { is = "defending" }, then = { effect = "lose_tokens", token = "offence", count = 3 } },
+]
+unit.requires = ["glass_husk", "shard_skiff"]
+unit.abilities = [
+    { effect = "may", then = { effect = "spend_dice", face = "morale", count = 1, then = { effect = "gain_tokens", token = "offence", count = 2 } } },
+]
+
+[[card]]
+id = "blinding_flare"
+faction = "remnant"
+copies = 2
+level = 0
+cost = 2
+icons = { offence = 2 }
+general = [
+    { effect = "if", when = { is = "attacking" }, then = { effect = "forbid_opponent_tokens", token = "defence" } },
+]
+unit.requires = ["glass_husk", "shard_skiff"]
+unit.abilities = [
+    { effect = "gain_tokens", token = "defence", count = 2 },
+]
+
+# ---------------------------------------------------------------- Ржавые кланы
+
+[[card]]
+id = "grinding_advance"
+faction = "clans"
+copies = 2
+icons = { offence = 2 }
+general = [
+    { effect = "reroll_dice", target = "own", face = "defence", count = 8 },
+]
+unit.requires = ["scrapper"]
+unit.abilities = [
+    { effect = "reroll_per_unit", face = "defence", units = ["scrapper"] },
+]
+
+[[card]]
+id = "dirty_trick"
+faction = "clans"
+copies = 2
+general = [
+    { effect = "gain_tokens", token = "offence", count = 1 },
+    { effect = "gain_tokens", token = "defence", count = 1 },
+    { effect = "reroll_opponent_die" },
+]
+unit.requires = ["hulk_raft"]
+unit.abilities = [
+    { effect = "may", then = { effect = "destroy_own_unit", units = ["hulk_raft"], then = { effect = "opponent_destroys_unit" } } },
+]
+
+[[card]]
+id = "scrap_howl"
+faction = "clans"
+copies = 2
+icons = { offence = 1, defence = 1 }
+general = [
+    { effect = "reroll_dice", target = "both", face = "morale", count = 8 },
+]
+unit.requires = ["scrapper", "hulk_raft"]
+unit.abilities = [
+    { effect = "rally" },
+]
+
+[[card]]
+id = "plate_shove"
+faction = "clans"
+copies = 2
+icons = { defence = 2 }
+general = [
+    { effect = "reroll_dice", target = "own", face = "offence", count = 8 },
+]
+unit.requires = ["scrapper"]
+unit.abilities = [
+    { effect = "reroll_per_unit", face = "offence", units = ["scrapper"] },
+]
+
+[[card]]
+id = "loot_the_dead"
+faction = "clans"
+copies = 2
+icons = { morale = 1 }
+general = [
+    { effect = "gain_dice", die = "rolled", count = 1 },
+]
+unit.requires = ["scrapper", "hulk_raft"]
+unit.abilities = [
+    { effect = "borrow_opponent_icons" },
+]
+
+[[card]]
+id = "wreckers_due"
+faction = "clans"
+copies = 2
+level = 3
+cost = 6
+icons = { offence = 4, defence = 1 }
+unit.requires = ["furnace_walker", "chain_hulk"]
+unit.abilities = [
+    { effect = "discard_opponent_played" },
+]
+
+[[card]]
+id = "scrap_toll"
+faction = "clans"
+copies = 2
+level = 3
+cost = 6
+icons = { offence = 2, defence = 3 }
+unit.requires = ["furnace_walker", "chain_hulk"]
+unit.abilities = [
+    { effect = "destroy_unless_level_dice" },
+]
+
+[[card]]
+id = "ram_charge"
+faction = "clans"
+copies = 2
+level = 2
+cost = 4
+icons = { offence = 3 }
+unit.requires = ["junk_crawler", "chain_hulk"]
+unit.abilities = [
+    { effect = "gain_tokens", token = "offence", count = 3 },
+    { effect = "opponent_may_retreat" },
+]
+
+[[card]]
+id = "salvage_wall"
+faction = "clans"
+copies = 2
+level = 2
+cost = 4
+icons = { offence = 1, defence = 2 }
+general = [
+    { effect = "place_reinforcement" },
+]
+unit.requires = ["junk_crawler", "chain_hulk"]
+unit.abilities = [
+    { effect = "if", when = { is = "more_standing_units" }, then = { effect = "gain_tokens", token = "offence", count = 2 } },
+    { effect = "if", when = { is = "more_standing_units" }, then = { effect = "gain_tokens", token = "defence", count = 2 } },
+]
+
+[[card]]
+id = "rust_tide"
+faction = "clans"
+copies = 2
+level = 0
+cost = 2
+icons = { morale = 3 }
+general = [
+    { effect = "rally" },
+]
+unit.requires = ["scrapper", "hulk_raft"]
+unit.abilities = [
+    { effect = "gain_tokens_per_unit", token = "offence", units = ["scrapper", "hulk_raft"] },
+]
+
+[[card]]
+id = "din_of_engines"
+faction = "clans"
+copies = 2
+level = 2
+cost = 4
+icons = { offence = 1, defence = 1, morale = 1 }
+general = [
+    { effect = "reroll_all_dice", target = "both" },
+]
+unit.requires = ["scrapper", "hulk_raft"]
+unit.abilities = [
+    { effect = "trigger", on = "opponent_gains_token", until = "combat", then = { effect = "mirror_token" } },
+]
+
+[[card]]
+id = "scrap_heap"
+faction = "clans"
+copies = 2
+level = 0
+cost = 2
+icons = { offence = 1, defence = 1 }
+general = [
+    { effect = "place_reinforcement" },
+    { effect = "if", when = { is = "more_standing_units" }, then = { effect = "unless_opponent_pays",
+      pay = [{ cost = "spend_die", face = "morale" }],
+      otherwise = { effect = "opponent_routs_unit" } } },
+]
+
+[[card]]
+id = "shaking_salvo"
+faction = "clans"
+copies = 2
+level = 0
+cost = 2
+icons = { offence = 2, defence = 1 }
+general = [
+    { effect = "reroll_dice", target = "opponent", face = "offence", count = 8 },
+]
+unit.requires = ["welder", "hulk_raft"]
+unit.abilities = [
+    { effect = "gain_tokens", token = "offence", count = 1 },
+]
+
+[[card]]
+id = "jolting_ram"
+faction = "clans"
+copies = 2
+level = 0
+cost = 2
+icons = { offence = 1, defence = 2 }
+general = [
+    { effect = "reroll_dice", target = "opponent", face = "defence", count = 8 },
+]
+unit.requires = ["welder", "hulk_raft"]
+unit.abilities = [
+    { effect = "gain_tokens", token = "defence", count = 1 },
+]

@@ -46,6 +46,8 @@ pub enum Source {
     Card(String),
     /// Улучшение приказа по его идентификатору.
     Upgrade(String),
+    /// Карта события по её идентификатору.
+    Event(String),
 }
 
 /// Правило, которое способность может разрешить или запретить.
@@ -63,12 +65,20 @@ pub enum Rule {
     SufferDamage,
     /// Игрок получает боевые жетоны. Обычно разрешено.
     GainCombatTokens,
+    /// Игрок получает боевые жетоны этой грани. Обычно разрешено.
+    GainCombatTokensOf { face: crate::dice::Face },
     /// Орбитальный удар по миру с бастионом. Обычно запрещено; бастион тогда получает
     /// урон как отряд.
     StrikeBastionWorld,
     /// Бастионы считаются фабриками при развёртывании; предел развёртывания меньше
     /// на 1 за каждый свой бастион в системе.
     BastionsAsFactories,
+    /// Исполнять приказ стратегии без своих отрядов и построек в активной системе.
+    StrategizeAbsent,
+    /// Покупать постройку приказом развёртывания до отрядов.
+    StructureBeforeUnits,
+    /// Провести орбитальный удар после боя, начатого наступлением.
+    StrikeAfterCombat,
 }
 
 /// Что именно меняет модификатор. Числовые поправки складываются.
@@ -121,6 +131,12 @@ pub enum Effect {
     OrderAs {
         printed: OrderKind,
         resolved: OrderKind,
+    },
+    /// Ничья пустота `area` служит путём наземных отрядов при наступлении, как своя, для
+    /// `units` отрядов.
+    VoidBridge {
+        area: AreaId,
+        units: u8,
     },
 }
 
@@ -369,6 +385,29 @@ pub fn can_gain_combat_tokens(state: &GameState, seat: Seat) -> bool {
     state
         .modifiers
         .permits(seat, true, |rule| matches!(rule, Rule::GainCombatTokens))
+}
+
+/// Может ли игрок получить боевой жетон этой грани.
+pub fn can_gain_combat_token(state: &GameState, seat: Seat, face: crate::dice::Face) -> bool {
+    can_gain_combat_tokens(state, seat)
+        && state.modifiers.permits(
+            seat,
+            true,
+            |rule| matches!(rule, Rule::GainCombatTokensOf { face: f } if *f == face),
+        )
+}
+
+/// Разрешено ли правило, которое обычно запрещено.
+pub fn allows(state: &GameState, seat: Seat, rule: Rule) -> bool {
+    state.modifiers.permits(seat, false, |r| *r == rule)
+}
+
+/// Ничья пустота, которая служит игроку путём наземных отрядов, и на сколько отрядов.
+pub fn void_bridge(state: &GameState, seat: Seat) -> Option<(AreaId, u8)> {
+    state.modifiers.of(seat).find_map(|effect| match effect {
+        Effect::VoidBridge { area, units } => Some((*area, *units)),
+        _ => None,
+    })
 }
 
 /// Может ли игрок провести орбитальный удар по миру с бастионом.

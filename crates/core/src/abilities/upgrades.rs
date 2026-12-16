@@ -44,20 +44,10 @@ pub(crate) enum UpgradePlace {
     Deploy,
     AfterOrder,
     Advance,
-    StrikeBeforeRoll,
+    /// Бой, начатый наступлением, закончился.
+    AfterCombat,
     StrikeAfterRoll,
     StrikeSpend,
-}
-
-impl UpgradePlace {
-    /// В этом месте разыгрываются улучшения, уже объявленные для удара: они применены
-    /// при объявлении и второй раз не отмечаются.
-    fn declared(self) -> bool {
-        matches!(
-            self,
-            UpgradePlace::StrikeAfterRoll | UpgradePlace::StrikeSpend
-        )
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -72,6 +62,10 @@ enum Stage {
     Demolish {
         owner: Seat,
         area: AreaId,
+    },
+    /// Корабли уходят из системы удара: область назначения выбрана первым кораблём.
+    Withdraw {
+        to: Option<AreaId>,
     },
     Finished,
 }
@@ -131,12 +125,10 @@ fn candidates(
     player
         .order_upgrades
         .iter()
-        .filter(|id| {
-            if place.declared() {
-                declared.contains(id)
-            } else {
-                player.upgrade_ready(id)
-            }
+        .filter(|id| match place {
+            UpgradePlace::StrikeAfterRoll => declared.contains(id),
+            UpgradePlace::StrikeSpend => declared.contains(id) || player.upgrade_ready(id),
+            _ => player.upgrade_ready(id),
         })
         .filter(|id| fits(&content.order_upgrade(id).effect, place))
         .cloned()
@@ -146,20 +138,32 @@ fn candidates(
 fn fits(effect: &OrderUpgradeEffect, place: UpgradePlace) -> bool {
     use OrderUpgradeEffect as E;
     match place {
-        UpgradePlace::Execute => matches!(effect, E::SwapStructure),
-        UpgradePlace::Deploy => matches!(effect, E::BastionFactories),
+        UpgradePlace::Execute => matches!(
+            effect,
+            E::SwapStructure | E::StrategizeAbsent | E::OrderAsAny
+        ),
+        UpgradePlace::Deploy => matches!(
+            effect,
+            E::BastionFactories | E::ShareWorld | E::StructureFirst
+        ),
         UpgradePlace::AfterOrder => {
             matches!(
                 effect,
                 E::SummonAfterOrder { .. } | E::ExtraEventTokens { .. }
             )
         }
-        UpgradePlace::Advance => matches!(effect, E::CrossStorms { .. }),
-        UpgradePlace::StrikeBeforeRoll => effect.is_strike(),
+        UpgradePlace::Advance => matches!(effect, E::CrossStorms { .. } | E::VoidBridge { .. }),
+        UpgradePlace::AfterCombat => matches!(effect, E::StrikeAfterCombat),
         UpgradePlace::StrikeAfterRoll => matches!(effect, E::StrikeVolley { .. }),
         UpgradePlace::StrikeSpend => matches!(
             effect,
-            E::StrikeLanding { .. } | E::StrikeDemolition { .. } | E::StrikeTerror { .. }
+            E::StrikeLanding { .. }
+                | E::StrikeDemolition { .. }
+                | E::StrikeTerror { .. }
+                | E::StrikeWithdraw { .. }
+                | E::StrikeAim { .. }
+                | E::StrikePlunder { .. }
+                | E::StrikeSkim
         ),
     }
 }
@@ -233,7 +237,108 @@ fn options(
                 Vec::new()
             }
         }
-        (UpgradePlace::StrikeBeforeRoll, _) => vec![Command::Execute],
+        (UpgradePlace::Execute, E::StrategizeAbsent) => {
+            if crate::ops::strategize::may_purchase_upgrades(state, seat, system) {
+                Vec::new()
+            } else {
+                vec![Command::Execute]
+            }
+        }
+        (UpgradePlace::Execute, E::OrderAsAny) => {
+            [OrderKind::Deploy, OrderKind::Dominate, OrderKind::Advance]
+                .into_iter()
+                .map(|kind| Command::ExecuteAs { kind })
+                .collect()
+        }
+        (UpgradePlace::Deploy, E::ShareWorld) => {
+            let shared = modifiers::structures_per_world(state, seat) > 1;
+            let world = state.board().areas_of(system).any(|area| {
+                pieces.status(area.id, seat) == AreaStatus::Friendly
+                    && pieces.structures_in(area.id).count() == 1
+                    && pieces.structures_in(area.id).all(|s| s.owner == seat)
+            });
+            if world && !shared {
+                vec![Command::Execute]
+            } else {
+                Vec::new()
+            }
+        }
+        (UpgradePlace::Deploy, E::StructureFirst) => {
+            let early = modifiers::allows(state, seat, Rule::StructureBeforeUnits);
+            if !early
+                && !crate::ops::deploy::structure_options(content, state, seat, system).is_empty()
+            {
+                vec![Command::Execute]
+            } else {
+                Vec::new()
+            }
+        }
+        (UpgradePlace::Advance, E::VoidBridge { .. }) => {
+            if modifiers::void_bridge(state, seat).is_some() {
+                return Vec::new();
+            }
+            let board = state.board();
+            let mut systems = board.adjacent_systems(system);
+            systems.push(system);
+            systems.sort();
+            systems
+                .into_iter()
+                .flat_map(|other| board.areas_of(other))
+                .filter(|area| area.is_void())
+                .filter(|area| pieces.status(area.id, seat) == AreaStatus::Uncontrolled)
+                .map(|area| Command::ChooseArea { area: area.id })
+                .collect()
+        }
+        (UpgradePlace::AfterCombat, E::StrikeAfterCombat) => {
+            if crate::orbital::targets(content, state, seat, system).is_empty() {
+                Vec::new()
+            } else {
+                vec![Command::Execute]
+            }
+        }
+        (UpgradePlace::StrikeSpend, E::StrikeWithdraw { spend, count }) => {
+            let enough = strike_dice(state, *spend) >= usize::from(*count);
+            if enough && !withdraw_options(state, seat, system, None).is_empty() {
+                vec![Command::Execute]
+            } else {
+                Vec::new()
+            }
+        }
+        (UpgradePlace::StrikeSpend, E::StrikeAim { spend }) => {
+            let Some(strike) = state.orbital.as_ref() else {
+                return Vec::new();
+            };
+            if strike.aimed.is_some() || strike.dice.count(*spend) == 0 {
+                return Vec::new();
+            }
+            let mut seen = std::collections::BTreeSet::new();
+            pieces
+                .units_in(strike.target)
+                .filter(|u| u.owner != seat)
+                .filter(|u| seen.insert((u.kind.clone(), u.routed)))
+                .map(|u| Command::TargetEnemy {
+                    target: combat::Combatant::Unit { unit: u.id },
+                })
+                .collect()
+        }
+        (UpgradePlace::StrikeSpend, E::StrikePlunder { spend }) => {
+            let Some(victim) = strike_victim(state, seat) else {
+                return Vec::new();
+            };
+            if strike_dice(state, *spend) == 0 {
+                return Vec::new();
+            }
+            AssetKind::ALL
+                .into_iter()
+                .filter(|&kind| state.player(victim).assets.count(kind) > 0)
+                .map(|kind| Command::ChooseAsset { kind })
+                .collect()
+        }
+        (UpgradePlace::StrikeSpend, E::StrikeSkim) => [Face::Offence, Face::Defence, Face::Morale]
+            .into_iter()
+            .filter(|&face| strike_dice(state, face) > 0)
+            .map(|face| Command::SpendDie { face })
+            .collect(),
         (UpgradePlace::StrikeAfterRoll, E::StrikeVolley { from, .. }) => {
             if strike_dice(state, *from) > 0 {
                 vec![Command::ConvertDie { from: *from }]
@@ -270,6 +375,56 @@ fn options(
     }
 }
 
+/// Противник на мире-цели удара.
+fn strike_victim(state: &GameState, seat: Seat) -> Option<Seat> {
+    let strike = state.orbital.as_ref()?;
+    state
+        .pieces()
+        .owners(strike.target)
+        .into_iter()
+        .find(|&owner| owner != seat)
+}
+
+/// Свои корабли активной системы и пустоты соседних систем, куда они могут уйти.
+fn withdraw_options(
+    state: &GameState,
+    seat: Seat,
+    system: SystemId,
+    fixed: Option<AreaId>,
+) -> Vec<Command> {
+    let board = state.board();
+    let can_cross = modifiers::can_cross_storm(state, seat, UnitClass::Ship);
+    let mut targets = Vec::new();
+    for other in board.adjacent_systems(system) {
+        let border = board.border_between(system, other).expect("adjacent");
+        if board.has_storm(border) && !can_cross {
+            continue;
+        }
+        for area in board.areas_of(other).filter(|area| area.is_void()) {
+            let status = state.pieces().status(area.id, seat);
+            let open = matches!(status, AreaStatus::Friendly | AreaStatus::Uncontrolled);
+            if open && fixed.is_none_or(|fixed| fixed == area.id) {
+                targets.push(area.id);
+            }
+        }
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    let mut result = Vec::new();
+    for unit in state.pieces().units() {
+        let here = board.area(unit.area).system == system;
+        if unit.owner != seat || unit.class != UnitClass::Ship || !here {
+            continue;
+        }
+        if !seen.insert((unit.area, unit.kind.clone(), unit.routed)) {
+            continue;
+        }
+        for &to in &targets {
+            result.push(Command::MoveUnit { unit: unit.id, to });
+        }
+    }
+    result
+}
+
 fn strike_dice(state: &GameState, face: Face) -> usize {
     state
         .orbital
@@ -293,28 +448,48 @@ fn summon_options(
     let level = state.pieces().command_level(seat);
     let mut result = Vec::new();
     for unit in &faction.units {
-        let requirement = modifiers::command_requirement(state, seat, unit);
-        if requirement > max_level || requirement > level {
+        // Предел улучшения сравнивается с напечатанным уровнем отряда.
+        if unit.level > max_level {
             continue;
         }
+        let requirement = modifiers::command_requirement(state, seat, unit);
+        // Как при обычной покупке, кузня может восполнить один недостающий уровень.
+        let forge_for_level = match requirement {
+            r if r <= level => false,
+            r if r - 1 <= level => true,
+            _ => continue,
+        };
         if !effects::figure_available(state, faction, seat, &unit.id) {
             continue;
         }
-        if unit.forge && player.assets.count(AssetKind::Forge) == 0 {
+        let forges = u8::from(unit.forge) + u8::from(forge_for_level);
+        if forges > player.assets.count(AssetKind::Forge) {
             continue;
         }
-        if summon_price(state, seat, system, unit, discount_per) > player.materiel.amount() {
-            continue;
-        }
-        for area in state.board().areas_of(system) {
-            let fits = area.is_void() == (unit.class == UnitClass::Ship);
-            if fits && state.pieces().status(area.id, seat) == AreaStatus::Friendly {
-                result.push(Command::BuyUnit {
-                    unit: unit.id.clone(),
-                    area: area.id,
-                    cache: false,
-                    forge_for_level: false,
-                });
+        let price = summon_price(state, seat, system, unit, discount_per);
+        for cache in [false, true] {
+            if cache && (price == 0 || player.assets.count(AssetKind::Cache) == 0) {
+                continue;
+            }
+            let paid = if cache {
+                price.saturating_sub(crate::ops::deploy::CACHE_DISCOUNT)
+            } else {
+                price
+            };
+            if paid > player.materiel.amount() {
+                continue;
+            }
+            for area in state.board().areas_of(system) {
+                let fits = area.is_void() == (unit.class == UnitClass::Ship);
+                if fits && state.pieces().status(area.id, seat) == AreaStatus::Friendly {
+                    result.push(Command::BuyUnit {
+                        unit: unit.id.clone(),
+                        area: area.id,
+                        cache,
+                        forge_for_level,
+                        scheme: false,
+                    });
+                }
             }
         }
     }
@@ -462,9 +637,30 @@ pub(crate) fn may_strike_bastion(content: &Content, state: &GameState, seat: Sea
         || ready(content, state, seat, OrderUpgradeEffect::ignores_bastions).is_some()
 }
 
+/// Начало удара: улучшения, которые дают удару кубик, обязательны и объявляются сами.
+pub(crate) fn declare_strike_dice(ctx: &mut Ctx<'_>, seat: Seat) {
+    let order = ctx
+        .state
+        .active_order
+        .map(|(owner, _, printed)| modifiers::resolved_order_kind(ctx.state, owner, printed));
+    let player = ctx.state.player(seat);
+    let ready: Vec<OrderUpgradeId> = player
+        .order_upgrades
+        .iter()
+        .filter(|id| player.upgrade_ready(id))
+        .filter(|id| {
+            let def = ctx.content.order_upgrade(id);
+            def.effect.adds_strike_die() && order == Some(def.order)
+        })
+        .cloned()
+        .collect();
+    for upgrade in ready {
+        declare(ctx, seat, &upgrade);
+    }
+}
+
 /// Объявить улучшение удара: оно применено в этом раунде и действует до конца удара.
 fn declare(ctx: &mut Ctx<'_>, seat: Seat, upgrade: &OrderUpgradeId) {
-    use OrderUpgradeEffect as E;
     mark_used(ctx, seat, upgrade);
     ctx.state
         .orbital
@@ -473,10 +669,10 @@ fn declare(ctx: &mut Ctx<'_>, seat: Seat, upgrade: &OrderUpgradeId) {
         .upgrades
         .push(upgrade.clone());
     match ctx.content.order_upgrade(upgrade).effect {
-        E::StrikeLanding { .. } | E::StrikeDemolition { .. } => {
+        ref effect if effect.ignores_bastions() => {
             add_modifier(ctx, seat, upgrade, Effect::Allow(Rule::StrikeBastionWorld));
         }
-        E::StrikeVolley { .. } | E::StrikeTerror { .. } => {
+        ref effect if effect.adds_strike_die() => {
             add_modifier(ctx, seat, upgrade, Effect::StrikeDice { delta: 1 });
         }
         _ => {}
@@ -526,12 +722,12 @@ impl UpgradeFrame {
         use OrderUpgradeEffect as E;
         let seat = self.seat;
         let effect = ctx.content.order_upgrade(upgrade).effect.clone();
-        if self.place == UpgradePlace::StrikeBeforeRoll {
-            declare(ctx, seat, upgrade);
-            self.next();
-            return;
-        }
-        if !self.place.declared() {
+        let declared = ctx
+            .state
+            .orbital
+            .as_ref()
+            .is_some_and(|strike| strike.upgrades.contains(upgrade));
+        if !declared {
             mark_used(ctx, seat, upgrade);
         }
         self.next();
@@ -567,12 +763,30 @@ impl UpgradeFrame {
                     Effect::Allow(Rule::CrossStorm { class: Some(class) }),
                 );
             }
-            (E::SummonAfterOrder { discount_per, .. }, Command::BuyUnit { unit, area, .. }) => {
+            (
+                E::SummonAfterOrder { discount_per, .. },
+                Command::BuyUnit {
+                    unit,
+                    area,
+                    cache,
+                    forge_for_level,
+                    ..
+                },
+            ) => {
                 let def = ctx.faction(seat).unit(&unit).expect("own unit kind");
-                let price = summon_price(ctx.state, seat, self.system, def, &discount_per);
-                let (class, forge) = (def.class, u8::from(def.forge));
+                let mut price = summon_price(ctx.state, seat, self.system, def, &discount_per);
+                if cache {
+                    price = price.saturating_sub(crate::ops::deploy::CACHE_DISCOUNT);
+                }
+                let (class, forge) = (def.class, u8::from(def.forge) + u8::from(forge_for_level));
                 let player = ctx.state.player_mut(seat);
                 player.materiel.spend(price).expect("option is affordable");
+                if cache {
+                    player
+                        .assets
+                        .spend(AssetKind::Cache)
+                        .expect("option is affordable");
+                }
                 for _ in 0..forge {
                     player
                         .assets
@@ -586,7 +800,7 @@ impl UpgradeFrame {
                     kind: unit,
                     area,
                     materiel: price,
-                    cache: false,
+                    cache,
                     forge,
                 });
             }
@@ -638,6 +852,69 @@ impl UpgradeFrame {
                 spend_strike_dice(ctx, seat, spend, 1);
                 ctx.state.orbital.as_mut().expect("strike").terror = true;
             }
+            (E::StrategizeAbsent, Command::Execute) => {
+                add_modifier(ctx, seat, upgrade, Effect::Allow(Rule::StrategizeAbsent));
+            }
+            (E::OrderAsAny, Command::ExecuteAs { kind }) => {
+                add_modifier(
+                    ctx,
+                    seat,
+                    upgrade,
+                    Effect::OrderAs {
+                        printed: OrderKind::Strategize,
+                        resolved: kind,
+                    },
+                );
+            }
+            (E::ShareWorld, Command::Execute) => {
+                add_modifier(
+                    ctx,
+                    seat,
+                    upgrade,
+                    Effect::ExtraStructuresPerWorld { extra: 1 },
+                );
+            }
+            (E::StructureFirst, Command::Execute) => {
+                add_modifier(
+                    ctx,
+                    seat,
+                    upgrade,
+                    Effect::Allow(Rule::StructureBeforeUnits),
+                );
+            }
+            (E::VoidBridge { units }, Command::ChooseArea { area }) => {
+                add_modifier(ctx, seat, upgrade, Effect::VoidBridge { area, units });
+            }
+            (E::StrikeAfterCombat, Command::Execute) => {
+                add_modifier(ctx, seat, upgrade, Effect::Allow(Rule::StrikeAfterCombat));
+            }
+            (E::StrikeWithdraw { spend, count }, Command::Execute) => {
+                spend_strike_dice(ctx, seat, spend, count);
+                self.queue.push_front(upgrade.clone());
+                self.stage = Stage::Withdraw { to: None };
+            }
+            (E::StrikeAim { spend }, Command::TargetEnemy { target }) => {
+                spend_strike_dice(ctx, seat, spend, 1);
+                if let combat::Combatant::Unit { unit } = target {
+                    ctx.state.orbital.as_mut().expect("strike").aimed = Some(unit);
+                    ctx.emit(EventKind::StrikeAimed { seat, unit });
+                }
+            }
+            (E::StrikePlunder { spend }, Command::ChooseAsset { kind }) => {
+                spend_strike_dice(ctx, seat, spend, 1);
+                if let Some(victim) = strike_victim(ctx.state, seat)
+                    && effects::lose_asset(ctx, victim, kind)
+                {
+                    effects::gain_asset(ctx, seat, kind);
+                }
+            }
+            (E::StrikeSkim, Command::SpendDie { face }) => {
+                spend_strike_dice(ctx, seat, face, 1);
+                effects::gain_materiel(ctx, seat, 1);
+                if let Some(victim) = strike_victim(ctx.state, seat) {
+                    effects::lose_materiel(ctx, victim, 1);
+                }
+            }
             (effect, command) => unreachable!("upgrade {effect:?} got {command:?}"),
         }
     }
@@ -685,6 +962,13 @@ impl Step for UpgradeFrame {
                     return Flow::Await;
                 }
                 Stage::Demolish { .. } => return Flow::Await,
+                Stage::Withdraw { to } => {
+                    if withdraw_options(ctx.state, self.seat, self.system, *to).is_empty() {
+                        self.next();
+                        continue;
+                    }
+                    return Flow::Await;
+                }
                 Stage::Finished => return Flow::Done(FrameResult::Finished),
             }
         }
@@ -719,9 +1003,19 @@ impl Step for UpgradeFrame {
                     options: demolition_options(state, self.seat),
                 }];
             }
+            Stage::Withdraw { to } => (
+                self.seat,
+                DecisionKind::UseOrderUpgrade {
+                    upgrade: upgrade.clone(),
+                },
+                withdraw_options(state, self.seat, self.system, *to),
+            ),
             Stage::Finished => return Vec::new(),
         };
-        options.push(Command::Done);
+        // Первый корабль ухода обязателен: кубики за него уже потрачены.
+        if !matches!(self.stage, Stage::Withdraw { to: None }) {
+            options.push(Command::Done);
+        }
         vec![DecisionRequest {
             seat,
             kind,
@@ -732,7 +1026,13 @@ impl Step for UpgradeFrame {
     fn answer(&mut self, ctx: &mut Ctx<'_>, _seat: Seat, command: Command) {
         let upgrade = self.current().cloned().expect("a request is open");
         match (&self.stage, command) {
-            (Stage::Ask | Stage::Tokens { .. }, Command::Done) => self.next(),
+            (Stage::Ask | Stage::Tokens { .. } | Stage::Withdraw { .. }, Command::Done) => {
+                self.next();
+            }
+            (Stage::Withdraw { .. }, Command::MoveUnit { unit, to }) => {
+                effects::move_unit(ctx, unit, to);
+                self.stage = Stage::Withdraw { to: Some(to) };
+            }
             (Stage::Ask, command) => self.apply(ctx, &upgrade, command),
             (Stage::Tokens { left }, Command::AddEventToken { kind }) => {
                 let left = left.saturating_sub(1);

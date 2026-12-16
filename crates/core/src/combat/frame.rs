@@ -326,6 +326,8 @@ impl CombatFrame {
         let combat = current_mut(ctx.state);
         combat.attacker.tokens = Default::default();
         combat.defender.tokens = Default::default();
+        combat.attacker.borrowed = Default::default();
+        combat.defender.borrowed = Default::default();
         let round = combat.round;
         ctx.state.modifiers.expire(Duration::ExecutionRound);
         ctx.state.triggers.expire(Duration::ExecutionRound);

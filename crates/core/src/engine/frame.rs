@@ -84,6 +84,8 @@ impl<'a> Ctx<'a> {
         let event = Event { visibility, kind };
         let reactions = self.state.triggers.matching(&event);
         self.state.reactions.extend(reactions);
+        let schemes = crate::abilities::scheme_reactions(self.content, self.state, &event);
+        self.state.reactions.extend(schemes);
         self.events.push(event);
     }
 

@@ -82,7 +82,7 @@ pub(super) fn gained(events: &[EventKind], seat: Seat) -> (usize, usize) {
     let count = |face: Face| {
         events
             .iter()
-            .filter(|e| **e == EventKind::CombatTokenGained { seat, face })
+            .filter(|e| matches!(e, EventKind::CombatTokenGained { seat: s, face: f, .. } if *s == seat && *f == face))
             .count()
     };
     (count(Face::Offence), count(Face::Defence))
@@ -990,7 +990,8 @@ fn throng_masks_counts_standing_novices_and_reinforcements_against_a_routed_enem
                 e,
                 EventKind::CombatTokenGained {
                     seat: CHOIR,
-                    face: Face::Defence
+                    face: Face::Defence,
+                    ..
                 }
             ))
             .count(),

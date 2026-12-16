@@ -296,6 +296,7 @@ fn summoning_rite_buys_a_unit_after_deploy_cheaper_per_novice() {
         area: saphrax,
         cache: false,
         forge_for_level: false,
+        scheme: false,
     };
     let events = kinds(&scenario.play(CHOIR, buy));
     assert!(used(&events, CHOIR, "summoning_rite"));
@@ -556,11 +557,9 @@ fn strike(from: AreaId, target: AreaId) -> Command {
 fn searing_volley_adds_a_die_and_turns_morale_into_offence() {
     let (mut scenario, void, ioskara, novice) =
         strike_field(WARDENS, "searing_volley", "novice", false);
-    scenario.play(WARDENS, strike(void, ioskara));
-    let (_, options) = upgrade_request(&scenario, WARDENS).expect("declared before the roll");
-    assert_eq!(options, [Command::Execute, Command::Done]);
+    // Лишний кубик обязателен: улучшение объявляется само, без вопроса.
     scenario.script_dice("omd");
-    let events = kinds(&scenario.play(WARDENS, Command::Execute));
+    let events = kinds(&scenario.play(WARDENS, strike(void, ioskara)));
     assert!(used(&events, WARDENS, "searing_volley"));
     assert!(events.contains(&EventKind::DiceRolled {
         seat: WARDENS,
@@ -587,17 +586,18 @@ fn searing_volley_adds_a_die_and_turns_morale_into_offence() {
 }
 
 #[test]
-fn searing_volley_declined_keeps_the_plain_roll() {
+fn searing_volley_conversion_may_be_declined() {
     let (mut scenario, void, ioskara, novice) =
         strike_field(WARDENS, "searing_volley", "novice", false);
+    scenario.script_dice("omd");
     scenario.play(WARDENS, strike(void, ioskara));
-    scenario.script_dice("om");
+    assert!(is_used(&scenario, WARDENS, "searing_volley"));
     let events = kinds(&scenario.play(WARDENS, Command::Done));
-    assert!(events.contains(&EventKind::DiceRolled {
-        seat: WARDENS,
-        faces: crate::testkit::faces("om")
-    }));
-    assert!(!is_used(&scenario, WARDENS, "searing_volley"));
+    assert!(
+        !events
+            .iter()
+            .any(|e| matches!(e, EventKind::DieConverted { .. }))
+    );
     assert!(scenario.state().pieces().unit(novice).is_some());
 }
 
@@ -605,9 +605,8 @@ fn searing_volley_declined_keeps_the_plain_roll() {
 fn orbital_wail_spends_morale_to_rout_damaged_survivors() {
     let (mut scenario, void, ioskara, guard) =
         strike_field(CHOIR, "orbital_wail", "plated_guard", false);
-    scenario.play(CHOIR, strike(void, ioskara));
     scenario.script_dice("oom");
-    scenario.play(CHOIR, Command::Execute);
+    scenario.play(CHOIR, strike(void, ioskara));
     let (_, options) = upgrade_request(&scenario, CHOIR).expect("spend morale");
     assert_eq!(options, [Command::Execute, Command::Done]);
     let events = kinds(&scenario.play(CHOIR, Command::Execute));
@@ -635,9 +634,8 @@ fn orbital_wail_spends_morale_to_rout_damaged_survivors() {
 fn orbital_wail_without_a_morale_die_routs_nobody() {
     let (mut scenario, void, ioskara, guard) =
         strike_field(CHOIR, "orbital_wail", "plated_guard", false);
-    scenario.play(CHOIR, strike(void, ioskara));
     scenario.script_dice("ood");
-    let events = kinds(&scenario.play(CHOIR, Command::Execute));
+    let events = kinds(&scenario.play(CHOIR, strike(void, ioskara)));
     assert!(used(&events, CHOIR, "orbital_wail"));
     assert!(upgrade_request(&scenario, CHOIR).is_none());
     assert!(!scenario.state().pieces().unit(guard).unwrap().routed);

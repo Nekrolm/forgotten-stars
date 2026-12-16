@@ -44,6 +44,12 @@ pub enum SchemeWindow {
     InsteadOfReveal,
     /// Когда другой игрок двигает шторм.
     StormMove,
+    /// В конце фазы планирования.
+    PlanningEnd,
+    /// Когда отряд противника в бою становится дрогнувшим.
+    EnemyRouted,
+    /// Когда игрок покупает отряд.
+    UnitPurchase,
 }
 
 /// На какой свой мир можно поставить бесплатные отряды.
@@ -56,6 +62,8 @@ pub enum PlacementWorld {
     WithOwnStructure,
     /// Свой мир в системе, где ещё нет своих отрядов этого вида.
     SystemWithoutKind,
+    /// Свой мир, где стоит свой отряд вида `beside`.
+    WithOwnUnit,
 }
 
 /// Один из вариантов постановки бесплатных отрядов.
@@ -65,6 +73,9 @@ pub struct FreeUnitsChoice {
     pub unit: String,
     pub count: u8,
     pub world: PlacementWorld,
+    /// Вид своего отряда, рядом с которым ставятся отряды (`with_own_unit`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub beside: Option<String>,
 }
 
 /// Способность карты события. Каждый вариант — типовое средство из `docs/effect-hooks.md`.
@@ -106,6 +117,40 @@ pub enum EventEffect {
     /// Замысел: отменить чужое движение шторма и сдвинуть этот шторм в любом из восьми
     /// направлений.
     TurnStorm,
+    /// Бесплатно поставить свой корабль `unit` в любую ничью пустоту или перевести такой
+    /// корабль из пустоты в другую ничью пустоту.
+    DriftShip { unit: String },
+    /// Купить одно боевое улучшение со скидкой 1 за каждый свой мир со своим городом.
+    CombatUpgradeDiscount,
+    /// Заплатить `cost` снабжения и поставить город на свой или ничей мир без построек
+    /// и без своих жетонов целей.
+    PlaceCity { cost: u8 },
+    /// Перенести свой отряд с любого мира на любой ничей мир.
+    DropUnit,
+    /// Получить `materiel` снабжения; выбранный противник теряет жетон ресурса по своему
+    /// выбору.
+    Shakedown { materiel: u8 },
+    /// Замысел: в начале шага урона увести все свои отряды из боя в одну соседнюю свою
+    /// область; урон они не получают.
+    WithdrawAll,
+    /// Замысел: в конце фазы планирования переложить свой жетон приказа в стопке наверх
+    /// или вниз.
+    ShiftOrder,
+    /// Замысел: вместо раскрытия приказа перенести любые свои отряды одной области в одну
+    /// свою или ничью область.
+    RelocateGroup,
+    /// Замысел: во время своего орбитального удара перебросить любые свои кубики, затем
+    /// получить кубик атаки, защиты или боевого духа.
+    StrikeRerollAndDie,
+    /// Замысел: в конце шага урона своего боя уничтожить постройку на мире боя.
+    RazeStructure,
+    /// Замысел: вместо раскрытия приказа исполнить наступление в системе, где не меньше
+    /// `min_units` своих отрядов.
+    RaidAdvance { min_units: u8 },
+    /// Замысел: когда отряд противника в бою дрогнул, уничтожить его.
+    FinishRouted,
+    /// Замысел: при покупке отряда снизить цену на 1 за каждый свой жетон подкрепления.
+    CheapUnit,
 }
 
 impl EventEffect {
@@ -118,6 +163,15 @@ impl EventEffect {
             EventEffect::RallySystem | EventEffect::RoutInSystem => SchemeWindow::InsteadOfReveal,
             EventEffect::CrossStormsAndMorale => SchemeWindow::AdvanceStart,
             EventEffect::TurnStorm => SchemeWindow::StormMove,
+            EventEffect::WithdrawAll => SchemeWindow::DamageStart,
+            EventEffect::RazeStructure => SchemeWindow::DamageEnd,
+            EventEffect::ShiftOrder => SchemeWindow::PlanningEnd,
+            EventEffect::RelocateGroup | EventEffect::RaidAdvance { .. } => {
+                SchemeWindow::InsteadOfReveal
+            }
+            EventEffect::StrikeRerollAndDie => SchemeWindow::StrikeAfterRoll,
+            EventEffect::FinishRouted => SchemeWindow::EnemyRouted,
+            EventEffect::CheapUnit => SchemeWindow::UnitPurchase,
             _ => return None,
         })
     }
@@ -211,6 +265,18 @@ impl EventCatalog {
                                 choice.unit
                             )));
                         }
+                        let beside_ok = match (&choice.beside, choice.world) {
+                            (Some(kind), PlacementWorld::WithOwnUnit) => {
+                                faction.unit(kind).is_some()
+                            }
+                            (None, world) => world != PlacementWorld::WithOwnUnit,
+                            _ => false,
+                        };
+                        if !beside_ok {
+                            return Err(invalid(
+                                "`beside` names an own unit and goes with `with_own_unit`".into(),
+                            ));
+                        }
                     }
                 }
                 Some(EventEffect::GainAssets { assets }) if assets.is_empty() => {
@@ -218,6 +284,16 @@ impl EventCatalog {
                 }
                 Some(EventEffect::SacrificeForUpgrade { unit }) if faction.unit(unit).is_none() => {
                     return Err(invalid(format!("unit `{unit}` is not the faction's")));
+                }
+                Some(EventEffect::DriftShip { unit })
+                    if faction
+                        .unit(unit)
+                        .is_none_or(|def| def.class != UnitClass::Ship) =>
+                {
+                    return Err(invalid(format!("`{unit}` must be an own ship")));
+                }
+                Some(EventEffect::RaidAdvance { min_units: 0 }) => {
+                    return Err(invalid("a raid needs at least one unit".into()));
                 }
                 Some(EventEffect::EchoDraw { count: 0 }) => {
                     return Err(invalid("echo draws at least one card".into()));

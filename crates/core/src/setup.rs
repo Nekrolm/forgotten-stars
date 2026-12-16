@@ -37,15 +37,24 @@ pub(crate) fn build(
             return Err(SetupError::UnknownFaction(faction.clone()));
         }
     }
-    let mut wanted = config.factions.clone();
-    let mut offered = preset.factions.clone();
-    wanted.sort();
-    offered.sort();
-    if wanted != offered {
+    let unique: BTreeSet<&String> = config.factions.iter().collect();
+    if unique.len() != config.factions.len() {
         return Err(SetupError::FactionsMismatch {
             setup: preset.id.clone(),
         });
     }
+    // Раскладка подстраивается под набор фракций: недостающие фракции раскладки
+    // заменяются фракциями партии, см. `SetupDef::for_factions`.
+    let derived = preset
+        .for_factions(
+            &config.factions,
+            content.systems(),
+            content.faction_catalog(),
+        )
+        .map_err(|_| SetupError::FactionsMismatch {
+            setup: preset.id.clone(),
+        })?;
+    let preset = &derived;
 
     let mut rng = Rng::from_seed(config.seed);
     let players = config.factions.len();

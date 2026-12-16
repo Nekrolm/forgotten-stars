@@ -150,6 +150,10 @@ impl Content {
         self.factions.factions()
     }
 
+    pub fn faction_catalog(&self) -> &FactionCatalog {
+        &self.factions
+    }
+
     pub fn faction(&self, id: &str) -> Option<&FactionDef> {
         self.factions.faction(id)
     }

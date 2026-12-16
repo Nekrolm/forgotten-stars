@@ -56,25 +56,62 @@ pub enum OrderUpgradeEffect {
     ExtraEventTokens { count: u8 },
     /// Во время приказа отряды класса `class` пересекают штормы.
     CrossStorms { class: UnitClass },
+    /// Орбитальный удар: бастионы его не останавливают; можно потратить `count` кубиков
+    /// `spend`, чтобы перевести любые свои корабли активной системы в одну свою или ничью
+    /// пустоту соседней системы.
+    StrikeWithdraw { spend: Face, count: u8 },
+    /// Орбитальный удар: ещё один брошенный кубик; можно потратить кубик `spend`, чтобы
+    /// выбрать вражеский отряд, который получит урон первым.
+    StrikeAim { spend: Face },
+    /// Орбитальный удар: бастионы его не останавливают; можно потратить кубик `spend`,
+    /// чтобы противник сбросил выбранный жетон ресурса, а игрок получил такой же.
+    StrikePlunder { spend: Face },
+    /// Орбитальный удар: ещё один брошенный кубик; можно потратить один кубик любой грани,
+    /// чтобы получить 1 снабжения, а противник потерял 1.
+    StrikeSkim,
+    /// Приказ стратегии можно исполнить без своих отрядов и построек в активной системе.
+    StrategizeAbsent,
+    /// Купленную постройку можно поставить на свой мир, где уже стоит одна своя постройка
+    /// другого вида.
+    ShareWorld,
+    /// После боя, начатого этим наступлением, можно провести орбитальный удар в активной
+    /// системе.
+    StrikeAfterCombat,
+    /// Раскрытый приказ стратегии можно исполнить как развёртывание, господство или
+    /// наступление.
+    OrderAsAny,
+    /// Постройку можно купить до отрядов.
+    StructureFirst,
+    /// До `units` наземных отрядов могут пройти через одну ничью пустоту как через свою.
+    VoidBridge { units: u8 },
 }
 
 impl OrderUpgradeEffect {
     /// Улучшение орбитального удара: объявляется до броска.
     pub fn is_strike(&self) -> bool {
-        matches!(
-            self,
-            OrderUpgradeEffect::StrikeLanding { .. }
-                | OrderUpgradeEffect::StrikeDemolition { .. }
-                | OrderUpgradeEffect::StrikeVolley { .. }
-                | OrderUpgradeEffect::StrikeTerror { .. }
-        )
+        self.ignores_bastions() || self.adds_strike_die()
     }
 
     /// Позволяет бить по миру с бастионом.
     pub fn ignores_bastions(&self) -> bool {
         matches!(
             self,
-            OrderUpgradeEffect::StrikeLanding { .. } | OrderUpgradeEffect::StrikeDemolition { .. }
+            OrderUpgradeEffect::StrikeLanding { .. }
+                | OrderUpgradeEffect::StrikeDemolition { .. }
+                | OrderUpgradeEffect::StrikeWithdraw { .. }
+                | OrderUpgradeEffect::StrikePlunder { .. }
+        )
+    }
+
+    /// Даёт удару ещё один брошенный кубик. Такое улучшение обязательно: оно объявляется
+    /// само в начале каждого удара, пока готово.
+    pub fn adds_strike_die(&self) -> bool {
+        matches!(
+            self,
+            OrderUpgradeEffect::StrikeVolley { .. }
+                | OrderUpgradeEffect::StrikeTerror { .. }
+                | OrderUpgradeEffect::StrikeAim { .. }
+                | OrderUpgradeEffect::StrikeSkim
         )
     }
 }
@@ -144,11 +181,14 @@ impl OrderUpgradeCatalog {
             }
             let order = match &upgrade.effect {
                 effect if effect.is_strike() => OrderKind::Advance,
-                OrderUpgradeEffect::ReinforceAbroad | OrderUpgradeEffect::CrossStorms { .. } => {
-                    OrderKind::Advance
-                }
+                OrderUpgradeEffect::ReinforceAbroad
+                | OrderUpgradeEffect::CrossStorms { .. }
+                | OrderUpgradeEffect::StrikeAfterCombat
+                | OrderUpgradeEffect::VoidBridge { .. } => OrderKind::Advance,
                 OrderUpgradeEffect::BastionFactories
-                | OrderUpgradeEffect::SummonAfterOrder { .. } => OrderKind::Deploy,
+                | OrderUpgradeEffect::SummonAfterOrder { .. }
+                | OrderUpgradeEffect::ShareWorld
+                | OrderUpgradeEffect::StructureFirst => OrderKind::Deploy,
                 _ => OrderKind::Strategize,
             };
             if upgrade.order != order {
@@ -166,6 +206,8 @@ impl OrderUpgradeCatalog {
                     }
                 }
                 OrderUpgradeEffect::StrikeDemolition { count, .. }
+                | OrderUpgradeEffect::StrikeWithdraw { count, .. }
+                | OrderUpgradeEffect::VoidBridge { units: count }
                 | OrderUpgradeEffect::ExtraEventTokens { count } => {
                     if *count == 0 {
                         return Err(invalid("counts must be positive".into()));

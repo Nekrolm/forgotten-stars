@@ -14,7 +14,7 @@ use std::collections::{BTreeSet, VecDeque};
 
 use serde::{Deserialize, Serialize};
 
-use crate::board::{Border, SystemId};
+use crate::board::{AreaId, Border, SystemId};
 use crate::combat::{Combat, CombatWindow, Combatant, fighters};
 use crate::content::{Content, EventCardId, EventEffect, SchemeWindow};
 use crate::decision::{Command, DecisionKind, DecisionRequest, StormMove};
@@ -43,6 +43,14 @@ pub(crate) enum Place {
         storm: Border,
         direction: Direction,
     },
+    /// Конец фазы планирования.
+    Planning,
+    /// Участник боя игрока `owner` только что дрогнул.
+    Routed {
+        owner: Seat,
+        target: Combatant,
+        area: AreaId,
+    },
 }
 
 /// Предложение одному игроку.
@@ -69,6 +77,29 @@ enum Stage {
         seat: Seat,
         card: EventCardId,
     },
+    /// Перенос отрядов одной области: первый отряд выбрал откуда и куда.
+    Relocate {
+        seat: Seat,
+        card: EventCardId,
+        from: AreaId,
+        to: AreaId,
+    },
+    /// Переброс кубиков удара: сколько ещё не переброшенных кубиков каждой грани.
+    LensReroll {
+        seat: Seat,
+        card: EventCardId,
+        left: [u8; 3],
+    },
+    /// Кубик удара на выбор после переброса.
+    LensGain {
+        seat: Seat,
+        card: EventCardId,
+    },
+    /// Наступление вместо раскрытия приказа: начать его в системе.
+    Raid {
+        seat: Seat,
+        system: SystemId,
+    },
     Finished,
 }
 
@@ -94,6 +125,17 @@ impl WindowFrame {
                 stage: Stage::Offers,
             })
         })
+    }
+
+    /// После переброса кубиков удара: выбрать кубик.
+    fn after_lens(&self) -> Stage {
+        match &self.stage {
+            Stage::LensReroll { seat, card, .. } => Stage::LensGain {
+                seat: *seat,
+                card: card.clone(),
+            },
+            _ => Stage::Offers,
+        }
     }
 
     /// Замысел, выбранный вместо раскрытия приказа.
@@ -202,6 +244,77 @@ pub(crate) fn storm_window(
         ctx.state,
         &seats,
         SchemeWindow::StormMove,
+        place,
+    );
+    WindowFrame::open(place, offers)
+}
+
+/// Конец фазы планирования: замыслы игроков в порядке хода.
+pub(crate) fn planning_window(ctx: &mut Ctx<'_>) -> Option<Frame> {
+    let seats = ctx.state.turn_order();
+    let offers = scheme_offers(
+        ctx.content,
+        ctx.state,
+        &seats,
+        SchemeWindow::PlanningEnd,
+        Place::Planning,
+    );
+    WindowFrame::open(Place::Planning, offers)
+}
+
+/// Отряд в бою дрогнул: соперники с подходящим замыслом получают реакцию. Реакция
+/// разыгрывается окном замысла, см. [`routed_window`].
+pub(crate) fn scheme_reactions(
+    content: &Content,
+    state: &GameState,
+    event: &crate::event::Event,
+) -> Vec<crate::triggers::Reaction> {
+    if event.visibility != crate::event::Visibility::Public {
+        return Vec::new();
+    }
+    let EventKind::UnitRouted { owner, area, .. } = &event.kind else {
+        return Vec::new();
+    };
+    let Some(combat) = state.combat() else {
+        return Vec::new();
+    };
+    if combat.area != *area || combat.role_of(*owner).is_none() {
+        return Vec::new();
+    }
+    [combat.attacker.seat, combat.defender.seat]
+        .into_iter()
+        .filter(|&seat| seat != *owner)
+        .filter_map(|seat| {
+            let card = scheme_in(content, state, seat, SchemeWindow::EnemyRouted)?;
+            Some(crate::triggers::Reaction {
+                owner: seat,
+                source: Source::Event(card.0),
+                event: event.kind.clone(),
+            })
+        })
+        .collect()
+}
+
+/// Окно замысла на дрогнувший отряд противника.
+pub(crate) fn routed_window(ctx: &mut Ctx<'_>, seat: Seat, event: &EventKind) -> Option<Frame> {
+    let EventKind::UnitRouted {
+        owner,
+        target,
+        area,
+    } = *event
+    else {
+        return None;
+    };
+    let place = Place::Routed {
+        owner,
+        target,
+        area,
+    };
+    let offers = scheme_offers(
+        ctx.content,
+        ctx.state,
+        &[seat],
+        SchemeWindow::EnemyRouted,
         place,
     );
     WindowFrame::open(place, offers)
@@ -335,6 +448,60 @@ pub(crate) fn scheme_options(
                 })
                 .collect()
         }
+        (EventEffect::WithdrawAll, Place::Combat) => withdraw_targets(state, seat)
+            .into_iter()
+            .map(|area| Command::ChooseArea { area })
+            .collect(),
+        (EventEffect::RazeStructure, Place::Combat) => {
+            let Some(combat) = state.combat().filter(|combat| combat.on_world) else {
+                return Vec::new();
+            };
+            state
+                .pieces()
+                .structures_in(combat.area)
+                .map(|structure| Command::DestroyStructure {
+                    structure: structure.id,
+                })
+                .collect()
+        }
+        (EventEffect::StrikeRerollAndDie, Place::Strike) => vec![Command::Execute],
+        (EventEffect::RelocateGroup, Place::Operations) => relocate_options(state, seat, None),
+        (EventEffect::RaidAdvance { min_units }, Place::Operations) => state
+            .board()
+            .systems()
+            .iter()
+            .map(|system| system.id)
+            .filter(|&system| {
+                let count = state
+                    .pieces()
+                    .units()
+                    .filter(|u| u.owner == seat && state.board().area(u.area).system == system)
+                    .count();
+                count >= usize::from(*min_units)
+            })
+            .map(|system| Command::ChooseSystem { system })
+            .collect(),
+        (EventEffect::ShiftOrder, Place::Planning) => shift_options(state, seat),
+        (
+            EventEffect::FinishRouted,
+            Place::Routed {
+                owner,
+                target,
+                area,
+            },
+        ) => {
+            let present = state.combat().is_some_and(|combat| {
+                combat.area == area
+                    && fighters(content, state, combat, owner)
+                        .iter()
+                        .any(|f| f.combatant == target && f.routed)
+            });
+            if present && !matches!(target, Combatant::Bastion { .. }) {
+                vec![Command::Execute]
+            } else {
+                Vec::new()
+            }
+        }
         (EventEffect::TurnStorm, Place::Storm { storm, .. }) => {
             if turn_moves(state, storm).is_empty() {
                 Vec::new()
@@ -346,6 +513,137 @@ pub(crate) fn scheme_options(
     }
 }
 
+/// Соседние свои области, куда можно увести все свои отряды из боя: того же вида, что
+/// область боя, шторм на границе мешает.
+fn withdraw_targets(state: &GameState, seat: Seat) -> Vec<AreaId> {
+    let Some(combat) = state.combat() else {
+        return Vec::new();
+    };
+    let any_unit = state
+        .pieces()
+        .units_in(combat.area)
+        .any(|unit| unit.owner == seat);
+    if !any_unit {
+        return Vec::new();
+    }
+    let board = state.board();
+    let class = if combat.on_world {
+        crate::pieces::UnitClass::Ground
+    } else {
+        crate::pieces::UnitClass::Ship
+    };
+    let can_cross = modifiers::can_cross_storm(state, seat, class);
+    board
+        .links(combat.area)
+        .iter()
+        .filter(|link| board.area(link.to).is_world() == combat.on_world)
+        .filter(|link| {
+            link.border
+                .is_none_or(|border| !board.has_storm(border) || can_cross)
+        })
+        .map(|link| link.to)
+        .filter(|&area| state.pieces().status(area, seat) == crate::pieces::AreaStatus::Friendly)
+        .collect()
+}
+
+/// Перенос отрядов: свой отряд одной области в свою или ничью область того же вида.
+/// `fixed` — уже выбранные область отправления и назначения.
+fn relocate_options(
+    state: &GameState,
+    seat: Seat,
+    fixed: Option<(AreaId, AreaId)>,
+) -> Vec<Command> {
+    use crate::pieces::AreaStatus;
+    let board = state.board();
+    let mut seen = BTreeSet::new();
+    let mut options = Vec::new();
+    for unit in state.pieces().units() {
+        if unit.owner != seat || fixed.is_some_and(|(from, _)| from != unit.area) {
+            continue;
+        }
+        if !seen.insert((unit.area, unit.kind.clone(), unit.routed)) {
+            continue;
+        }
+        let ship = unit.class == crate::pieces::UnitClass::Ship;
+        for area in board.areas() {
+            if area.id == unit.area || area.is_void() != ship {
+                continue;
+            }
+            if fixed.is_some_and(|(_, to)| to != area.id) {
+                continue;
+            }
+            let status = state.pieces().status(area.id, seat);
+            if matches!(status, AreaStatus::Friendly | AreaStatus::Uncontrolled) {
+                options.push(Command::MoveUnit {
+                    unit: unit.id,
+                    to: area.id,
+                });
+            }
+        }
+    }
+    options
+}
+
+/// Свои жетоны приказов в стопках, которые можно переложить наверх или вниз.
+fn shift_options(state: &GameState, seat: Seat) -> Vec<Command> {
+    let mut options = Vec::new();
+    for (system, stack) in state.orders.iter() {
+        for (index, token) in stack.iter().enumerate() {
+            if token.owner != seat {
+                continue;
+            }
+            let index_u8 = u8::try_from(index).expect("short stacks");
+            if index + 1 < stack.len() {
+                options.push(Command::ShiftOrder {
+                    system,
+                    index: index_u8,
+                    top: true,
+                });
+            }
+            if index > 0 {
+                options.push(Command::ShiftOrder {
+                    system,
+                    index: index_u8,
+                    top: false,
+                });
+            }
+        }
+    }
+    options
+}
+
+const FACES: [Face; 3] = [Face::Offence, Face::Defence, Face::Morale];
+
+fn face_index(face: Face) -> usize {
+    FACES.iter().position(|&f| f == face).expect("three faces")
+}
+
+/// Переброс кубиков удара: грани, у которых остались не переброшенные кубики.
+fn lens_options(state: &GameState, left: [u8; 3]) -> Vec<Command> {
+    let Some(strike) = state.orbital.as_ref() else {
+        return Vec::new();
+    };
+    FACES
+        .into_iter()
+        .filter(|&face| left[face_index(face)] > 0 && strike.dice.count(face) > 0)
+        .map(|face| Command::RerollDie { face })
+        .collect()
+}
+
+fn lens_gain_options(state: &GameState) -> Vec<Command> {
+    if state
+        .orbital
+        .as_ref()
+        .is_none_or(|strike| strike.dice.is_full())
+    {
+        return Vec::new();
+    }
+    FACES
+        .into_iter()
+        .map(|face| Command::GainDie { face })
+        .collect()
+}
+
 /// Ходы шторма в любом из восьми направлений.
 fn turn_moves(state: &GameState, storm: Border) -> Vec<(Border, Direction)> {
     storm::legal_moves(state, &Direction::ALL)
@@ -355,7 +653,7 @@ fn turn_moves(state: &GameState, storm: Border) -> Vec<(Border, Direction)> {
 }
 
 /// Сбросить замысел игрока в его колоду событий и перетасовать её.
-fn discard_scheme(ctx: &mut Ctx<'_>, seat: Seat) {
+pub(crate) fn discard_scheme(ctx: &mut Ctx<'_>, seat: Seat) {
     let player = ctx.state.player_mut(seat);
     let Some(card) = player.scheme.take() else {
         return;
@@ -377,7 +675,14 @@ fn rally_unit(ctx: &mut Ctx<'_>, unit: UnitId) -> bool {
     was
 }
 
-fn apply(ctx: &mut Ctx<'_>, seat: Seat, card: &EventCardId, command: Command, place: Place) {
+/// Применить замысел. Возвращает следующую стадию окна, если у замысла есть продолжение.
+fn apply(
+    ctx: &mut Ctx<'_>,
+    seat: Seat,
+    card: &EventCardId,
+    command: Command,
+    place: Place,
+) -> Option<Stage> {
     let effect = ctx
         .content
         .event(card)
@@ -467,9 +772,80 @@ fn apply(ctx: &mut Ctx<'_>, seat: Seat, card: &EventCardId, command: Command, pl
                 unreachable!("storm window");
             };
             ctx.emit(EventKind::StormMoveCancelled { seat: mover, storm });
+            return Some(Stage::TurnStorm {
+                seat,
+                card: card.clone(),
+            });
+        }
+        (EventEffect::WithdrawAll, Command::ChooseArea { area: to }) => {
+            let combat = ctx.state.combat().expect("combat window");
+            let from = combat.area;
+            let units: Vec<UnitId> = ctx
+                .state
+                .pieces()
+                .units_in(from)
+                .filter(|u| u.owner == seat)
+                .map(|u| u.id)
+                .collect();
+            for &unit in &units {
+                effects::move_unit(ctx, unit, to);
+            }
+            ctx.state.modifiers.add(Modifier {
+                owner: seat,
+                source: Source::Event(card.0.clone()),
+                duration: Duration::ExecutionRound,
+                effect: modifiers::Effect::Forbid(Rule::SufferDamage),
+            });
+            ctx.emit(EventKind::UnitsWithdrawn {
+                seat,
+                units,
+                from,
+                to,
+            });
+        }
+        (EventEffect::RazeStructure, Command::DestroyStructure { structure }) => {
+            effects::destroy_structure(ctx, structure, crate::event::DestroyCause::EventCard);
+        }
+        (EventEffect::StrikeRerollAndDie, Command::Execute) => {
+            let dice = &ctx.state.orbital.as_ref().expect("strike window").dice;
+            let left = FACES.map(|face| u8::try_from(dice.count(face)).unwrap_or(u8::MAX));
+            return Some(Stage::LensReroll {
+                seat,
+                card: card.clone(),
+                left,
+            });
+        }
+        (EventEffect::RelocateGroup, Command::MoveUnit { unit, to }) => {
+            let from = ctx.state.pieces().unit(unit).expect("offered unit").area;
+            effects::move_unit(ctx, unit, to);
+            return Some(Stage::Relocate {
+                seat,
+                card: card.clone(),
+                from,
+                to,
+            });
+        }
+        (EventEffect::RaidAdvance { .. }, Command::ChooseSystem { system }) => {
+            return Some(Stage::Raid { seat, system });
+        }
+        (EventEffect::ShiftOrder, Command::ShiftOrder { system, index, top }) => {
+            ctx.state.orders.shift(system, usize::from(index), top);
+            ctx.emit(EventKind::OrderShifted { seat, system, top });
+        }
+        (EventEffect::FinishRouted, Command::Execute) => {
+            let Place::Routed {
+                owner,
+                target,
+                area,
+            } = place
+            else {
+                unreachable!("rout window");
+            };
+            effects::destroy_combatant(ctx, owner, area, target);
         }
         (effect, command) => unreachable!("scheme {effect:?} got {command:?}"),
     }
+    None
 }
 
 impl Step for WindowFrame {
@@ -477,6 +853,32 @@ impl Step for WindowFrame {
         loop {
             match &self.stage {
                 Stage::TurnStorm { .. } => return Flow::Await,
+                Stage::Relocate { seat, from, to, .. } => {
+                    if relocate_options(ctx.state, *seat, Some((*from, *to))).is_empty() {
+                        self.stage = Stage::Offers;
+                        continue;
+                    }
+                    return Flow::Await;
+                }
+                Stage::LensReroll { left, .. } => {
+                    if lens_options(ctx.state, *left).is_empty() {
+                        self.stage = self.after_lens();
+                        continue;
+                    }
+                    return Flow::Await;
+                }
+                Stage::LensGain { .. } => {
+                    if lens_gain_options(ctx.state).is_empty() {
+                        self.stage = Stage::Offers;
+                        continue;
+                    }
+                    return Flow::Await;
+                }
+                Stage::Raid { seat, system } => {
+                    let frame = crate::ops::advance::AdvanceFrame::new(*seat, *system);
+                    self.stage = Stage::Offers;
+                    return Flow::Push(Frame::Advance(frame));
+                }
                 Stage::Finished => return Flow::Done(FrameResult::Finished),
                 Stage::Offers => {
                     let Some(Offer::Scheme { seat, card }) = self.offers.front() else {
@@ -546,7 +948,35 @@ impl Step for WindowFrame {
                         .collect(),
                 }]
             }
-            Stage::Finished => Vec::new(),
+            Stage::Relocate {
+                seat,
+                card,
+                from,
+                to,
+            } => {
+                let mut options = relocate_options(state, *seat, Some((*from, *to)));
+                options.push(Command::Done);
+                vec![DecisionRequest {
+                    seat: *seat,
+                    kind: DecisionKind::UseScheme { card: card.clone() },
+                    options,
+                }]
+            }
+            Stage::LensReroll { seat, card, left } => {
+                let mut options = lens_options(state, *left);
+                options.push(Command::Done);
+                vec![DecisionRequest {
+                    seat: *seat,
+                    kind: DecisionKind::UseScheme { card: card.clone() },
+                    options,
+                }]
+            }
+            Stage::LensGain { seat, card } => vec![DecisionRequest {
+                seat: *seat,
+                kind: DecisionKind::UseScheme { card: card.clone() },
+                options: lens_gain_options(state),
+            }],
+            Stage::Raid { .. } | Stage::Finished => Vec::new(),
         }
     }
 
@@ -559,15 +989,49 @@ impl Step for WindowFrame {
                 let offer = self.offers.pop_front().expect("an offer was asked");
                 debug_assert_eq!(offer.seat(), seat);
                 let Offer::Scheme { card, .. } = offer;
-                let turn = matches!(
-                    ctx.content.event(&card).effect,
-                    Some(EventEffect::TurnStorm)
-                );
-                apply(ctx, seat, &card, command, self.place);
-                if turn {
-                    self.cancelled = true;
-                    self.stage = Stage::TurnStorm { seat, card };
+                if let Some(stage) = apply(ctx, seat, &card, command, self.place) {
+                    if matches!(stage, Stage::TurnStorm { .. }) {
+                        self.cancelled = true;
+                    }
+                    self.stage = stage;
                 }
+            }
+            (Stage::Relocate { .. }, Command::MoveUnit { unit, to }) => {
+                effects::move_unit(ctx, unit, to);
+            }
+            (Stage::Relocate { .. }, Command::Done) => self.stage = Stage::Offers,
+            (Stage::LensReroll { left, .. }, Command::RerollDie { face }) => {
+                let mut left = *left;
+                left[face_index(face)] -= 1;
+                let to = effects::roll_face(ctx.state);
+                let strike = ctx.state.orbital.as_mut().expect("strike window");
+                let index = strike
+                    .dice
+                    .dice()
+                    .iter()
+                    .position(|&f| f == face)
+                    .expect("offered face");
+                strike.dice.set(index, to);
+                ctx.emit(EventKind::DieRerolled {
+                    seat,
+                    from: face,
+                    to,
+                });
+                if let Stage::LensReroll { left: stored, .. } = &mut self.stage {
+                    *stored = left;
+                }
+            }
+            (Stage::LensReroll { .. }, Command::Done) => self.stage = self.after_lens(),
+            (Stage::LensGain { .. }, Command::GainDie { face }) => {
+                let strike = ctx.state.orbital.as_mut().expect("strike window");
+                if strike.dice.gain(face) {
+                    ctx.emit(EventKind::DieGained {
+                        seat,
+                        face,
+                        rolled: false,
+                    });
+                }
+                self.stage = Stage::Offers;
             }
             (Stage::TurnStorm { .. }, Command::MoveStorm { storm, direction }) => {
                 effects::move_storm(ctx, seat, storm, direction);

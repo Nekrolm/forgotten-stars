@@ -181,11 +181,7 @@ fn every_world_is_named_in_both_languages() {
 #[test]
 fn all_content_loads_and_cross_checks() {
     let content = Content::builtin().expect("данные игры должны загружаться");
-    assert_eq!(
-        content.factions().len(),
-        2,
-        "в стартовом наборе две фракции"
-    );
+    assert_eq!(content.factions().len(), 4, "в игре четыре фракции");
     assert!(content.setup("duel").is_some());
 }
 
@@ -227,17 +223,24 @@ fn rule_terms_are_named_in_both_languages() {
 }
 
 #[test]
-fn starter_factions_follow_their_sheets() {
+fn factions_follow_their_sheets() {
     let content = Content::builtin().unwrap();
-    for faction in content.factions() {
+    // Фигурок и стартовых кораблей по листам фракций.
+    let expected = [
+        ("wardens", 27, 1),
+        ("choir", 27, 1),
+        ("remnant", 24, 2),
+        ("clans", 27, 0),
+    ];
+    for (id, total, start_ships) in expected {
+        let faction = content.faction(id).unwrap();
         assert_eq!(faction.materiel, 6, "стартовое снабжение {}", faction.id);
         let figures: u32 = faction.units.iter().map(|u| u32::from(u.figures)).sum();
-        assert_eq!(figures, 27, "фигурок у {}", faction.id);
+        assert_eq!(figures, total, "фигурок у {}", faction.id);
         assert_eq!(
             faction.start.structures.get(&StructureKind::Factory),
             Some(&1)
         );
-        // В стартовых силах ровно один корабль.
         let ships: u32 = faction
             .start
             .units
@@ -247,7 +250,7 @@ fn starter_factions_follow_their_sheets() {
             })
             .map(|(_, &n)| u32::from(n))
             .sum();
-        assert_eq!(ships, 1, "стартовых кораблей у {}", faction.id);
+        assert_eq!(ships, start_ships, "стартовых кораблей у {}", faction.id);
     }
 }
 
@@ -258,6 +261,8 @@ fn figure_supply_matches_the_components() {
     let expected = [
         ("wardens", [6, 6, 6, 3, 3, 3]),
         ("choir", [9, 6, 3, 3, 3, 3]),
+        ("remnant", [6, 3, 3, 3, 6, 3]),
+        ("clans", [9, 6, 3, 3, 3, 3]),
     ];
     let content = Content::builtin().unwrap();
     for (id, counts) in expected {

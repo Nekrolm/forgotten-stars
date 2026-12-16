@@ -81,6 +81,12 @@ enum Stage {
     Scheme {
         card: EventCardId,
     },
+    /// Выбрать соперника, который потеряет жетон ресурса.
+    ShakedownPick,
+    /// Соперник `victim` выбирает, какой жетон ресурса потерять.
+    Shakedown {
+        victim: Seat,
+    },
     /// Вернуть карты в колоду и перетасовать её.
     Shuffle,
     Finished,
@@ -242,6 +248,10 @@ fn placement_options(state: &GameState, seat: Seat, choice: &FreeUnitsChoice) ->
                 let system = state.board().area(area).system;
                 !has_own_kind_in_system(state, seat, system, &choice.unit)
             }
+            PlacementWorld::WithOwnUnit => state
+                .pieces()
+                .units_in(area)
+                .any(|unit| unit.owner == seat && Some(&unit.kind) == choice.beside.as_ref()),
         })
         .map(|area| (area, choice.count))
         .collect()
@@ -355,10 +365,158 @@ pub(crate) fn ability_options(
                 vec![Command::Execute]
             }
         }
+        EventEffect::DriftShip { unit } => drift_options(content, state, seat, unit),
+        EventEffect::CombatUpgradeDiscount => {
+            let shop =
+                ShopFrame::event(seat, card.clone(), city_discount(state, seat), true, false);
+            if shop.has_options(content, state) {
+                vec![Command::Execute]
+            } else {
+                Vec::new()
+            }
+        }
+        EventEffect::PlaceCity { cost } => city_options(content, state, seat, *cost),
+        EventEffect::DropUnit => {
+            let targets: Vec<AreaId> = worlds_with(state, seat, AreaStatus::Uncontrolled).collect();
+            let mut seen = BTreeSet::new();
+            let mut options = Vec::new();
+            for unit in state.pieces().units() {
+                let on_world = state.board().area(unit.area).is_world();
+                if unit.owner != seat || !on_world {
+                    continue;
+                }
+                if !seen.insert((unit.area, unit.kind.clone(), unit.routed)) {
+                    continue;
+                }
+                for &to in &targets {
+                    options.push(Command::MoveUnit { unit: unit.id, to });
+                }
+            }
+            options
+        }
+        EventEffect::Shakedown { .. } => vec![Command::Execute],
         // Замысел входит в игру у игрока.
         _ if content.event(card).kind == EventCardKind::Scheme => vec![Command::Execute],
         _ => Vec::new(),
     }
+}
+
+/// Свои или ничьи миры в нужном состоянии.
+fn worlds_with(
+    state: &GameState,
+    seat: Seat,
+    status: AreaStatus,
+) -> impl Iterator<Item = AreaId> + '_ {
+    state
+        .board()
+        .areas()
+        .iter()
+        .filter(|area| area.is_world())
+        .map(|area| area.id)
+        .filter(move |&area| state.pieces().status(area, seat) == status)
+}
+
+/// Корабль в ничью пустоту: новый из запаса или свой из другой пустоты.
+fn drift_options(content: &Content, state: &GameState, seat: Seat, kind: &str) -> Vec<Command> {
+    let voids: Vec<AreaId> = state
+        .board()
+        .areas()
+        .iter()
+        .filter(|area| area.is_void())
+        .map(|area| area.id)
+        .filter(|&area| state.pieces().status(area, seat) == AreaStatus::Uncontrolled)
+        .collect();
+    let mut options = Vec::new();
+    if effects::figure_available(state, faction_of(content, state, seat), seat, kind) {
+        options.extend(voids.iter().map(|&area| Command::PlaceUnits {
+            unit: kind.to_owned(),
+            area,
+            count: 1,
+        }));
+    }
+    let mut seen = BTreeSet::new();
+    for unit in state.pieces().units() {
+        if unit.owner != seat || unit.kind != kind || !state.board().area(unit.area).is_void() {
+            continue;
+        }
+        if !seen.insert((unit.area, unit.routed)) {
+            continue;
+        }
+        for &to in voids.iter().filter(|&&to| to != unit.area) {
+            options.push(Command::MoveUnit { unit: unit.id, to });
+        }
+    }
+    options
+}
+
+/// Скидка на боевое улучшение: 1 за каждый свой мир со своим городом.
+fn city_discount(state: &GameState, seat: Seat) -> Pricing {
+    let worlds = friendly_worlds(state, seat)
+        .filter(|&area| {
+            state
+                .pieces()
+                .structures_in(area)
+                .any(|s| s.owner == seat && s.kind == StructureKind::City)
+        })
+        .count();
+    Pricing {
+        combat_discount: u8::try_from(worlds).unwrap_or(u8::MAX),
+        ..Pricing::default()
+    }
+}
+
+/// Город за `cost` на свой или ничей мир без построек и без своих жетонов целей.
+fn city_options(content: &Content, state: &GameState, seat: Seat, cost: u8) -> Vec<Command> {
+    let faction = faction_of(content, state, seat);
+    let pieces = state.pieces();
+    let markers_left = pieces.structures_of(seat).count() < usize::from(faction.control_markers);
+    let supply_left =
+        pieces.structures_on_board(StructureKind::City) < usize::from(StructureKind::City.supply());
+    if !markers_left || !supply_left || state.player(seat).materiel.amount() < cost {
+        return Vec::new();
+    }
+    let mut worlds: Vec<AreaId> = worlds_with(state, seat, AreaStatus::Friendly)
+        .chain(worlds_with(state, seat, AreaStatus::Uncontrolled))
+        .collect();
+    worlds.sort();
+    worlds
+        .into_iter()
+        .filter(|&area| pieces.structures_in(area).next().is_none())
+        .filter(|&area| {
+            !state
+                .objectives
+                .iter()
+                .any(|objective| objective.owner == seat && objective.area == area)
+        })
+        .map(|area| Command::BuyStructure {
+            structure: StructureKind::City,
+            area,
+            cache: false,
+        })
+        .collect()
+}
+
+/// Соперники, у которых есть что отнять: хотя бы один жетон ресурса.
+fn shakedown_victims(state: &GameState, seat: Seat) -> Vec<Seat> {
+    state
+        .players
+        .iter()
+        .filter(|player| player.seat != seat)
+        .filter(|player| {
+            crate::economy::AssetKind::ALL
+                .into_iter()
+                .any(|kind| player.assets.count(kind) > 0)
+        })
+        .map(|player| player.seat)
+        .collect()
+}
+
+fn asset_options(state: &GameState, seat: Seat) -> Vec<Command> {
+    crate::economy::AssetKind::ALL
+        .into_iter()
+        .filter(|&kind| state.player(seat).assets.count(kind) > 0)
+        .map(|kind| Command::ChooseAsset { kind })
+        .collect()
 }
 
 /// Варианты бастиона: даром на свой мир без построек или за `cost` на свой мир без
@@ -399,7 +557,7 @@ fn bastion_discount(state: &GameState, seat: Seat) -> Pricing {
         .count();
     Pricing {
         order_discount: u8::try_from(worlds).unwrap_or(u8::MAX),
-        free_up_to: None,
+        ..Pricing::default()
     }
 }
 
@@ -411,8 +569,8 @@ fn free_up_to(state: &GameState, system: SystemId) -> Pricing {
         .filter(|&edge| state.board().has_storm(pos.border(edge)))
         .count();
     Pricing {
-        order_discount: 0,
         free_up_to: Some(u8::try_from(storms).unwrap_or(u8::MAX)),
+        ..Pricing::default()
     }
 }
 
@@ -447,6 +605,45 @@ fn resolve(ctx: &mut Ctx<'_>, seat: Seat, card: &EventCardId, command: Command) 
         }
         (Some(EventEffect::EchoDraw { count }), Command::Execute) => {
             return Some(Stage::Echo { count });
+        }
+        (Some(EventEffect::CombatUpgradeDiscount), Command::Execute) => {
+            return Some(Stage::Shop {
+                card: card.clone(),
+                pricing: city_discount(ctx.state, seat),
+                combat: true,
+                orders: false,
+            });
+        }
+        (
+            Some(EventEffect::PlaceCity { cost }),
+            Command::BuyStructure {
+                structure, area, ..
+            },
+        ) => {
+            effects::spend_materiel(ctx, seat, cost);
+            let id = ctx.state.pieces.add_structure(seat, structure, area);
+            ctx.emit(EventKind::StructurePurchased {
+                seat,
+                structure: id,
+                kind: structure,
+                area,
+                materiel: cost,
+                cache: false,
+            });
+            return None;
+        }
+        (Some(EventEffect::Shakedown { materiel }), Command::Execute) => {
+            effects::gain_materiel(ctx, seat, materiel);
+            let victims = shakedown_victims(ctx.state, seat);
+            return match victims.as_slice() {
+                [] => None,
+                [victim] => Some(Stage::Shakedown { victim: *victim }),
+                _ => Some(Stage::ShakedownPick),
+            };
+        }
+        (_, Command::MoveUnit { unit, to }) => {
+            effects::move_unit(ctx, unit, to);
+            return None;
         }
         (
             Some(EventEffect::PlaceBastion { cost }),
@@ -575,7 +772,14 @@ impl Step for EventStepFrame {
                     let count = usize::from(*count);
                     self.echo(ctx, count);
                 }
-                Stage::EchoChoose { .. } => return Flow::Await,
+                Stage::EchoChoose { .. } | Stage::ShakedownPick => return Flow::Await,
+                Stage::Shakedown { victim } => {
+                    if asset_options(ctx.state, *victim).is_empty() {
+                        self.stage = Stage::Shuffle;
+                        continue;
+                    }
+                    return Flow::Await;
+                }
                 Stage::Scheme { card } => {
                     let card = card.clone();
                     self.drawn.retain(|c| c != &card);
@@ -647,6 +851,20 @@ impl Step for EventStepFrame {
                     .map(|card| Command::ChooseEventCard { card: card.clone() })
                     .collect(),
             ),
+            Stage::ShakedownPick => (
+                DecisionKind::ChoosePlayer,
+                shakedown_victims(state, self.seat)
+                    .into_iter()
+                    .map(|seat| Command::ChoosePlayer { seat })
+                    .collect(),
+            ),
+            Stage::Shakedown { victim } => {
+                return vec![DecisionRequest {
+                    seat: *victim,
+                    kind: DecisionKind::LoseAsset { by: self.seat },
+                    options: asset_options(state, *victim),
+                }];
+            }
             Stage::Draw
             | Stage::StormReaction { .. }
             | Stage::Shop { .. }
@@ -688,6 +906,14 @@ impl Step for EventStepFrame {
                     card: card.clone(),
                 });
                 self.stage = Stage::Ability { card };
+            }
+            (Stage::ShakedownPick, Command::ChoosePlayer { seat: victim }) => {
+                self.stage = Stage::Shakedown { victim };
+            }
+            (Stage::Shakedown { victim }, Command::ChooseAsset { kind }) => {
+                let victim = *victim;
+                effects::lose_asset(ctx, victim, kind);
+                self.stage = Stage::Shuffle;
             }
             (_, command) => unreachable!("event step got {command:?}"),
         }

@@ -107,6 +107,9 @@ pub enum Command {
         cache: bool,
         /// Потратить кузню, чтобы снизить требование уровня командования на 1.
         forge_for_level: bool,
+        /// Сбросить замысел покупки: цена ниже на число своих жетонов подкрепления.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        scheme: bool,
     },
     BuyStructure {
         structure: StructureKind,
@@ -159,8 +162,32 @@ pub enum Command {
     DestroyOwn { target: Combatant },
     /// Выбрать отряд или жетон подкрепления противника в бою целью способности карты.
     TargetEnemy { target: Combatant },
-    /// Сбросить свою открытую карту со стола боя.
+    /// Сбросить открытую карту со стола боя; в способности выложить карту ради значков —
+    /// выложить эту карту с руки.
     DiscardCard { card: CombatCardId },
+    /// Позволить сопернику сбросить свою открытую карту: плата за отказ от его эффекта.
+    AllowDiscard,
+    /// Потерять свой кубик с этой гранью: требование карты соперника.
+    LoseDie { face: Face },
+    /// Выбрать грань кубика, который перебросит соперник.
+    RerollDie { face: Face },
+    /// Потратить свои кубики этих граней: плата за отряд по способности соперника.
+    PayDice { dice: Vec<Face> },
+    /// Выбрать игрока целью способности.
+    ChoosePlayer { seat: Seat },
+    /// Выбрать область целью способности.
+    ChooseArea { area: AreaId },
+    /// Получить кубик с этой гранью.
+    GainDie { face: Face },
+    /// Исполнить раскрытый приказ как приказ этого вида.
+    ExecuteAs { kind: OrderKind },
+    /// Переложить свой жетон приказа в стопке системы: `index` считается снизу стопки,
+    /// `top` — наверх, иначе вниз.
+    ShiftOrder {
+        system: SystemId,
+        index: u8,
+        top: bool,
+    },
     /// Купить боевое улучшение (или вернуть вынутую базовую карту) вместо двух копий карты
     /// `replace` в боевой колоде.
     BuyCombatUpgrade {
@@ -316,6 +343,12 @@ pub enum DecisionKind {
         card: CombatCardId,
         owner: Seat,
         effect: CardEffect,
+    },
+    /// Выбрать соперника целью способности.
+    ChoosePlayer,
+    /// Потерять жетон ресурса по выбору: способность игрока `by`.
+    LoseAsset {
+        by: Seat,
     },
 }
 

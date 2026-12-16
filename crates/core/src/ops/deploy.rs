@@ -37,6 +37,9 @@ pub(crate) struct DeployFrame {
     seat: Seat,
     system: SystemId,
     stage: Stage,
+    /// Постройка уже куплена: раньше отрядов, по способности.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    built: bool,
 }
 
 impl DeployFrame {
@@ -45,6 +48,7 @@ impl DeployFrame {
             seat,
             system,
             stage: Stage::Start,
+            built: false,
         }
     }
 }
@@ -88,7 +92,7 @@ pub(crate) fn unit_offers(
                 forge: unit.forge,
                 unavailable: None,
             };
-            let options = match unit_purchases(state, seat, system, unit) {
+            let options = match unit_purchases(content, state, seat, system, unit) {
                 Ok(options) => options,
                 Err(reason) => {
                     offer.unavailable = Some(reason);
@@ -102,6 +106,7 @@ pub(crate) fn unit_offers(
 
 /// Допустимые покупки одного отряда или причина, по которой их нет.
 fn unit_purchases(
+    content: &Content,
     state: &GameState,
     seat: Seat,
     system: SystemId,
@@ -110,19 +115,25 @@ fn unit_purchases(
     if state.pieces().figures_on_board(seat, &unit.id) >= usize::from(unit.figures) {
         return Err(Unavailable::NoFigures);
     }
-    let payments = payments(state, seat, unit)?;
+    let payments = payments(content, state, seat, unit)?;
     let areas = placement_areas(state, seat, system, unit.class);
     if areas.is_empty() {
         return Err(Unavailable::NoArea);
     }
     let mut options = Vec::new();
-    for (forge_for_level, cache) in payments {
+    for UnitPayment {
+        forge_for_level,
+        cache,
+        scheme,
+    } in payments
+    {
         for &area in &areas {
             options.push(Command::BuyUnit {
                 unit: unit.id.clone(),
                 area,
                 cache,
                 forge_for_level,
+                scheme,
             });
         }
     }
@@ -163,13 +174,35 @@ fn placement_areas(
         .collect()
 }
 
-/// Допустимые способы оплаты отряда: (кузня ради уровня, тайник). Если способа нет —
-/// почему.
-fn payments(
+/// Способ оплаты отряда.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct UnitPayment {
+    /// Кузня восполняет недостающий уровень командования.
+    pub forge_for_level: bool,
+    /// Тайник снижает цену.
+    pub cache: bool,
+    /// Замысел покупки снижает цену.
+    pub scheme: bool,
+}
+
+/// Скидка замысла покупки, если он в игре у игрока: по числу его жетонов подкрепления.
+pub(crate) fn scheme_discount(content: &Content, state: &GameState, seat: Seat) -> Option<u8> {
+    let card = state.player(seat).scheme.as_ref()?;
+    matches!(
+        content.event(card).effect,
+        Some(crate::content::EventEffect::CheapUnit)
+    )
+    .then(|| state.player(seat).assets.count(AssetKind::Reinforcement))
+    .filter(|&discount| discount > 0)
+}
+
+/// Допустимые способы оплаты отряда. Если способа нет — почему.
+pub(crate) fn payments(
+    content: &Content,
     state: &GameState,
     seat: Seat,
     unit: &UnitDef,
-) -> Result<Vec<(bool, bool)>, Unavailable> {
+) -> Result<Vec<UnitPayment>, Unavailable> {
     let player = state.player(seat);
     let level = state.pieces().command_level(seat);
     let requirement = modifiers::command_requirement(state, seat, unit);
@@ -185,12 +218,23 @@ fn payments(
     if forges > player.assets.count(AssetKind::Forge) {
         return Err(Unavailable::Forge);
     }
-    for cache in [false, true] {
-        if cache && (cost == 0 || player.assets.count(AssetKind::Cache) == 0) {
+    let discount = scheme_discount(content, state, seat);
+    for scheme in [false, true] {
+        if scheme && discount.is_none() {
             continue;
         }
-        if price(cost, cache) <= player.materiel.amount() {
-            result.push((forge_for_level, cache));
+        let cost = cost.saturating_sub(if scheme { discount.unwrap_or(0) } else { 0 });
+        for cache in [false, true] {
+            if cache && (cost == 0 || player.assets.count(AssetKind::Cache) == 0) {
+                continue;
+            }
+            if price(cost, cache) <= player.materiel.amount() {
+                result.push(UnitPayment {
+                    forge_for_level,
+                    cache,
+                    scheme,
+                });
+            }
         }
     }
     if result.is_empty() {
@@ -297,6 +341,17 @@ pub(crate) fn structure_options(
         .collect()
 }
 
+impl DeployFrame {
+    /// Постройки, которые способность разрешает купить раньше отрядов.
+    fn early_structures(&self, content: &Content, state: &GameState) -> Vec<Command> {
+        if self.built || !modifiers::allows(state, self.seat, modifiers::Rule::StructureBeforeUnits)
+        {
+            return Vec::new();
+        }
+        structure_options(content, state, self.seat, self.system)
+    }
+}
+
 impl Step for DeployFrame {
     fn run(&mut self, ctx: &mut Ctx<'_>) -> Flow {
         let (seat, system) = (self.seat, self.system);
@@ -314,15 +369,17 @@ impl Step for DeployFrame {
                     };
                 }
                 Stage::Units { remaining } => {
-                    if remaining > 0
-                        && !unit_options(ctx.content, ctx.state, seat, system).is_empty()
-                    {
+                    let units = remaining > 0
+                        && !unit_options(ctx.content, ctx.state, seat, system).is_empty();
+                    if units || !self.early_structures(ctx.content, ctx.state).is_empty() {
                         return Flow::Await;
                     }
                     self.stage = Stage::Structure;
                 }
                 Stage::Structure => {
-                    if !structure_options(ctx.content, ctx.state, seat, system).is_empty() {
+                    if !self.built
+                        && !structure_options(ctx.content, ctx.state, seat, system).is_empty()
+                    {
                         return Flow::Await;
                     }
                     self.stage = Stage::Finished;
@@ -339,13 +396,19 @@ impl Step for DeployFrame {
                 let (offers, options): (Vec<_>, Vec<_>) = unit_offers(content, state, seat, system)
                     .into_iter()
                     .unzip();
+                let mut options: Vec<Command> = if remaining > 0 {
+                    options.into_iter().flatten().collect()
+                } else {
+                    Vec::new()
+                };
+                options.extend(self.early_structures(content, state));
                 (
                     DecisionKind::DeployUnits {
                         system,
                         remaining,
                         offers,
                     },
-                    options.into_iter().flatten().collect(),
+                    options,
                 )
             }
             Stage::Structure => {
@@ -377,12 +440,29 @@ impl Step for DeployFrame {
                     area,
                     cache,
                     forge_for_level,
+                    scheme,
                 },
             ) => {
-                buy_unit(ctx, seat, &unit, area, cache, forge_for_level);
+                let payment = UnitPayment {
+                    forge_for_level,
+                    cache,
+                    scheme,
+                };
+                buy_unit(ctx, seat, &unit, area, payment);
                 self.stage = Stage::Units {
                     remaining: remaining - 1,
                 };
+            }
+            (
+                Stage::Units { .. },
+                Command::BuyStructure {
+                    structure,
+                    area,
+                    cache,
+                },
+            ) => {
+                buy_structure(ctx, seat, structure, area, cache);
+                self.built = true;
             }
             (Stage::Units { .. }, Command::Done) => self.stage = Stage::Structure,
             (
@@ -402,19 +482,32 @@ impl Step for DeployFrame {
     }
 }
 
-fn buy_unit(
+pub(crate) fn buy_unit(
     ctx: &mut Ctx<'_>,
     seat: Seat,
     unit: &str,
     area: AreaId,
-    cache: bool,
-    forge_for_level: bool,
+    payment: UnitPayment,
 ) {
+    let UnitPayment {
+        forge_for_level,
+        cache,
+        scheme,
+    } = payment;
     let def = ctx
         .faction(seat)
         .unit(unit)
         .expect("option names an own unit");
-    let materiel = price(modifiers::unit_cost(ctx.state, seat, def), cache);
+    let discount = if scheme {
+        scheme_discount(ctx.content, ctx.state, seat).unwrap_or(0)
+    } else {
+        0
+    };
+    let cost = modifiers::unit_cost(ctx.state, seat, def).saturating_sub(discount);
+    let materiel = price(cost, cache);
+    if scheme {
+        crate::abilities::discard_scheme(ctx, seat);
+    }
     let forge = u8::from(def.forge) + u8::from(forge_for_level);
     let class = def.class;
     let player = ctx.state.player_mut(seat);

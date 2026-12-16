@@ -117,7 +117,7 @@ pub fn event(board: &Board, session: &Session, kind: &EventKind) -> Option<Strin
         EventKind::DieConverted { seat, from, to } => {
             format!("  {} turns a die {from:?} -> {to:?}", who(*seat))
         }
-        EventKind::CombatTokenGained { seat, face } => {
+        EventKind::CombatTokenGained { seat, face, .. } => {
             format!("  {} gains a {face:?} token", who(*seat))
         }
         EventKind::CombatTokensLost { seat, face, count } => {
