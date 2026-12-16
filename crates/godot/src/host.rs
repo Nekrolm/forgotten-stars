@@ -433,6 +433,32 @@ mod tests {
         assert_eq!(resumed.human(), Seat(0));
     }
 
+    /// Сделать `answers` ответов человека (первый вариант), между ними ходят боты.
+    fn advance(host: &mut Host, answers: usize) {
+        for _ in 0..answers {
+            while serde_json::from_str::<Value>(&host.status()).unwrap()["bot_to_move"] == true {
+                host.step_bot();
+            }
+            if host.request() == "null" {
+                return;
+            }
+            host.submit_option(0);
+        }
+    }
+
+    #[test]
+    fn a_resumed_bot_of_every_level_plays_on_as_without_a_break() {
+        for level in BotKind::LEVELS {
+            let config = format!(r#"{{"seed": 12, "seats": ["human", "{level}"]}}"#);
+            let mut host = Host::start(content(), &config).unwrap();
+            advance(&mut host, 40);
+            let mut resumed = Host::resume(content(), &host.save()).unwrap();
+            advance(&mut host, 60);
+            advance(&mut resumed, 60);
+            assert_eq!(resumed.save(), host.save(), "{level}");
+        }
+    }
+
     #[test]
     fn the_human_restarts_an_order_after_moving() {
         // Человек исполняет приказы и в первом шаге перемещения или покупки делает
