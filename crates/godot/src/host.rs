@@ -1,0 +1,428 @@
+//! Сессия партии для клиента: всё, что мост делает, без единого типа Godot.
+//!
+//! Клиент обменивается с мостом строками JSON. Здесь эти строки разбираются и собираются,
+//! поэтому протокол проверяется обычными тестами Rust без запуска Godot. Класс
+//! `StarsSession` в `lib.rs` только передаёт строки сюда и обратно.
+//!
+//! Клиент сидит на одном месте (место человека) и получает только то, что видит это место:
+//! вид партии, свой запрос решения и свои события. Полного состояния клиент не получает
+//! никогда, а ход бота виден ему только через события, без самой команды бота: в команде
+//! может быть скрытое, например вид положенного приказа.
+
+use std::sync::Arc;
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use stars_ai::BotKind;
+use stars_core::content::Content;
+use stars_core::event::Event;
+use stars_core::player::Seat;
+use stars_core::session::{Controller, Progress, SaveGame, Session};
+use stars_core::{Command, GameConfig, Pending, RuleFlags};
+
+/// Раскладка по умолчанию: пока в игре только готовая дуэль.
+pub const DEFAULT_SETUP: &str = "duel";
+
+/// Кто сидит на месте: человек за этим клиентом или бот заданного вида.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SeatKind {
+    Human,
+    Bot(BotKind),
+}
+
+impl SeatKind {
+    fn parse(text: &str) -> Result<Self, String> {
+        match text {
+            "human" => Ok(SeatKind::Human),
+            other => other.parse().map(SeatKind::Bot),
+        }
+    }
+
+    fn name(self) -> String {
+        match self {
+            SeatKind::Human => "human".into(),
+            SeatKind::Bot(kind) => kind.to_string(),
+        }
+    }
+}
+
+/// Настройки новой партии от клиента.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NewGame {
+    seed: u64,
+    #[serde(default)]
+    setup: Option<String>,
+    /// Фракции по местам. По умолчанию — фракции раскладки в её порядке.
+    #[serde(default)]
+    factions: Option<Vec<String>>,
+    /// Кто на каждом месте: `human`, `random` или `aggressive`. Человек ровно один.
+    seats: Vec<String>,
+    #[serde(default)]
+    first_player: Option<u8>,
+}
+
+/// Сохранение клиента: сохранение партии из ядра и кто сидел на местах.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct ClientSave {
+    seats: Vec<String>,
+    game: SaveGame,
+}
+
+/// Партия, которую ведёт клиент.
+#[derive(Debug)]
+pub struct Host {
+    session: Session,
+    seats: Vec<SeatKind>,
+    human: Seat,
+}
+
+fn parse_seats(names: &[String]) -> Result<(Vec<SeatKind>, Seat), String> {
+    let seats = names
+        .iter()
+        .map(|name| SeatKind::parse(name))
+        .collect::<Result<Vec<_>, _>>()?;
+    let humans: Vec<usize> = seats
+        .iter()
+        .enumerate()
+        .filter(|(_, kind)| **kind == SeatKind::Human)
+        .map(|(index, _)| index)
+        .collect();
+    let [human] = humans.as_slice() else {
+        return Err(format!(
+            "exactly one seat must be human, got {}",
+            humans.len()
+        ));
+    };
+    let human = Seat(u8::try_from(*human).map_err(|_| "too many seats")?);
+    Ok((seats, human))
+}
+
+fn controllers(seats: &[SeatKind], seed: u64) -> Vec<Controller> {
+    seats
+        .iter()
+        .enumerate()
+        .map(|(index, kind)| match kind {
+            SeatKind::Human => Controller::External,
+            SeatKind::Bot(bot) => {
+                Controller::Agent(bot.create(seed, u8::try_from(index).expect("few seats")))
+            }
+        })
+        .collect()
+}
+
+fn to_json<T: Serialize>(value: &T) -> String {
+    serde_json::to_string(value).expect("protocol values always serialize")
+}
+
+/// Ответ об ошибке в общем виде: `{"ok": false, "error": {"kind": ..., "message": ...}}`.
+pub fn error_json(kind: &str, message: &str) -> String {
+    to_json(&json!({"ok": false, "error": {"kind": kind, "message": message}}))
+}
+
+impl Host {
+    /// Начать партию по настройкам клиента.
+    pub fn start(content: Arc<Content>, config_json: &str) -> Result<Self, String> {
+        let config: NewGame = serde_json::from_str(config_json).map_err(|e| e.to_string())?;
+        let setup = config.setup.unwrap_or_else(|| DEFAULT_SETUP.to_owned());
+        let factions = match config.factions {
+            Some(factions) => factions,
+            None => content
+                .setup(&setup)
+                .ok_or_else(|| format!("unknown setup `{setup}`"))?
+                .factions
+                .clone(),
+        };
+        let (seats, human) = parse_seats(&config.seats)?;
+        let game_config = GameConfig {
+            seed: config.seed,
+            setup,
+            factions,
+            first_player: config.first_player.map(Seat),
+            rules: RuleFlags::default(),
+        };
+        let session = Session::start(content, game_config, controllers(&seats, config.seed))
+            .map_err(|e| e.to_string())?;
+        Ok(Self {
+            session,
+            seats,
+            human,
+        })
+    }
+
+    /// Продолжить партию из сохранения клиента ([`Host::save`]).
+    pub fn resume(content: Arc<Content>, save_json: &str) -> Result<Self, String> {
+        let save: ClientSave = serde_json::from_str(save_json).map_err(|e| e.to_string())?;
+        let (seats, human) = parse_seats(&save.seats)?;
+        let session = Session::resume(
+            content,
+            &save.game,
+            controllers(&seats, save.game.config.seed),
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(Self {
+            session,
+            seats,
+            human,
+        })
+    }
+
+    pub fn human(&self) -> Seat {
+        self.human
+    }
+
+    /// Вид партии глазами человека.
+    pub fn view(&self) -> String {
+        to_json(&self.session.view(self.human))
+    }
+
+    /// Запрос решения к человеку или `null`.
+    pub fn request(&self) -> String {
+        to_json(&self.session.request(self.human))
+    }
+
+    /// Ждёт ли ядро ответа от какого-нибудь бота.
+    fn bot_to_move(&self) -> bool {
+        self.session
+            .game()
+            .pending()
+            .requests()
+            .iter()
+            .any(|request| matches!(self.seats.get(request.seat.index()), Some(SeatKind::Bot(_))))
+    }
+
+    /// Короткая сводка для цикла клиента: окончена ли партия, ждут ли человека или бота.
+    pub fn status(&self) -> String {
+        to_json(&json!({
+            "finished": self.session.is_finished(),
+            "human_to_move": self.session.request(self.human).is_some(),
+            "bot_to_move": self.bot_to_move(),
+            "human": self.human,
+        }))
+    }
+
+    fn take_human_events(&mut self) -> Vec<Event> {
+        self.session.take_events(self.human)
+    }
+
+    /// Забрать накопленные события, видимые человеку.
+    pub fn take_events(&mut self) -> String {
+        let events = self.take_human_events();
+        to_json(&events)
+    }
+
+    /// Ответ человека. Команду клиент берёт из вариантов запроса как есть.
+    pub fn submit(&mut self, command_json: &str) -> String {
+        let command: Command = match serde_json::from_str(command_json) {
+            Ok(command) => command,
+            Err(error) => return error_json("parse", &error.to_string()),
+        };
+        match self.session.submit(self.human, command) {
+            Ok(_) => {
+                let events = self.take_human_events();
+                to_json(&json!({"ok": true, "events": events}))
+            }
+            Err(error) => to_json(&json!({
+                "ok": false,
+                "error": {"kind": "rule", "message": error.to_string(), "rule": error},
+            })),
+        }
+    }
+
+    /// Ответ человека вариантом его текущего запроса по номеру в `options`. Клиенту
+    /// не нужно собирать команду: номер варианта однозначно её задаёт.
+    pub fn submit_option(&mut self, index: usize) -> String {
+        let Some(request) = self.session.request(self.human) else {
+            return error_json("no_decision", "no decision is expected from the human");
+        };
+        let Some(command) = request.options.get(index) else {
+            return error_json(
+                "index",
+                &format!("option {index} of {}", request.options.len()),
+            );
+        };
+        let command = serde_json::to_string(command).expect("commands serialize");
+        self.submit(&command)
+    }
+
+    /// Дать ответить одному боту. События — только видимые человеку; команда бота
+    /// не возвращается.
+    pub fn step_bot(&mut self) -> String {
+        if !self.bot_to_move() {
+            return match self.session.game().pending() {
+                Pending::GameOver => to_json(&json!({"progress": "game_over"})),
+                Pending::Decisions(requests) => {
+                    let seats: Vec<Seat> = requests.iter().map(|r| r.seat).collect();
+                    to_json(&json!({"progress": "waiting", "seats": seats}))
+                }
+            };
+        }
+        match self.session.step() {
+            Ok(Progress::Applied { seat, .. }) => {
+                let events = self.take_human_events();
+                to_json(&json!({"progress": "applied", "seat": seat, "events": events}))
+            }
+            Ok(Progress::WaitingForExternal(seats)) => {
+                to_json(&json!({"progress": "waiting", "seats": seats}))
+            }
+            Ok(Progress::GameOver) => to_json(&json!({"progress": "game_over"})),
+            Err(error) => to_json(&json!({"progress": "error", "message": error.to_string()})),
+        }
+    }
+
+    /// Сохранение клиента: места и сохранение партии.
+    pub fn save(&self) -> String {
+        to_json(&ClientSave {
+            seats: self.seats.iter().map(|kind| kind.name()).collect(),
+            game: self.session.save(),
+        })
+    }
+}
+
+/// Данные игры, нужные клиенту для показа: фракции с отрядами и постройками, боевые карты,
+/// карты событий, раскладки. Геометрия поля приходит в виде партии (`board`).
+pub fn content_json(content: &Content) -> String {
+    let setups: Vec<Value> = content
+        .setups()
+        .iter()
+        .map(|setup| json!({"id": setup.id, "factions": setup.factions}))
+        .collect();
+    to_json(&json!({
+        "core_version": stars_core::VERSION,
+        "factions": content.factions(),
+        "combat_cards": content.combat_cards().cards(),
+        "event_cards": content.events().cards(),
+        "setups": setups,
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use stars_core::DecisionRequest;
+    use stars_core::view::GameView;
+
+    fn content() -> Arc<Content> {
+        Arc::new(Content::builtin().unwrap())
+    }
+
+    fn host(seed: u64) -> Host {
+        Host::start(
+            content(),
+            &format!(r#"{{"seed": {seed}, "seats": ["human", "random"]}}"#),
+        )
+        .unwrap()
+    }
+
+    /// Сыграть партию до конца: человек выбирает первый вариант. Возвращает число ответов
+    /// человека и все полученные клиентом события.
+    fn play_out(host: &mut Host) -> (usize, Vec<Value>) {
+        let mut answers = 0;
+        let mut events: Vec<Value> = serde_json::from_str(&host.take_events()).unwrap();
+        for _ in 0..20_000 {
+            let status: Value = serde_json::from_str(&host.status()).unwrap();
+            if status["finished"] == true {
+                return (answers, events);
+            }
+            if status["bot_to_move"] == true {
+                let step: Value = serde_json::from_str(&host.step_bot()).unwrap();
+                assert_eq!(step["progress"], "applied", "{step}");
+                events.extend(step["events"].as_array().unwrap().iter().cloned());
+                continue;
+            }
+            let request: DecisionRequest = serde_json::from_str(&host.request()).unwrap();
+            let last = request.options.len() - 1;
+            let answer: Value = serde_json::from_str(&host.submit_option(last)).unwrap();
+            assert_eq!(answer["ok"], true, "{answer}");
+            events.extend(answer["events"].as_array().unwrap().iter().cloned());
+            answers += 1;
+        }
+        panic!("the game did not end");
+    }
+
+    #[test]
+    fn a_human_plays_a_game_to_the_end_through_json() {
+        let mut host = host(5);
+        let (answers, events) = play_out(&mut host);
+        assert!(answers > 10);
+        assert_eq!(events.first().unwrap()["event"], "game_started");
+        assert_eq!(events.last().unwrap()["event"], "game_ended");
+        let view: GameView = serde_json::from_str(&host.view()).unwrap();
+        assert!(view.finished);
+        assert!(view.result.is_some());
+        assert_eq!(host.request(), "null");
+        let step: Value = serde_json::from_str(&host.step_bot()).unwrap();
+        assert_eq!(step["progress"], "game_over");
+    }
+
+    #[test]
+    fn the_client_never_sees_the_other_seats_private_events() {
+        let mut host = host(9);
+        let (_, events) = play_out(&mut host);
+        for event in &events {
+            let visibility = &event["visibility"];
+            assert!(
+                visibility["to"] == "public" || visibility["seat"] == 0,
+                "{event}"
+            );
+        }
+        // Свои личные события доходят.
+        assert!(events.iter().any(|e| e["event"] == "own_order_placed"));
+    }
+
+    #[test]
+    fn illegal_and_malformed_commands_are_rejected_without_changing_the_game() {
+        let mut host = host(2);
+        let before = host.save();
+        let rule: Value = serde_json::from_str(&host.submit(r#"{"command":"defer"}"#)).unwrap();
+        assert_eq!(rule["ok"], false);
+        assert_eq!(rule["error"]["kind"], "rule");
+        let parse: Value = serde_json::from_str(&host.submit("{not json")).unwrap();
+        assert_eq!(parse["error"]["kind"], "parse");
+        let index: Value = serde_json::from_str(&host.submit_option(10_000)).unwrap();
+        assert_eq!(index["error"]["kind"], "index");
+        assert_eq!(host.save(), before);
+    }
+
+    #[test]
+    fn a_saved_game_resumes_at_the_same_decision() {
+        let mut host = host(3);
+        for _ in 0..3 {
+            while serde_json::from_str::<Value>(&host.status()).unwrap()["bot_to_move"] == true {
+                host.step_bot();
+            }
+            let request: DecisionRequest = serde_json::from_str(&host.request()).unwrap();
+            let option = serde_json::to_string(&request.options[0]).unwrap();
+            host.submit(&option);
+        }
+        let save = host.save();
+        let resumed = Host::resume(content(), &save).unwrap();
+        assert_eq!(resumed.view(), host.view());
+        assert_eq!(resumed.request(), host.request());
+        assert_eq!(resumed.human(), Seat(0));
+    }
+
+    #[test]
+    fn seats_must_have_exactly_one_human() {
+        for seats in [r#"["random","random"]"#, r#"["human","human"]"#] {
+            let config = format!(r#"{{"seed": 1, "seats": {seats}}}"#);
+            assert!(Host::start(content(), &config).is_err());
+        }
+        let unknown = r#"{"seed": 1, "seats": ["human", "clever"]}"#;
+        assert!(Host::start(content(), unknown).is_err());
+        let second = r#"{"seed": 1, "seats": ["aggressive", "human"], "first_player": 1}"#;
+        let host = Host::start(content(), second).unwrap();
+        assert_eq!(host.human(), Seat(1));
+        let status: Value = serde_json::from_str(&host.status()).unwrap();
+        assert_eq!(status["human_to_move"], true);
+    }
+
+    #[test]
+    fn content_lists_factions_cards_and_setups() {
+        let content: Value = serde_json::from_str(&content_json(&self::content())).unwrap();
+        assert!(content["factions"].as_array().unwrap().len() >= 2);
+        assert!(!content["combat_cards"].as_array().unwrap().is_empty());
+        assert!(!content["event_cards"].as_array().unwrap().is_empty());
+        assert_eq!(content["setups"][0]["id"], DEFAULT_SETUP);
+    }
+}
