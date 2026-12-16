@@ -36,8 +36,33 @@ godot_test() {
     fi
 }
 
+# Стартовая сцена в свежем клоне: без кэша классов и без библиотеки расширения она
+# должна разобраться без ошибок и написать, что запустить (`tools/run.sh`).
+echo "== Godot: стартовая сцена без импорта"
+bare=$(mktemp -d)
+mkdir -p "$bare/scenes/ui" "$bare/scripts"
+cp game/project.godot game/icon.png game/icon.png.import "$bare/"
+cp game/scenes/boot.tscn "$bare/scenes/"
+cp game/scenes/ui/theme.tres "$bare/scenes/ui/"
+cp game/scripts/boot.gd "$bare/scripts/"
+status=0
+output=$(timeout 60 "$GODOT" --headless --path "$bare" --quit-after 300 2>&1) || status=$?
+rm -rf "$bare"
+if [[ $status -eq 0 ]] || grep -q 'SCRIPT ERROR' <<<"$output" || ! grep -q 'tools/run.sh' <<<"$output"; then
+    echo "$output"
+    echo "FAILED: res://scenes/boot.tscn without an imported project"
+    exit 1
+fi
+
 echo "== Godot: импорт и тесты без графики"
 tools/godot-import.sh
+# Главная сцена проекта (`boot.tscn`) после импорта открывает меню без ошибок.
+output=$(timeout 60 "$GODOT" --headless --path game --quit-after 120 2>&1) || { echo "$output"; echo "FAILED: main scene"; exit 1; }
+if grep -q '^ERROR\|SCRIPT ERROR\|not built yet' <<<"$output"; then
+    echo "$output"
+    echo "FAILED: main scene"
+    exit 1
+fi
 godot_test res://tests/smoke.gd
 godot_test res://tests/asset_conventions.gd
 godot_test res://tests/cards.gd

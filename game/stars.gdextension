@@ -8,7 +8,10 @@ reloadable = true
 ; (`tools/release.sh`): Windows собирается кросс-компиляцией с Linux (цель
 ; x86_64-pc-windows-gnu), macOS не собиралась и не проверялась. Экспорт кладёт библиотеку
 ; рядом с исполняемым файлом игры, там её и находит выпущенная игра.
+; Если файла нет (расширение не собрано), Godot пишет «Can't open dynamic library», а
+; стартовая сцена `scenes/boot.tscn` показывает, что запустить: `tools/run.sh`.
 linux.debug.x86_64 = "res://../target/debug/libstars_godot.so"
+linux.debug.arm64 = "res://../target/debug/libstars_godot.so"
 linux.release.x86_64 = "res://../target/release/libstars_godot.so"
 windows.debug.x86_64 = "res://../target/debug/stars_godot.dll"
 windows.release.x86_64 = "res://../target/x86_64-pc-windows-gnu/release/stars_godot.dll"
