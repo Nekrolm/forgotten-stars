@@ -992,7 +992,8 @@ func frame_rect(rect: AABB) -> void:
 	if camera == null or not camera.is_inside_tree():
 		return
 	rig.extend_bounds(rect)
-	var screen := get_viewport().get_visible_rect().grow(-60.0)
+	# Верхняя полоса и нижние панели закрывают края экрана: поле должно поместиться между ними.
+	var screen := get_viewport().get_visible_rect().grow_individual(-60.0, -70.0, -60.0, -230.0)
 	var corners := [rect.position, rect.position + Vector3(rect.size.x, 0, 0),
 		rect.position + Vector3(0, 0, rect.size.z), rect.end]
 	var visible_all := true
@@ -1001,7 +1002,8 @@ func frame_rect(rect: AABB) -> void:
 			visible_all = false
 			break
 	if not visible_all:
-		rig.focus(rect.get_center(), maxf(rig.distance_for(rect), 30.0))
+		# Точка взгляда чуть южнее центра: поле поднимается над нижними панелями.
+		rig.focus(rect.get_center() + Vector3(0, 0, rect.size.z * 0.1), maxf(rig.distance_for(rect), 30.0))
 
 
 ## Прямоугольник поля из клеток (систем и пустых клеток), в метрах карты.
@@ -1069,6 +1071,21 @@ func float_text(point: Vector3, text: String, color: Color, duration := 1.4) -> 
 	tween.tween_property(label, "position:y", label.position.y + 2.0, duration)
 	tween.tween_property(label, "modulate:a", 0.0, duration).set_delay(duration * 0.4)
 	tween.chain().tween_callback(label.queue_free)
+
+
+## Если ни одна из точек не видна, навести камеру на все сразу.
+func reveal_points(points: Array) -> void:
+	var camera := rig.camera
+	if points.is_empty() or camera == null or not camera.is_inside_tree():
+		return
+	var screen := get_viewport().get_visible_rect().grow_individual(-60.0, -70.0, -60.0, -230.0)
+	var rect := AABB(points[0], Vector3.ZERO)
+	for point: Vector3 in points:
+		if not camera.is_position_behind(point) and screen.has_point(camera.unproject_position(point)):
+			return
+		rect = rect.expand(point)
+	rect = rect.grow(TILE / 4)
+	rig.focus(rect.get_center(), maxf(rig.distance_for(rect), rig.distance))
 
 
 ## Навести камеру на точку, только если её сейчас не видно: камера не прыгает зря.

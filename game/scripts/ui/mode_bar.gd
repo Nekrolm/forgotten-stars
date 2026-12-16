@@ -17,6 +17,8 @@ var reserve_left := 0.0
 var reserve_right := 0.0
 ## Отступ снизу: в бою полоса встаёт над рукой карт.
 var bottom_margin := BOTTOM_MARGIN
+## Отступ снизу, если полоса не помещается между краями: тогда она встаёт над панелями.
+var raised_margin := BOTTOM_MARGIN
 
 @onready var _title: Label = %Title
 @onready var _info: Label = %Info
@@ -135,7 +137,13 @@ static func style_toggle(button: BaseButton) -> void:
 	style.set_border_width_all(2)
 	style.border_color = SELECTED_COLOR
 	style.set_corner_radius_all(3)
-	style.set_content_margin_all(6)
+	# Поля как у обычной кнопки: выбранная кнопка не шире обычной и не обрезает текст.
+	var normal := button.get_theme_stylebox("normal")
+	if normal != null:
+		for side in [SIDE_LEFT, SIDE_TOP, SIDE_RIGHT, SIDE_BOTTOM]:
+			style.set_content_margin(side, maxf(normal.get_margin(side), 2.0))
+	else:
+		style.set_content_margin_all(6)
 	button.add_theme_stylebox_override("pressed", style)
 	button.add_theme_stylebox_override("hover_pressed", style)
 	button.add_theme_color_override("font_pressed_color", SELECTED_COLOR)
@@ -153,10 +161,12 @@ func _fit() -> void:
 	var screen := get_viewport().get_visible_rect().size
 	var left := reserve_left
 	var right := screen.x - reserve_right
+	var margin := bottom_margin
 	if right - left < size.x:
 		left = 0.0
 		right = screen.x
-	position = Vector2(roundf(left + (right - left - size.x) / 2.0), screen.y - size.y - bottom_margin)
+		margin = maxf(bottom_margin, raised_margin)
+	position = Vector2(roundf(left + (right - left - size.x) / 2.0), maxf(screen.y - size.y - margin, 56.0))
 
 
 ## Обновить положение после смены занятых краёв.

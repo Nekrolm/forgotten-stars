@@ -110,6 +110,12 @@ func _reserve_bar_space() -> void:
 	mode_bar.reserve_left = left
 	mode_bar.reserve_right = right
 	mode_bar.bottom_margin = ModeBar.BOTTOM_MARGIN
+	var height := get_viewport().get_visible_rect().size.y
+	var top := height
+	for panel: Control in [_player_panel, _log_panel]:
+		if panel.visible:
+			top = minf(top, panel.get_rect().position.y)
+	mode_bar.raised_margin = height - top + 8.0
 	if combat_hud.is_open():
 		combat_hud.reserve_left = 12.0
 		combat_hud.reserve_right = right

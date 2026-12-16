@@ -17,7 +17,7 @@ signal zoom_changed(distance: float)
 signal right_clicked
 
 @export var min_distance := 3.0
-@export var max_distance := 110.0
+@export var max_distance := 130.0
 @export var min_pitch := 20.0
 @export var max_pitch := 85.0
 @export var rotate_speed := 0.3

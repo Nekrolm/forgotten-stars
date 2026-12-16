@@ -82,6 +82,7 @@ func show_targets() -> void:
 		_picked = ""
 	_open_stage_map(keys)
 	_highlight(keys)
+	_reveal(keys)
 	_add_plain_buttons()
 	_add_sub_choice()
 
@@ -200,6 +201,24 @@ func _highlight(keys: Array) -> void:
 			var side := _dice_side(faces)
 			if side >= 0:
 				ctx.stage.tray.highlight(side, faces)
+
+
+## Вне боя: если ни одной цели не видно, камера переезжает так, чтобы они попали в кадр.
+func _reveal(keys: Array) -> void:
+	if ctx.stage.is_active():
+		return
+	var points := []
+	for key: String in keys:
+		match _kind(key):
+			"unit":
+				var area := unit_area(_id(key))
+				if area >= 0:
+					points.append(ctx.map.area_center(area))
+			"area":
+				points.append(ctx.map.area_center(_id(key)))
+			"system":
+				points.append(ctx.map.system_center(_id(key)))
+	ctx.map.reveal_points(points)
 
 
 ## Жетон подкрепления: `[место, номер]`. Место ищется по жетонам на постановке.

@@ -34,7 +34,11 @@ static func make(card_id: String, names: Names, compact := false) -> SchemeChip:
 	title.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	title.text = names.event_card(card_id)
-	title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	if compact:
+		# В узкой панели игрока длинное название обрезается, полное — в подсказке.
+		title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		title.custom_minimum_size = Vector2(minf(title.get_theme_font("font").get_string_size(
+			title.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 2.0, 150.0), 0)
 	title.add_theme_font_size_override("font_size", 12 if compact else 14)
 	title.add_theme_color_override("font_color", Color(0.92, 0.88, 1.0))
 	row.add_child(title)
