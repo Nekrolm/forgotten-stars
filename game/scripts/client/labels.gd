@@ -46,6 +46,8 @@ func decision_title(request: Dictionary) -> String:
 				params["effect"] = effect(value)
 			"upgrade":
 				params["upgrade"] = names.order_upgrade(String(value))
+			"by":
+				params["who"] = names.seat(int(value))
 			"seat", "options", "decision":
 				pass
 			_:
@@ -171,8 +173,22 @@ func option_label(option: Dictionary, request: Dictionary, view: Dictionary) -> 
 				else str(index + 1)
 		"convert_die":
 			p["face"] = names.face(String(option["from"]))
-		"spend_die":
+		"spend_die", "lose_die", "reroll_die", "gain_die":
 			p["face"] = names.face(String(option["face"]))
+		"pay_dice":
+			var faces: Array[String] = []
+			for face: String in option["dice"]:
+				faces.append(names.face(face))
+			p["dice"] = ", ".join(faces)
+		"choose_player":
+			p["who"] = names.seat(int(option["seat"]))
+		"choose_area":
+			p["area"] = names.area(int(option["area"]))
+		"execute_as":
+			p["order"] = names.order(String(option["kind"]))
+		"shift_order":
+			p["system"] = names.system(int(option["system"]))
+			p["place"] = tr("ui.stack_top") if option["top"] else tr("ui.stack_bottom")
 		"done":
 			match String(request.get("decision", "")):
 				"orbital_strike":
@@ -187,6 +203,8 @@ func option_label(option: Dictionary, request: Dictionary, view: Dictionary) -> 
 		extras.append(tr("ui.cache_discount"))
 	if option.get("forge_for_level", false):
 		extras.append(tr("ui.forge_for_level"))
+	if option.get("scheme", false):
+		extras.append(tr("ui.scheme_discount"))
 	if not extras.is_empty():
 		text += " (" + ", ".join(extras) + ")"
 	return text
@@ -393,6 +411,13 @@ func event_params(event: Dictionary) -> Dictionary:
 			p["who"] = names.seat(int(event["winner"]))
 		"structure_captured":
 			p["who"] = names.seat(int(event["to"]))
+		"combat_icons_borrowed":
+			p["to"] = names.seat(int(event["to"]))
+		"units_withdrawn":
+			p["from"] = names.area(int(event["from"]))
+			p["to"] = names.area(int(event["to"]))
+		"order_shifted":
+			p["place"] = tr("ui.stack_top") if event["top"] else tr("ui.stack_bottom")
 		"die_rerolled", "die_converted":
 			p["from"] = names.face(String(event["from"]))
 			p["to"] = names.face(String(event["to"]))
