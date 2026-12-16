@@ -5,8 +5,8 @@
 # Godot
 .godot/
 *.translation
-export_presets.cfg
 /build/
+/dist/
 /game/bin/
 
 # Материалы оригинальной игры (PDF правил, сканы, выгрузки модов) в репозиторий не кладём

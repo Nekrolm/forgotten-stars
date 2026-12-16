@@ -4,9 +4,13 @@ compatibility_minimum = 4.7
 reloadable = true
 
 [libraries]
+; Отладочные пути — для запуска из редактора и `godot --path game`. Выпускные — для экспорта
+; (`tools/release.sh`): Windows собирается кросс-компиляцией с Linux (цель
+; x86_64-pc-windows-gnu), macOS не собиралась и не проверялась. Экспорт кладёт библиотеку
+; рядом с исполняемым файлом игры, там её и находит выпущенная игра.
 linux.debug.x86_64 = "res://../target/debug/libstars_godot.so"
 linux.release.x86_64 = "res://../target/release/libstars_godot.so"
 windows.debug.x86_64 = "res://../target/debug/stars_godot.dll"
-windows.release.x86_64 = "res://../target/release/stars_godot.dll"
+windows.release.x86_64 = "res://../target/x86_64-pc-windows-gnu/release/stars_godot.dll"
 macos.debug = "res://../target/debug/libstars_godot.dylib"
 macos.release = "res://../target/release/libstars_godot.dylib"
