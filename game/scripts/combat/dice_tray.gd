@@ -9,9 +9,10 @@ extends Node3D
 ## как в [constant LAYOUT] (направление в осях модели → грань: +Y, +X, −Z — атака,
 ## −Y, −X — защита, +Z — боевой дух; таблица в `docs/client.md`), начало координат —
 ## центр кубика; ребро модели (узел `Anchor_Scale`, иначе габарит) приводится к
-## [constant DIE_SIZE]. Без модели
-## кубик — скруглённый куб со значками граней
-## (атака — треугольник, защита — квадрат, дух — круг; цвета [constant FaceIcon.COLORS]).
+## [constant DIE_SIZE]. Знак каждой грани стоит так, чтобы после [method face_rotation]
+## он был прямым для камеры со стороны +Z лотка: верх знака в осях модели — по
+## [method symbol_up]. Без модели кубик — скруглённый куб со значками граней (атака — меч,
+## защита — щит, дух — птица, [FaceShapes]; цвета [constant FaceIcon.COLORS]).
 ## Боевые жетоны — фишки `Chips_<side>/Chip_<грань>_<n>` у внешнего края половины.
 ##
 ## Лоток живёт в своих единицах (ребро кубика 0,46); арена увеличивает его целиком.
@@ -27,6 +28,9 @@ const LAYOUT := {
 }
 const FACES := ["offence", "defence", "morale"]
 const BODY_COLOR := Color(0.13, 0.14, 0.19)
+## Доля картинки значка грани, которую занимает силуэт, и ширина светлой кромки в точках.
+const FACE_FILL := 0.8
+const FACE_RIM := 2.5
 const HIGHLIGHT_COLOR := Color(1.0, 0.85, 0.3)
 
 static var _body_mesh: ArrayMesh
@@ -380,9 +384,9 @@ static func build_body() -> Node3D:
 		quad.size = Vector2.ONE * DIE_SIZE * 0.82
 		icon.mesh = quad
 		icon.material_override = face_material(face)
-		# Плоскость смотрит наружу грани (её +Z — по направлению грани).
-		var up := Vector3.UP if absf(direction.y) < 0.9 else Vector3.FORWARD
-		icon.basis = Basis.looking_at(-direction, up)
+		# Плоскость смотрит наружу грани (её +Z — по направлению грани), верх картинки —
+		# по [method symbol_up], как у модели художника.
+		icon.basis = Basis.looking_at(-direction, symbol_up(direction))
 		icon.position = direction * (DIE_SIZE / 2.0 + 0.003)
 		root.add_child(icon)
 	return root
@@ -446,25 +450,25 @@ static func face_material(face: String) -> StandardMaterial3D:
 	return material
 
 
-## Картинка значка грани 128×128: цветная фигура со светлой кромкой на прозрачном фоне.
+## Картинка значка грани 128×128: цветной силуэт из [constant FaceShapes.POLYGONS] (меч,
+## щит, птица) со светлой кромкой на прозрачном фоне.
 static func face_texture(face: String) -> ImageTexture:
 	if _face_textures.has(face):
 		return _face_textures[face]
 	var size := 128
+	var coverage := _face_coverage(face, size)
+	var depth := _inner_distance(coverage, size)
 	var image := Image.create(size, size, false, Image.FORMAT_RGBA8)
 	var color: Color = FaceIcon.COLORS.get(face, Color.WHITE)
 	var rim := color.lightened(0.55)
 	for y in size:
 		for x in size:
-			var p := (Vector2(x, y) + Vector2(0.5, 0.5)) / size * 2.0 - Vector2.ONE
-			var d := _shape_distance(face, p)
-			# d < 0 — внутри фигуры; кромка шириной 0,09.
-			var alpha := clampf(0.5 - d * size * 0.5, 0.0, 1.0)
+			var alpha: float = coverage[y * size + x]
 			if alpha <= 0.0:
 				image.set_pixel(x, y, Color(0, 0, 0, 0))
 				continue
-			var inner := clampf(0.5 - (d + 0.09) * size * 0.5, 0.0, 1.0)
-			var pixel := rim.lerp(color, inner)
+			# Кромка шириной около трёх точек: дальше от края — цвет грани.
+			var pixel := rim.lerp(color, clampf(depth[y * size + x] - FACE_RIM, 0.0, 1.0))
 			pixel.a = alpha
 			image.set_pixel(x, y, pixel)
 	var texture := ImageTexture.create_from_image(image)
@@ -472,25 +476,70 @@ static func face_texture(face: String) -> ImageTexture:
 	return texture
 
 
-## Расстояние со знаком до фигуры значка (в долях половины картинки).
-static func _shape_distance(face: String, p: Vector2) -> float:
-	match face:
-		"offence":
-			# Треугольник вершиной вверх (ось Y картинки — вниз).
-			var a := Vector2(0, -0.7)
-			var b := Vector2(0.72, 0.52)
-			var c := Vector2(-0.72, 0.52)
-			return maxf(maxf(_edge(p, a, b), _edge(p, b, c)), _edge(p, c, a))
-		"defence":
-			var q := Vector2(absf(p.x), absf(p.y)) - Vector2(0.58, 0.58)
-			return maxf(q.x, q.y)
-		_:
-			return p.length() - 0.62
+## Доля каждой точки картинки, покрытая силуэтом (4×4 замера на точку, построчная заливка
+## по правилу чётности). Силуэт занимает [constant FACE_FILL] картинки, по центру.
+static func _face_coverage(face: String, size: int) -> PackedFloat32Array:
+	var coverage := PackedFloat32Array()
+	coverage.resize(size * size)
+	var polygons: Array = FaceShapes.POLYGONS.get(face, [])
+	var scale := size * FACE_FILL
+	var offset := size * (1.0 - FACE_FILL) / 2.0
+	var edges: Array = []
+	for polygon: Array in polygons:
+		for i in polygon.size():
+			edges.append([(polygon[i] as Vector2) * scale + Vector2.ONE * offset,
+				(polygon[(i + 1) % polygon.size()] as Vector2) * scale + Vector2.ONE * offset])
+	const SUB := 4
+	var weight := 1.0 / (SUB * SUB)
+	for row in size * SUB:
+		var y := (row + 0.5) / SUB
+		var crossings: Array = []
+		for edge: Array in edges:
+			var a: Vector2 = edge[0]
+			var b: Vector2 = edge[1]
+			if (a.y <= y) != (b.y <= y):
+				crossings.append(a.x + (y - a.y) / (b.y - a.y) * (b.x - a.x))
+		crossings.sort()
+		var line := (row / SUB) * size
+		for k in range(0, crossings.size() - 1, 2):
+			# Замеры по X внутри отрезка: x = (i + 0,5) / SUB.
+			var first := maxi(ceili(crossings[k] * SUB - 0.5), 0)
+			var last := mini(ceili(crossings[k + 1] * SUB - 0.5) - 1, size * SUB - 1)
+			for i in range(first, last + 1):
+				coverage[line + i / SUB] += weight
+	return coverage
 
 
-static func _edge(p: Vector2, a: Vector2, b: Vector2) -> float:
-	var normal := Vector2(b.y - a.y, a.x - b.x).normalized()
-	return (p - a).dot(normal)
+## Расстояние внутрь силуэта от его края, в точках картинки (фаска 3-4, два прохода).
+static func _inner_distance(coverage: PackedFloat32Array, size: int) -> PackedFloat32Array:
+	var far := float(size * 4)
+	var depth := PackedFloat32Array()
+	depth.resize(size * size)
+	for i in size * size:
+		depth[i] = far if coverage[i] >= 0.5 else 0.0
+	for y in size:
+		for x in size:
+			var i := y * size + x
+			if depth[i] == 0.0:
+				continue
+			var best := depth[i]
+			best = minf(best, (depth[i - 1] if x > 0 else 0.0) + 1.0)
+			best = minf(best, (depth[i - size] if y > 0 else 0.0) + 1.0)
+			best = minf(best, (depth[i - size - 1] if x > 0 and y > 0 else 0.0) + 1.4)
+			best = minf(best, (depth[i - size + 1] if x < size - 1 and y > 0 else 0.0) + 1.4)
+			depth[i] = best
+	for y in range(size - 1, -1, -1):
+		for x in range(size - 1, -1, -1):
+			var i := y * size + x
+			if depth[i] == 0.0:
+				continue
+			var best := depth[i]
+			best = minf(best, (depth[i + 1] if x < size - 1 else 0.0) + 1.0)
+			best = minf(best, (depth[i + size] if y < size - 1 else 0.0) + 1.0)
+			best = minf(best, (depth[i + size + 1] if x < size - 1 and y < size - 1 else 0.0) + 1.4)
+			best = minf(best, (depth[i + size - 1] if x > 0 and y < size - 1 else 0.0) + 1.4)
+			depth[i] = best
+	return depth
 
 
 ## Повернуть кубик гранью `face` вверх; с анимацией — подскок и кувырок.
@@ -505,6 +554,20 @@ func _show_face(die: Node3D, face: String, animate: bool) -> void:
 	tumble(die, body, target, rest, rest + Vector3(0, 0.45, 0), 0.55, _rng)
 
 
+## Куда в осях кубика смотрит верх знака на грани `direction`: туда, откуда после поворота
+## этой грани вверх (кратчайшей дугой, как в [method face_rotation]) верх знака уходит
+## к −Z, прочь от камеры, смотрящей со стороны +Z. Получается таблица художника: грани +Y,
+## +X, −X — к −Z; −Y — к +Z; −Z — к −Y; +Z — к +Y.
+static func symbol_up(direction: Vector3) -> Vector3:
+	return (_lift(direction).inverse() * Vector3.FORWARD).round()
+
+
+## Поворот кратчайшей дугой, кладущий грань `direction` вверх (нижнюю — через ось X).
+static func _lift(direction: Vector3) -> Quaternion:
+	return Quaternion(direction, Vector3.UP) if direction != Vector3.DOWN \
+		else Quaternion(Vector3.RIGHT, PI)
+
+
 ## Поворот кубика, при котором грань `face` смотрит вверх (направление выбирается
 ## случайно среди граней этого вида, разворот вокруг вертикали — немного).
 static func face_rotation(face: String, rng: RandomNumberGenerator) -> Quaternion:
@@ -515,9 +578,7 @@ static func face_rotation(face: String, rng: RandomNumberGenerator) -> Quaternio
 	if directions.is_empty():
 		return Quaternion.IDENTITY
 	var direction: Vector3 = directions[rng.randi_range(0, directions.size() - 1)]
-	var up := Quaternion(direction, Vector3.UP) if direction != Vector3.DOWN \
-		else Quaternion(Vector3.RIGHT, PI)
-	return Quaternion(Vector3.UP, rng.randf_range(-0.3, 0.3)) * up
+	return Quaternion(Vector3.UP, rng.randf_range(-0.3, 0.3)) * _lift(direction)
 
 
 ## Кувырок: кубик летит по дуге из `from` в `rest`, вращаясь, и ложится в поворот `target`.

@@ -15,6 +15,7 @@ if [[ "$workspace" != "$project" ]]; then
     exit 1
 fi
 python3 tools/third_party_notices.py --check
+python3 tools/assets/face_shapes.py --check
 
 echo "== Rust: формат, линтер, тесты"
 cargo fmt --all --check
