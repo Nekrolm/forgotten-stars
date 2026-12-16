@@ -314,3 +314,5 @@ func _clear_map() -> void:
 	ctx.map.clear_highlight()
 	ctx.map.clear_markers()
 	ctx.map.clear_arrows()
+	ctx.map.clear_badges()
+	ctx.map.clear_tile_preview()

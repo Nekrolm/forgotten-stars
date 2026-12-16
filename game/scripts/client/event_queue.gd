@@ -19,6 +19,11 @@ signal drained
 
 ## Сколько секунд при скорости 1 занимает показ события. Не указанные события идут сразу.
 const DURATIONS := {
+	# Подготовка поля: ходы ботов видны короткими подсказками.
+	"system_placed": 0.5,
+	"structure_placed": 0.15,
+	"objective_placed": 0.3,
+	"storm_placed": 0.4,
 	"round_started": 0.6,
 	"phase_started": 0.5,
 	"order_placed": 0.35,

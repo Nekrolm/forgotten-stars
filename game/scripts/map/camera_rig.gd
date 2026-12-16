@@ -17,7 +17,7 @@ signal zoom_changed(distance: float)
 signal right_clicked
 
 @export var min_distance := 3.0
-@export var max_distance := 90.0
+@export var max_distance := 110.0
 @export var min_pitch := 20.0
 @export var max_pitch := 85.0
 @export var rotate_speed := 0.3
@@ -103,8 +103,18 @@ func overview(instant := false) -> void:
 func set_bounds(rect: AABB) -> void:
 	bounds = rect.grow(4.0)
 	overview_target = rect.get_center() + Vector3(rect.size.x * 0.12, 0, rect.size.z * 0.08)
+	overview_distance = distance_for(rect)
+
+
+## Расширить границы точки взгляда, не меняя обзора (поле, которое ещё собирают).
+func extend_bounds(rect: AABB) -> void:
+	bounds = bounds.merge(rect.grow(4.0))
+
+
+## Расстояние, с которого прямоугольник поля виден целиком.
+func distance_for(rect: AABB) -> float:
 	var size := maxf(rect.size.x, rect.size.z * 1.8)
-	overview_distance = clampf(size * 1.4, min_distance, max_distance)
+	return clampf(size * 1.4, min_distance, max_distance)
 
 
 ## Крупный ли сейчас план: подписи миров на нём не нужны.

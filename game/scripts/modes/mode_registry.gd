@@ -16,6 +16,10 @@ const MODES := {
 	"res://scripts/modes/dominate_mode.gd": ["choose_asset", "faction_ability"],
 	"res://scripts/modes/capacity_mode.gd": ["destroy_excess"],
 	"res://scripts/modes/event_mode.gd": ["choose_event_card", "move_storm", "resolve_event"],
+	"res://scripts/modes/setup_mode.gd": [
+		"setup_tile", "setup_cell", "setup_orientation", "setup_forces", "setup_objective",
+		"setup_storm",
+	],
 	"res://scripts/modes/combat_mode.gd": [
 		"commit_reinforcements", "choose_combat_card", "assign_damage", "retreat", "card_ability",
 	],
