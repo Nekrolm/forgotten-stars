@@ -249,8 +249,9 @@ func _on_stage_opened(kind: String) -> void:
 		client.names, client.content())
 	hud.combat_hud.update(client.shown_view)
 	hud.set_combat(true)
+	# Музыка боя своя у наземного боя и у боя в пустоте; после боя — снова карта.
 	if kind == "combat":
-		Sound.music("combat")
+		Sound.music(Sound.combat_track(map.is_world(stage.area)))
 
 
 func _on_stage_closed() -> void:

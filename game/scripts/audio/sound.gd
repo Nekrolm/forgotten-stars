@@ -9,7 +9,8 @@ extends Node
 ##
 ## - эффект `<id>` — `res://assets/audio/sfx/<id>.ogg` (или `.wav`, `.mp3`); варианты
 ##   `<id>_1`, `<id>_2`, … выбираются случайно;
-## - музыка `<track>` — `res://assets/audio/music/<track>.ogg` (`.wav`, `.mp3`), играет петлёй.
+## - музыка `<track>` — `res://assets/audio/music/<track>.ogg` (`.wav`, `.mp3`), играет петлёй:
+##   `menu`, `map`, бой на мире `combat_ground`, бой в пустоте `combat_void` ([method combat_track]).
 ##
 ## Нет файла — нет звука, без ошибок. Что звучит на какое событие — [SoundMap]. Без графики
 ## (тесты `--headless`) звуки не играются, но пути проверяются.
@@ -25,8 +26,16 @@ const MIN_GAP := 0.06
 const CROSSFADE := 2.0
 const MUSIC_DB := -4.0
 
+## Петли боя: наземного (на мире) и в пустоте. Если файла нет, играет общая `combat`.
+const COMBAT_GROUND := "combat_ground"
+const COMBAT_VOID := "combat_void"
+const COMBAT_FALLBACK := "combat"
+
 static var _node: Sound
 static var _cache: Dictionary = {}
+## Петля, которую просили последней (и без графики, где звук не играет: по ней тесты
+## проверяют смену музыки).
+static var _wanted := ""
 
 var _voices: Array[AudioStreamPlayer] = []
 var _ui_voices: Array[AudioStreamPlayer] = []
@@ -128,13 +137,21 @@ static func ui(id: String) -> void:
 
 ## Сменить музыку: прежняя петля плавно затихает, новая вступает. Пустая — тишина.
 static func music(track: String) -> void:
+	_wanted = track
 	if not enabled():
 		return
 	node()._set_music(track)
 
 
+## Петля, которая играет (или играла бы с графикой) сейчас.
 static func current_music() -> String:
-	return _node._track if _node != null and is_instance_valid(_node) else ""
+	return _wanted
+
+
+## Петля боя по месту: на мире — наземная, в пустоте — космическая; без файла — общая.
+static func combat_track(on_world: bool) -> String:
+	var track := COMBAT_GROUND if on_world else COMBAT_VOID
+	return track if not resolve("music", track).is_empty() else COMBAT_FALLBACK
 
 
 func _ready() -> void:
