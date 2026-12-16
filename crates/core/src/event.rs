@@ -116,6 +116,12 @@ pub enum EventKind {
         system: SystemId,
         kind: OrderKind,
     },
+    /// Игрок начал исполнение приказа заново: перемещения и покупки этого приказа
+    /// отменены. Событие сессии, а не правил (см. [`crate::session::Session::restart_order`]).
+    OrderRestarted {
+        seat: Seat,
+        system: SystemId,
+    },
     OrderResolved {
         seat: Seat,
         system: SystemId,

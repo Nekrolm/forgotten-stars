@@ -4,7 +4,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::board::{AreaId, SystemId};
 use crate::content::{Content, UnitDef};
-use crate::decision::{Command, DecisionKind, DecisionRequest};
+use crate::decision::{
+    Command, DecisionKind, DecisionRequest, StructureOffer, Unavailable, UnitOffer,
+};
 use crate::economy::AssetKind;
 use crate::engine::frame::{Ctx, Flow, FrameResult, Step, faction_of};
 use crate::event::EventKind;
@@ -57,6 +59,67 @@ pub(crate) fn unit_limit(state: &GameState, seat: Seat, system: SystemId) -> u8 
     modifiers::deploy_limit(state, seat, system)
 }
 
+/// Витрина отрядов: каждый отряд фракции с ценой и все допустимые покупки его вида
+/// (область и способ оплаты). Если покупок нет, в предложении указано почему.
+pub(crate) fn unit_offers(
+    content: &Content,
+    state: &GameState,
+    seat: Seat,
+    system: SystemId,
+) -> Vec<(UnitOffer, Vec<Command>)> {
+    let faction = faction_of(content, state, seat);
+    faction
+        .units
+        .iter()
+        .map(|unit| {
+            let mut offer = UnitOffer {
+                unit: unit.id.clone(),
+                cost: modifiers::unit_cost(state, seat, unit),
+                command: modifiers::command_requirement(state, seat, unit),
+                forge: unit.forge,
+                unavailable: None,
+            };
+            let options = match unit_purchases(state, seat, system, unit) {
+                Ok(options) => options,
+                Err(reason) => {
+                    offer.unavailable = Some(reason);
+                    Vec::new()
+                }
+            };
+            (offer, options)
+        })
+        .collect()
+}
+
+/// Допустимые покупки одного отряда или причина, по которой их нет.
+fn unit_purchases(
+    state: &GameState,
+    seat: Seat,
+    system: SystemId,
+    unit: &UnitDef,
+) -> Result<Vec<Command>, Unavailable> {
+    if state.pieces().figures_on_board(seat, &unit.id) >= usize::from(unit.figures) {
+        return Err(Unavailable::NoFigures);
+    }
+    let payments = payments(state, seat, unit)?;
+    let areas = placement_areas(state, seat, system, unit.class);
+    if areas.is_empty() {
+        return Err(Unavailable::NoArea);
+    }
+    let mut options = Vec::new();
+    for (forge_for_level, cache) in payments {
+        for &area in &areas {
+            options.push(Command::BuyUnit {
+                unit: unit.id.clone(),
+                area,
+                cache,
+                forge_for_level,
+            });
+        }
+    }
+    Ok(options)
+}
+
 /// Все допустимые покупки отрядов: вид, область и способ оплаты.
 pub(crate) fn unit_options(
     content: &Content,
@@ -64,25 +127,10 @@ pub(crate) fn unit_options(
     seat: Seat,
     system: SystemId,
 ) -> Vec<Command> {
-    let faction = faction_of(content, state, seat);
-    let mut options = Vec::new();
-    for unit in &faction.units {
-        if state.pieces().figures_on_board(seat, &unit.id) >= usize::from(unit.figures) {
-            continue;
-        }
-        let areas = placement_areas(state, seat, system, unit.class);
-        for (forge_for_level, cache) in payments(state, seat, unit) {
-            for &area in &areas {
-                options.push(Command::BuyUnit {
-                    unit: unit.id.clone(),
-                    area,
-                    cache,
-                    forge_for_level,
-                });
-            }
-        }
-    }
-    options
+    unit_offers(content, state, seat, system)
+        .into_iter()
+        .flat_map(|(_, options)| options)
+        .collect()
 }
 
 /// Свои и ничьи области системы подходящего вида: корабли в пустоты, наземные на миры.
@@ -106,8 +154,13 @@ fn placement_areas(
         .collect()
 }
 
-/// Допустимые способы оплаты отряда: (кузня ради уровня, тайник).
-fn payments(state: &GameState, seat: Seat, unit: &UnitDef) -> Vec<(bool, bool)> {
+/// Допустимые способы оплаты отряда: (кузня ради уровня, тайник). Если способа нет —
+/// почему.
+fn payments(
+    state: &GameState,
+    seat: Seat,
+    unit: &UnitDef,
+) -> Result<Vec<(bool, bool)>, Unavailable> {
     let player = state.player(seat);
     let level = state.pieces().command_level(seat);
     let requirement = modifiers::command_requirement(state, seat, unit);
@@ -117,11 +170,11 @@ fn payments(state: &GameState, seat: Seat, unit: &UnitDef) -> Vec<(bool, bool)> 
     let forge_for_level = match requirement {
         r if r <= level => false,
         r if r - 1 <= level => true,
-        _ => return result,
+        _ => return Err(Unavailable::CommandLevel),
     };
     let forges = u8::from(unit.forge) + u8::from(forge_for_level);
     if forges > player.assets.count(AssetKind::Forge) {
-        return result;
+        return Err(Unavailable::Forge);
     }
     for cache in [false, true] {
         if cache && (cost == 0 || player.assets.count(AssetKind::Cache) == 0) {
@@ -131,7 +184,10 @@ fn payments(state: &GameState, seat: Seat, unit: &UnitDef) -> Vec<(bool, bool)> 
             result.push((forge_for_level, cache));
         }
     }
-    result
+    if result.is_empty() {
+        return Err(Unavailable::Materiel);
+    }
+    Ok(result)
 }
 
 fn price(cost: u8, cache: bool) -> u8 {
@@ -142,6 +198,77 @@ fn price(cost: u8, cache: bool) -> u8 {
     }
 }
 
+/// Витрина построек: каждый вид с ценой и все допустимые покупки (свой мир системы,
+/// тайник). Если покупок нет, в предложении указано почему.
+pub(crate) fn structure_offers(
+    content: &Content,
+    state: &GameState,
+    seat: Seat,
+    system: SystemId,
+) -> Vec<(StructureOffer, Vec<Command>)> {
+    let faction = faction_of(content, state, seat);
+    let player = state.player(seat);
+    let pieces = state.pieces();
+    // Маркеры контроля конечны: без свободного маркера построить нельзя.
+    let markers_left = pieces.structures_of(seat).count() < usize::from(faction.control_markers);
+    let per_world = usize::from(modifiers::structures_per_world(state, seat));
+    StructureKind::ALL
+        .into_iter()
+        .map(|kind| {
+            let cost = modifiers::structure_cost(state, seat, faction, kind);
+            let mut offer = StructureOffer {
+                structure: kind,
+                cost,
+                unavailable: None,
+            };
+            let mut options = Vec::new();
+            let worlds: Vec<AreaId> = state
+                .board()
+                .areas_of(system)
+                .filter(|area| area.is_world())
+                .filter(|area| pieces.status(area.id, seat) == AreaStatus::Friendly)
+                .filter(|area| {
+                    let here: Vec<_> = pieces.structures_in(area.id).collect();
+                    here.len() < per_world && here.iter().all(|s| s.kind != kind)
+                })
+                .map(|area| area.id)
+                .collect();
+            let mut affordable = false;
+            for cache in [false, true] {
+                if cache && (cost == 0 || player.assets.count(AssetKind::Cache) == 0) {
+                    continue;
+                }
+                if price(cost, cache) > player.materiel.amount() {
+                    continue;
+                }
+                affordable = true;
+                for &area in &worlds {
+                    options.push(Command::BuyStructure {
+                        structure: kind,
+                        area,
+                        cache,
+                    });
+                }
+            }
+            offer.unavailable = if !markers_left {
+                Some(Unavailable::NoMarkers)
+            } else if pieces.structures_on_board(kind) >= usize::from(kind.supply()) {
+                Some(Unavailable::NoFigures)
+            } else if !affordable {
+                Some(Unavailable::Materiel)
+            } else if worlds.is_empty() {
+                Some(Unavailable::NoArea)
+            } else {
+                None
+            };
+            if offer.unavailable.is_some() {
+                options.clear();
+            }
+            (offer, options)
+        })
+        .collect()
+}
+
 /// Все допустимые покупки постройки: вид, свой мир системы, тайник.
 pub(crate) fn structure_options(
     content: &Content,
@@ -149,48 +276,10 @@ pub(crate) fn structure_options(
     seat: Seat,
     system: SystemId,
 ) -> Vec<Command> {
-    let faction = faction_of(content, state, seat);
-    let player = state.player(seat);
-    let pieces = state.pieces();
-    // Маркеры контроля конечны: без свободного маркера построить нельзя.
-    if pieces.structures_of(seat).count() >= usize::from(faction.control_markers) {
-        return Vec::new();
-    }
-    let per_world = usize::from(modifiers::structures_per_world(state, seat));
-    let mut options = Vec::new();
-    for kind in StructureKind::ALL {
-        if pieces.structures_on_board(kind) >= usize::from(kind.supply()) {
-            continue;
-        }
-        let cost = modifiers::structure_cost(state, seat, faction, kind);
-        let worlds: Vec<AreaId> = state
-            .board()
-            .areas_of(system)
-            .filter(|area| area.is_world())
-            .filter(|area| pieces.status(area.id, seat) == AreaStatus::Friendly)
-            .filter(|area| {
-                let here: Vec<_> = pieces.structures_in(area.id).collect();
-                here.len() < per_world && here.iter().all(|s| s.kind != kind)
-            })
-            .map(|area| area.id)
-            .collect();
-        for cache in [false, true] {
-            if cache && (cost == 0 || player.assets.count(AssetKind::Cache) == 0) {
-                continue;
-            }
-            if price(cost, cache) > player.materiel.amount() {
-                continue;
-            }
-            for &area in &worlds {
-                options.push(Command::BuyStructure {
-                    structure: kind,
-                    area,
-                    cache,
-                });
-            }
-        }
-    }
-    options
+    structure_offers(content, state, seat, system)
+        .into_iter()
+        .flat_map(|(_, options)| options)
+        .collect()
 }
 
 impl Step for DeployFrame {
@@ -225,14 +314,29 @@ impl Step for DeployFrame {
     fn requests(&self, content: &Content, state: &GameState) -> Vec<DecisionRequest> {
         let (seat, system) = (self.seat, self.system);
         let (kind, mut options) = match self.stage {
-            Stage::Units { remaining } => (
-                DecisionKind::DeployUnits { system, remaining },
-                unit_options(content, state, seat, system),
-            ),
-            Stage::Structure => (
-                DecisionKind::DeployStructure { system },
-                structure_options(content, state, seat, system),
-            ),
+            Stage::Units { remaining } => {
+                let (offers, options): (Vec<_>, Vec<_>) = unit_offers(content, state, seat, system)
+                    .into_iter()
+                    .unzip();
+                (
+                    DecisionKind::DeployUnits {
+                        system,
+                        remaining,
+                        offers,
+                    },
+                    options.into_iter().flatten().collect(),
+                )
+            }
+            Stage::Structure => {
+                let (offers, options): (Vec<_>, Vec<_>) =
+                    structure_offers(content, state, seat, system)
+                        .into_iter()
+                        .unzip();
+                (
+                    DecisionKind::DeployStructure { system, offers },
+                    options.into_iter().flatten().collect::<Vec<_>>(),
+                )
+            }
             Stage::Start | Stage::Finished => return Vec::new(),
         };
         options.push(Command::Done);

@@ -12,6 +12,10 @@
 //! для каждого места отдельно ([`Session::take_events`]): каждый получает только то, что ему
 //! положено видеть.
 //!
+//! Перемещения и покупки приказа можно отменить, пока приказ не дошёл до боя, удара
+//! или конца: сессия помнит партию в начале исполнения приказа и по просьбе игрока
+//! возвращается к ней ([`Session::restart_order`]).
+//!
 //! Сохранение ([`SaveGame`]) — это настройки партии и журнал команд. Партия
 //! восстанавливается повтором журнала ([`replay`]), а отпечаток состояния ([`state_hash`])
 //! подтверждает, что повтор привёл туда же.
@@ -21,11 +25,12 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
+use crate::board::SystemId;
 use crate::content::Content;
-use crate::decision::{Command, DecisionRequest, Pending};
+use crate::decision::{Command, DecisionKind, DecisionRequest, Pending};
 use crate::engine::{Game, GameConfig};
 use crate::error::{RuleError, SetupError};
-use crate::event::Event;
+use crate::event::{Event, EventKind, Visibility};
 use crate::player::Seat;
 use crate::state::GameState;
 use crate::victory::GameResult;
@@ -92,6 +97,8 @@ pub enum SessionError {
         factions: usize,
     },
     Replay(ReplayError),
+    /// Начать приказ заново сейчас нельзя: см. [`Session::can_restart_order`].
+    NothingToRestart,
 }
 
 impl fmt::Display for SessionError {
@@ -107,6 +114,7 @@ impl fmt::Display for SessionError {
                 write!(f, "{seats} participants for {factions} factions")
             }
             SessionError::Replay(error) => write!(f, "replay: {error}"),
+            SessionError::NothingToRestart => f.write_str("no order to restart"),
         }
     }
 }
@@ -209,6 +217,29 @@ pub fn replay_unchecked(content: Arc<Content>, save: &SaveGame) -> Result<Game, 
     Ok(game)
 }
 
+/// Партия в начале исполнения приказа: к ней можно вернуться, пока игрок только
+/// перемещает отряды или покупает.
+#[derive(Debug)]
+struct OrderCheckpoint {
+    seat: Seat,
+    system: SystemId,
+    /// Длина журнала команд в этой точке.
+    log_len: usize,
+    game: Game,
+}
+
+/// Шаг приказа, который можно переиграть: перемещение или покупка. Здесь игрок не узнаёт
+/// ничего скрытого, а бой, удар и конец приказа лежат уже за этими шагами.
+fn restartable_step(request: &DecisionRequest) -> Option<SystemId> {
+    match request.kind {
+        DecisionKind::MoveShips { system }
+        | DecisionKind::MoveGroundUnits { system }
+        | DecisionKind::DeployUnits { system, .. }
+        | DecisionKind::DeployStructure { system, .. } => Some(system),
+        _ => None,
+    }
+}
+
 /// Сессия партии.
 #[derive(Debug)]
 pub struct Session {
@@ -220,6 +251,8 @@ pub struct Session {
     inboxes: Vec<Vec<Event>>,
     /// Ещё не забранные общие события: для зрителя и журнала.
     public: Vec<Event>,
+    /// Начало исполнения текущего приказа, если его можно переиграть.
+    checkpoint: Option<OrderCheckpoint>,
 }
 
 impl Session {
@@ -243,6 +276,7 @@ impl Session {
             controllers,
             log: Vec::new(),
             public: Vec::new(),
+            checkpoint: None,
         };
         session.distribute(&events);
         Ok(session)
@@ -269,6 +303,7 @@ impl Session {
             controllers,
             log: save.commands.clone(),
             public: Vec::new(),
+            checkpoint: None,
         })
     }
 
@@ -330,7 +365,66 @@ impl Session {
     /// Применить ответ места. Годится для любого места; внешние участники отвечают только так.
     pub fn submit(&mut self, seat: Seat, command: Command) -> Result<Vec<Event>, RuleError> {
         let events = self.game.apply(seat, command.clone())?;
+        let execute = command == Command::Execute;
         self.log.push(LoggedCommand { seat, command });
+        self.distribute(&events);
+        self.update_checkpoint(seat, execute);
+        Ok(events)
+    }
+
+    /// Запомнить начало исполнения приказа или забыть его, когда приказ ушёл дальше
+    /// перемещений и покупок.
+    fn update_checkpoint(&mut self, seat: Seat, execute: bool) {
+        let step = self.request(seat).as_ref().and_then(restartable_step);
+        if execute {
+            self.checkpoint = step.map(|system| OrderCheckpoint {
+                seat,
+                system,
+                log_len: self.log.len(),
+                game: self.game.clone(),
+            });
+            return;
+        }
+        let keep = self
+            .checkpoint
+            .as_ref()
+            .is_some_and(|point| point.seat == seat && step == Some(point.system));
+        if !keep {
+            self.checkpoint = None;
+        }
+    }
+
+    /// Можно ли этому месту начать текущий приказ заново: оно уже что-то переместило
+    /// или купило этим приказом, приказ ещё не дошёл до боя, удара или конца, никто
+    /// другой с тех пор не ходил и случайность не тратилась.
+    pub fn can_restart_order(&self, seat: Seat) -> bool {
+        self.checkpoint.as_ref().is_some_and(|point| {
+            point.seat == seat
+                && self.log.len() > point.log_len
+                && self.log[point.log_len..]
+                    .iter()
+                    .all(|logged| logged.seat == seat)
+                && point.game.state().rng == self.game.state().rng
+        })
+    }
+
+    /// Начать текущий приказ заново: партия возвращается в начало его исполнения,
+    /// отменённые команды уходят из журнала. Все получают событие
+    /// [`EventKind::OrderRestarted`]; положение фигур клиент берёт из свежего вида.
+    pub fn restart_order(&mut self, seat: Seat) -> Result<Vec<Event>, SessionError> {
+        if !self.can_restart_order(seat) {
+            return Err(SessionError::NothingToRestart);
+        }
+        let point = self.checkpoint.as_ref().expect("checked above");
+        self.game = point.game.clone();
+        self.log.truncate(point.log_len);
+        let events = vec![Event {
+            visibility: Visibility::Public,
+            kind: EventKind::OrderRestarted {
+                seat,
+                system: point.system,
+            },
+        }];
         self.distribute(&events);
         Ok(events)
     }

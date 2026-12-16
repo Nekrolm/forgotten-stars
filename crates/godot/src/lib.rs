@@ -154,6 +154,13 @@ impl StarsSession {
         self.with_host(|host| host.submit_option(index))
     }
 
+    /// Начать текущий приказ человека заново (его перемещения и покупки отменяются), когда
+    /// `status().can_restart_order`. Ответ как у [`StarsSession::submit`].
+    #[func]
+    fn restart_order(&mut self) -> GString {
+        self.with_host(|host| host.restart_order())
+    }
+
     /// Ход одного бота: `{"progress": "applied", "seat", "events"}`, `"waiting"`,
     /// `"game_over"` или `"error"`.
     #[func]

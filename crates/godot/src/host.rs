@@ -197,6 +197,7 @@ impl Host {
             "human_to_move": self.session.request(self.human).is_some(),
             "bot_to_move": self.bot_to_move(),
             "human": self.human,
+            "can_restart_order": self.session.can_restart_order(self.human),
         }))
     }
 
@@ -269,6 +270,19 @@ impl Host {
         }
     }
 
+    /// Начать текущий приказ человека заново: его перемещения и покупки отменяются.
+    /// Доступно, когда `status().can_restart_order`. Ответ как у [`Host::submit`]; вид партии
+    /// и запрос клиент берёт заново.
+    pub fn restart_order(&mut self) -> String {
+        match self.session.restart_order(self.human) {
+            Ok(_) => {
+                let events = self.take_human_events();
+                to_json(&json!({"ok": true, "events": events}))
+            }
+            Err(error) => error_json("no_restart", &error.to_string()),
+        }
+    }
+
     /// Сохранение клиента: места и сохранение партии.
     pub fn save(&self) -> String {
         to_json(&ClientSave {
@@ -298,8 +312,8 @@ pub fn content_json(content: &Content) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use stars_core::DecisionRequest;
     use stars_core::view::GameView;
+    use stars_core::{DecisionKind, DecisionRequest};
 
     fn content() -> Arc<Content> {
         Arc::new(Content::builtin().unwrap())
@@ -399,6 +413,61 @@ mod tests {
         assert_eq!(resumed.view(), host.view());
         assert_eq!(resumed.request(), host.request());
         assert_eq!(resumed.human(), Seat(0));
+    }
+
+    #[test]
+    fn the_human_restarts_an_order_after_moving() {
+        // Человек исполняет приказы и в первом шаге перемещения или покупки делает
+        // первый ход, затем отменяет его.
+        for seed in 0..8 {
+            let mut host = host(seed);
+            let mut pick = seed as usize;
+            let before = loop {
+                let status: Value = serde_json::from_str(&host.status()).unwrap();
+                if status["finished"] == true {
+                    break None;
+                }
+                assert_eq!(status["can_restart_order"], false);
+                if status["bot_to_move"] == true {
+                    host.step_bot();
+                    continue;
+                }
+                let request: DecisionRequest = serde_json::from_str(&host.request()).unwrap();
+                let step = matches!(
+                    request.kind,
+                    DecisionKind::MoveShips { .. } | DecisionKind::DeployUnits { .. }
+                ) && request.options.len() > 1;
+                if step {
+                    break Some((host.view(), host.request()));
+                }
+                let index = request
+                    .options
+                    .iter()
+                    .position(|option| *option == Command::Execute)
+                    .unwrap_or_else(|| {
+                        pick = pick.wrapping_mul(31).wrapping_add(7);
+                        pick % request.options.len()
+                    });
+                host.submit_option(index);
+            };
+            let Some((view, request)) = before else {
+                continue;
+            };
+            host.submit_option(0);
+            let status: Value = serde_json::from_str(&host.status()).unwrap();
+            if status["can_restart_order"] != true {
+                continue;
+            }
+            let answer: Value = serde_json::from_str(&host.restart_order()).unwrap();
+            assert_eq!(answer["ok"], true, "{answer}");
+            assert_eq!(answer["events"][0]["event"], "order_restarted");
+            assert_eq!(host.view(), view);
+            assert_eq!(host.request(), request);
+            let again: Value = serde_json::from_str(&host.restart_order()).unwrap();
+            assert_eq!(again["error"]["kind"], "no_restart");
+            return;
+        }
+        panic!("no seed reached a restartable order");
     }
 
     #[test]
