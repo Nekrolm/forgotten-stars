@@ -7,10 +7,12 @@ extends InteractionMode
 ## Выбор товара подсвечивает области, куда его можно поставить; щелчок по области
 ## покупает. Переключатель тайника виден, только если тайник можно потратить; так же
 ## переключатель скидки замысла. Если способность разрешает постройку раньше отрядов, на
-## витрине отрядов есть и кнопки построек. Остаток предела развёртывания и запасы видны,
+## витрине отрядов есть и кнопки построек. На кнопке товара — значок (у отряда с уровнем). Остаток предела развёртывания и запасы видны,
 ## пока открыта витрина.
 
 const STRUCTURES := ["bastion", "city", "factory"]
+## Размер значка товара на кнопке витрины.
+const ITEM_ICON := 30.0
 
 var _item := ""
 var _use_cache := false
@@ -42,6 +44,14 @@ func _item_of(option: Dictionary) -> String:
 	return ""
 
 
+## Значок товара витрины: отряд с уровнем или постройка, цветом своей фракции.
+func _item_icon(item: String) -> Control:
+	var tint: Color = SectorMap.FACTION_COLORS.get(String(own_player()["faction"]), Color.WHITE).lightened(0.35)
+	if item in STRUCTURES:
+		return Icons.structure(item, ITEM_ICON, tint)
+	return Icons.unit(item, String(Models.classes.get(item, "ground")), ITEM_ICON, tint)
+
+
 func _item_name(item: String) -> String:
 	return tr("structure." + item) if item in STRUCTURES else ctx.names.unit_kind(item)
 
@@ -52,11 +62,11 @@ func show() -> void:
 	ctx.map.ensure_visible(ctx.map.system_center(int(request["system"])))
 	var player := own_player()
 	var assets: Dictionary = player["assets"]
-	ctx.bar.set_info(Texts.fmt("ui.deploy_info", {
-		"materiel": int(player["materiel"]),
-		"cache": int(assets["cache"]),
-		"forge": int(assets["forge"]),
-	}))
+	ctx.bar.add_counters([
+		["materiel", int(player["materiel"]), tr("ui.materiel")],
+		["cache", int(assets["cache"]), tr("asset.cache")],
+		["forge", int(assets["forge"]), tr("asset.forge")],
+	])
 	var any_cache := options().any(func(option: Dictionary) -> bool: return option.get("cache", false))
 	if not any_cache:
 		_use_cache = false
@@ -91,6 +101,7 @@ func show() -> void:
 		button.set_meta("offer", offer)
 		button.tooltip_text = _offer_tooltip(item, offer)
 		button.pressed.connect(func() -> void: select_item(item))
+		Icons.put_in_button(button, _item_icon(item), ITEM_ICON)
 		ctx.bar.content().add_child(button)
 		_buttons[item] = button
 	if not _structures():
@@ -104,6 +115,7 @@ func show() -> void:
 			early.custom_minimum_size = Vector2(118, 48)
 			early.tooltip_text = _item_name(item)
 			early.pressed.connect(func() -> void: select_item(item))
+			Icons.put_in_button(early, _item_icon(item), ITEM_ICON)
 			ctx.bar.content().add_child(early)
 			_buttons[item] = early
 	if not _available_items().has(_item):

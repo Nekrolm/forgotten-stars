@@ -4,9 +4,10 @@ extends PanelContainer
 ##
 ## Три вкладки: «Сводка» (запасы, жетоны, уровень командования, цели, приказы на колоде
 ## событий), «Колоды» (состав боевой колоды и размер колоды событий) и «Справочник»
-## (отряды с ценой, уровнем командования, силой, здоровьем и боевым духом, постройки,
-## способность фракции). Показывается только то, что открыто в виде партии: рука в бою,
-## порядок карт и лица приказов соперника сюда не попадают никогда.
+## (отряды значками с уровнем, ценой, уровнем командования, силой, здоровьем и боевым
+## духом, постройки значками, способность фракции). Счётчики сводки — со значками ресурсов.
+## Показывается только то, что открыто в виде партии: рука в бою, порядок карт и лица
+## приказов соперника сюда не попадают никогда.
 
 const TAB_OVERVIEW := 0
 const TAB_DECKS := 1
@@ -131,22 +132,26 @@ func _fill(tab: int, content: Control) -> void:
 
 func _overview(player: Dictionary, own: bool) -> Control:
 	var grid := GridContainer.new()
-	grid.columns = 2
-	grid.add_theme_constant_override("h_separation", 24)
+	grid.name = "Stats"
+	grid.columns = 3
+	grid.add_theme_constant_override("h_separation", 10)
 	grid.add_theme_constant_override("v_separation", 6)
 	var assets: Dictionary = player["assets"]
 	var rows := [
-		["ui.materiel", int(player["materiel"]), ""],
-		["asset.forge", int(assets["forge"]), "asset_text.forge"],
-		["asset.cache", int(assets["cache"]), "asset_text.cache"],
-		["asset.reinforcement", int(assets["reinforcement"]), "asset_text.reinforcement"],
-		["ui.command_level", int(player["command_level"]), "ui.command_level_tip"],
-		["ui.objectives", int(player["objectives_collected"]), ""],
-		["ui.worlds", int(player["friendly_worlds"]), ""],
-		["ui.orders_in_hand", int(player["orders_in_hand"]), ""],
-		["ui.orders_on_event_deck", (player["event_deck_orders"] as Array).size(), "ui.orders_on_event_deck_tip"],
+		["ui.materiel", int(player["materiel"]), "", "materiel"],
+		["asset.forge", int(assets["forge"]), "asset_text.forge", "forge"],
+		["asset.cache", int(assets["cache"]), "asset_text.cache", "cache"],
+		["asset.reinforcement", int(assets["reinforcement"]), "asset_text.reinforcement", "reinforcement"],
+		["ui.command_level", int(player["command_level"]), "ui.command_level_tip", "command"],
+		["ui.objectives", int(player["objectives_collected"]), "", "objective"],
+		["ui.worlds", int(player["friendly_worlds"]), "", "worlds"],
+		["ui.orders_in_hand", int(player["orders_in_hand"]), "", "orders"],
+		["ui.orders_on_event_deck", (player["event_deck_orders"] as Array).size(), "ui.orders_on_event_deck_tip", ""],
 	]
 	for row: Array in rows:
+		var icon := Hud.stat_icon(String(row[3]), 20.0)
+		icon.name = "Icon_" + String(row[3])
+		grid.add_child(icon)
 		var name_label := _cell(tr(String(row[0])), DIM)
 		if not String(row[2]).is_empty():
 			name_label.tooltip_text = tr(String(row[2]))
@@ -154,6 +159,7 @@ func _overview(player: Dictionary, own: bool) -> Control:
 		grid.add_child(name_label)
 		grid.add_child(_cell(str(row[1])))
 	if bool(player.get("eliminated", false)):
+		grid.add_child(Hud.stat_icon("", 20.0))
 		grid.add_child(_cell(tr("ui.eliminated"), Color(1, 0.5, 0.4)))
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 10)
@@ -214,11 +220,16 @@ func _reference(faction: String) -> Control:
 	column.add_theme_constant_override("separation", 8)
 	column.add_child(_heading(tr("ui.units")))
 	var grid := GridContainer.new()
-	grid.columns = 7
+	grid.name = "Units"
+	grid.columns = 8
 	grid.add_theme_constant_override("h_separation", 14)
 	grid.add_theme_constant_override("v_separation", 4)
-	for key: String in ["ui.col_unit", "ui.col_class", "ui.col_level", "ui.col_cost",
+	var tint: Color = SectorMap.FACTION_COLORS.get(faction, Color.WHITE).lightened(0.35)
+	for key: String in ["", "ui.col_unit", "ui.col_class", "ui.col_level", "ui.col_cost",
 			"ui.col_strength", "ui.col_health", "ui.col_morale"]:
+		if key.is_empty():
+			grid.add_child(Control.new())
+			continue
 		var head := _cell(tr(key), DIM)
 		head.tooltip_text = tr(key + "_tip") if Texts.has(key + "_tip") else ""
 		head.mouse_filter = Control.MOUSE_FILTER_PASS
@@ -227,6 +238,11 @@ func _reference(faction: String) -> Control:
 	units.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		return [String(a["class"]), int(a["level"])] < [String(b["class"]), int(b["level"])])
 	for unit: Dictionary in units:
+		var icon := Icons.unit(String(unit["id"]), String(unit["class"]), 30.0, tint, int(unit["level"]))
+		icon.name = "Icon_" + String(unit["id"])
+		icon.tooltip_text = tr("unit_blurb." + String(unit["id"]))
+		icon.mouse_filter = Control.MOUSE_FILTER_PASS
+		grid.add_child(icon)
 		var name_cell := _cell(_names.unit_kind(String(unit["id"])))
 		# Образ отряда — по наведению, в таблице только цифры.
 		name_cell.tooltip_text = tr("unit_blurb." + String(unit["id"]))
@@ -246,9 +262,11 @@ func _reference(faction: String) -> Control:
 	var costs: Dictionary = data.get("structure_costs", {})
 	var bastion: Dictionary = data.get("bastion", {})
 	var structures := GridContainer.new()
-	structures.columns = 2
+	structures.columns = 3
 	structures.add_theme_constant_override("h_separation", 14)
+	structures.add_theme_constant_override("v_separation", 4)
 	for kind: String in ["bastion", "city", "factory"]:
+		structures.add_child(Icons.structure(kind, 26.0, tint))
 		var label := _cell(tr("structure." + kind))
 		label.tooltip_text = tr("structure_text." + kind) if Texts.has("structure_text." + kind) else ""
 		label.mouse_filter = Control.MOUSE_FILTER_PASS
@@ -291,5 +309,6 @@ func _cell(text: String, color := Color(0.9, 0.92, 0.96)) -> Label:
 	var label := Label.new()
 	label.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	label.text = text
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	label.add_theme_color_override("font_color", color)
 	return label

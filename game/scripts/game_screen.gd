@@ -347,15 +347,14 @@ func _on_target_hovered(target: Dictionary) -> void:
 	var text := ""
 	if current_mode != null and current_mode.is_ready():
 		text = current_mode.hover_text(target)
-	# Окошко мира — над миром под мышью, кроме постановки боя: там важнее строй.
+	# Окошко области — над миром или пустотой под мышью, кроме постановки боя: там важнее строй.
 	var area := int(target.get("area", -1))
-	var world := area >= 0 and map.is_world(area) and String(target.get("type", "")) in ["area", "unit"] \
-		and not stage.is_active()
-	# Сведения о мире уже в окошке: строка внизу повторяет только подсказку режима.
-	if text.is_empty() and not world:
+	var tip := area >= 0 and String(target.get("type", "")) in ["area", "unit"] and not stage.is_active()
+	# Сведения об области уже в окошке: строка внизу повторяет только подсказку режима.
+	if text.is_empty() and not tip:
 		text = MapTooltips.text(target, client.shown_view, client.names)
 	hud.show_info(text)
-	hud.show_planet(area if world else -1)
+	hud.show_planet(area if tip else -1)
 
 
 ## Наведение на строку журнала: вспыхивает то, о чём строка (система, область, отряд).

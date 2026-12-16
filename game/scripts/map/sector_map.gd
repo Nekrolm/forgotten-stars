@@ -1,7 +1,7 @@
 class_name SectorMap
 extends Node3D
 ## Карта сектора из примитивов: системы, области, миры, штормы, стопки приказов, отряды,
-## постройки, цели и сводки миров.
+## постройки, цели и плашки областей ([AreaPlates]).
 ##
 ## Карта строится по виду партии ([method show_view]) и ничего не решает сама. Поле
 ## (системы и области) строится один раз, фигуры сверяются с каждым новым видом по номерам:
@@ -9,7 +9,8 @@ extends Node3D
 ## ([method present_event]) только подсвечивают и двигают уже существующие узлы.
 ##
 ## Узлы с постоянными именами (части 2 и 3 этапа M2 опираются на них):
-## `Systems/System_<id>` с `Area_<id>` (у мира — `World`, `Summary`, `Owner`, `Objective`),
+## `Systems/System_<id>` с `Area_<id>` (у мира — `World`, `Owner`, `Objective`), плашки
+## областей `Plates/Plate_<id>`,
 ## `Systems/System_<id>/Orders` — стопка приказов, `Storms/Storm_<line>_<x>_<y>`,
 ## `Pieces/Unit_<id>`, `Pieces/Structure_<id>`. Геометрия: [method system_center],
 ## [method area_center], [method slot_position]. Подробнее в `docs/client.md`.
@@ -89,9 +90,11 @@ var _glows: Array = []
 var _pulses: Array = []
 ## Системы, где лицо своего верхнего приказа показано постоянно (иначе — при наведении).
 var _face_systems: Array = []
-## Системы, где сейчас видно лицо приказа: сводки их миров спрятаны.
+## Системы, где сейчас видно лицо приказа: плашки их областей спрятаны.
 var _faces_shown: Dictionary = {}
 var _summaries_far := true
+## Плашки областей: название, вместимость, доход, ресурс, цели.
+var plates: AreaPlates
 var _hover: Dictionary = {}
 ## Метки режимов: ключ → `{"node", "a", "b"}`, отрезок для попадания мышью.
 var _markers: Dictionary = {}
@@ -107,6 +110,8 @@ var _framed := false
 var _arrows: Array = []
 var _storm_material: ShaderMaterial
 var _storm_core_material: ShaderMaterial
+var _storm_veil_material: ShaderMaterial
+var _storms_key := ""
 var _time := 0.0
 ## Вращение миров: множитель скорости по областям (0 — стоит), общий множитель.
 var _spin: Dictionary = {}
@@ -142,7 +147,15 @@ func _ready() -> void:
 	_storm_core_material.set_shader_parameter("intensity", 0.9)
 	_storm_core_material.set_shader_parameter("speed", 0.11)
 	_storm_core_material.set_shader_parameter("seed", 3.7)
+	# Бегущая завеса позади модели шторма художника: тусклее заглушки, модель видна сквозь неё.
+	_storm_veil_material = _storm_material.duplicate() as ShaderMaterial
+	_storm_veil_material.set_shader_parameter("intensity", 0.38)
+	_storm_veil_material.set_shader_parameter("speed", 0.09)
+	_storm_veil_material.set_shader_parameter("seed", 1.3)
 	rig.zoom_changed.connect(_on_zoom_changed)
+	plates = AreaPlates.new()
+	plates.map = self
+	add_child(plates)
 	var environment := ($WorldEnvironment as WorldEnvironment).environment
 	environment.background_mode = Environment.BG_SKY
 	environment.sky = space_sky()
@@ -324,6 +337,7 @@ func _build_board() -> void:
 		first = false
 	for area: Dictionary in view["board"]["areas"]:
 		_build_area(area)
+	plates.rebuild()
 	if first:
 		return
 	rig.set_bounds(rect)
@@ -480,18 +494,6 @@ func _build_world(node: Node3D, id: int, def: Dictionary) -> void:
 	objective.visible = false
 	node.add_child(objective)
 
-	var summary := Label3D.new()
-	summary.name = "Summary"
-	summary.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	summary.fixed_size = true
-	summary.pixel_size = 0.0004
-	summary.font_size = 30
-	summary.outline_size = 10
-	summary.no_depth_test = true
-	summary.position.y = radius * 2.0 + 1.4
-	summary.text = _world_label(def)
-	node.add_child(summary)
-
 
 func _build_void(node: Node3D) -> void:
 	# Пустота — это открытый космос: тусклая пыль вместо плиты, чтобы её было видно.
@@ -507,12 +509,6 @@ func _build_void(node: Node3D) -> void:
 	material.albedo_color.a = 0.35
 	dust.material_override = material
 	node.add_child(dust)
-
-
-## Подпись над миром на поле: только название. Вместимость, доход, ресурс, владелец
-## и отряды — в окошке при наведении ([PlanetTip]).
-func _world_label(def: Dictionary) -> String:
-	return tr("world." + String(def["id"]))
 
 
 ## Полная сводка мира: для предпросмотра системы, которую ещё не выложили.
@@ -543,6 +539,12 @@ func _flat(color: Color) -> StandardMaterial3D:
 
 
 func _sync_storms() -> void:
+	# Штормы перестраиваются, только когда они сдвинулись: иначе их движение сбивалось бы
+	# с каждым новым видом партии.
+	var key := JSON.stringify(view["board"].get("storms", []))
+	if key == _storms_key and _storms_root.get_child_count() > 0:
+		return
+	_storms_key = key
 	for child in _storms_root.get_children():
 		child.free()
 	for storm: Dictionary in view["board"].get("storms", []):
@@ -562,6 +564,7 @@ func _sync_storms() -> void:
 		if model != null:
 			model.name = "Model"
 			node.add_child(model)
+			StormMotion.attach(node, model, _storm_veil_material)
 			continue
 		# Объём стены — несколько перекрещенных слоёв с бегущим шумом; ядро ярче.
 		for layer in 3:
@@ -587,6 +590,7 @@ func _sync_storms() -> void:
 
 
 func _sync_areas() -> void:
+	plates.refresh()
 	var objectives := {}
 	for token: Dictionary in view.get("objectives", []):
 		objectives[int(token["area"])] = int(token["owner"])
@@ -597,13 +601,11 @@ func _sync_areas() -> void:
 			continue
 		var owners: Array = info["owners"]
 		var ring := node.get_node("Owner") as MeshInstance3D
-		var summary := node.get_node("Summary") as Label3D
 		ring.visible = not owners.is_empty()
 		var color := Color.WHITE
 		if owners.size() == 1:
 			color = faction_color(int(owners[0]))
 		ring.material_override = _flat(color)
-		summary.modulate = color.lightened(0.4) if owners.size() == 1 else Color(0.85, 0.87, 0.9)
 		var objective := node.get_node("Objective") as Node3D
 		objective.visible = objectives.has(id)
 		if objective.visible:
@@ -1059,15 +1061,21 @@ func _refresh_faces() -> void:
 	_refresh_summaries()
 
 
-## Сводки миров видны в стратегическом масштабе, кроме систем, где показано лицо приказа:
-## иначе надпись приказа ложится на название мира.
+## Плашки областей видны в стратегическом масштабе, кроме систем, где показано лицо
+## приказа: иначе надпись приказа ложится на плашку.
 func _refresh_summaries() -> void:
+	plates.place()
+
+
+## Нужны ли плашки вообще: не крупный план, не строгий фокус боя, карта видна.
+func plates_wanted() -> bool:
+	return _summaries_far and _focus_areas.is_empty() and is_visible_in_tree()
+
+
+## Нужна ли плашка этой области: область видна, лица приказа в её системе нет.
+func plate_wanted(area: int) -> bool:
 	var areas: Array = view.get("board", {}).get("areas", [])
-	for id: int in _areas:
-		var summary := (_areas[id] as Node3D).get_node_or_null("Summary") as Label3D
-		if summary != null and id < areas.size():
-			summary.visible = _summaries_far and _focus_areas.is_empty() \
-				and not _faces_shown.has(int(areas[id]["system"]))
+	return area < areas.size() and is_area_shown(area) and not _faces_shown.has(int(areas[area]["system"]))
 
 
 ## Метка на границе систем (например, куда встанет шторм). По метке можно щёлкнуть:
@@ -1465,8 +1473,8 @@ func spin_all(angle: float) -> void:
 
 
 func _on_zoom_changed(distance: float) -> void:
-	# Сводки миров нужны в стратегическом масштабе; на крупном плане они мешают.
-	_summaries_far = distance > 9.0
+	# Плашки нужны в стратегическом масштабе; на крупном плане они мешают.
+	_summaries_far = distance > AreaPlates.NEAR_DISTANCE
 	_refresh_summaries()
 
 

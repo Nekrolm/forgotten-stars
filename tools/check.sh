@@ -69,6 +69,7 @@ godot_test res://tests/asset_conventions.gd
 godot_test res://tests/cards.gd
 godot_test res://tests/full_game.gd
 godot_test res://tests/game_scene.gd
+godot_test res://tests/readability.gd
 godot_test res://tests/presentation.gd
 godot_test res://tests/animations.gd
 godot_test res://tests/network.gd

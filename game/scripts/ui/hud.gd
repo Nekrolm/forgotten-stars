@@ -76,6 +76,8 @@ var _game_menu: PanelContainer
 var _presence: Dictionary = {}
 var _timer_label: Label
 var _net_overlay: PanelContainer
+## Легенда карты в левом верхнем углу.
+var legend: MapLegend
 
 
 func _ready() -> void:
@@ -114,6 +116,10 @@ func _ready() -> void:
 	_fly_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
 	$Root.add_child(_fly_layer)
 	$Root.move_child(_fly_layer, _game_over.get_index())
+	legend = MapLegend.new()
+	$Root.add_child(legend)
+	$Root.move_child(legend, _player_panel.get_index())
+	legend.position = Vector2(12, 52)
 	_build_game_menu()
 	settings_panel = load("res://scenes/ui/settings_panel.tscn").instantiate()
 	$Root.add_child(settings_panel)
@@ -227,17 +233,18 @@ func _update_player(player: Dictionary, human: int) -> void:
 	if deferred > 0:
 		orders = Texts.fmt("ui.orders_compact", {"hand": int(player["orders_in_hand"]), "deck": deferred})
 	var rows := [
-		["ui.materiel_short", str(int(player["materiel"])), "ui.materiel"],
-		["ui.command_short", str(int(player["command_level"])), "ui.command_level_tip"],
-		["asset.forge", str(int(assets["forge"])), "asset_text.forge"],
-		["asset.cache", str(int(assets["cache"])), "asset_text.cache"],
-		["ui.reinforcement_short", str(int(assets["reinforcement"])), "asset_text.reinforcement"],
-		["ui.objectives_short", str(int(player["objectives_collected"])), "ui.objectives"],
-		["ui.orders_short", orders, "ui.orders_tip"],
-		["ui.worlds", str(int(player["friendly_worlds"])), ""],
+		["ui.materiel_short", str(int(player["materiel"])), "ui.materiel", "materiel"],
+		["ui.command_short", str(int(player["command_level"])), "ui.command_level_tip", "command"],
+		["asset.forge", str(int(assets["forge"])), "asset_text.forge", "forge"],
+		["asset.cache", str(int(assets["cache"])), "asset_text.cache", "cache"],
+		["ui.reinforcement_short", str(int(assets["reinforcement"])), "asset_text.reinforcement", "reinforcement"],
+		["ui.objectives_short", str(int(player["objectives_collected"])), "ui.objectives", "objective"],
+		["ui.orders_short", orders, "ui.orders_tip", "orders"],
+		["ui.worlds", str(int(player["friendly_worlds"])), "", "worlds"],
 	]
 	for row: Array in rows:
-		_add_stat(tr(String(row[0])), String(row[1]), tr(String(row[2])) if not String(row[2]).is_empty() else "")
+		_add_stat(tr(String(row[0])), String(row[1]), tr(String(row[2])) if not String(row[2]).is_empty() else "",
+			String(row[3]))
 		_stat_values[String(row[0])] = _stats.get_child(_stats.get_child_count() - 1)
 	var upgrades: Array = player.get("order_upgrades", [])
 	if not upgrades.is_empty():
@@ -248,7 +255,7 @@ func _update_player(player: Dictionary, human: int) -> void:
 			if not used:
 				fresh += 1
 			lines.append(("✓ " if used else "▲ ") + names.order_upgrade(String(owned["upgrade"])))
-		_add_stat(tr("ui.upgrades_short"), "%d/%d" % [fresh, upgrades.size()], "\n".join(lines))
+		_add_stat(tr("ui.upgrades_short"), "%d/%d" % [fresh, upgrades.size()], "\n".join(lines), "upgrade")
 		_stat_values["ui.upgrades_short"] = _stats.get_child(_stats.get_child_count() - 1)
 	for child in _scheme_slot.get_children():
 		_scheme_slot.remove_child(child)
@@ -259,7 +266,13 @@ func _update_player(player: Dictionary, human: int) -> void:
 		_scheme_slot.add_child(SchemeChip.make(String(scheme), names, true))
 
 
-func _add_stat(title: String, value: String, tooltip: String) -> void:
+## Строка своей панели: значок, подпись, число (три ячейки сетки).
+func _add_stat(title: String, value: String, tooltip: String, icon := "") -> void:
+	var glyph := stat_icon(icon, 16.0)
+	glyph.name = "Icon_" + icon
+	glyph.tooltip_text = tooltip
+	glyph.mouse_filter = Control.MOUSE_FILTER_PASS
+	_stats.add_child(glyph)
 	var name_label := Label.new()
 	name_label.text = title
 	name_label.modulate = Color(0.72, 0.75, 0.82)
@@ -271,10 +284,20 @@ func _add_stat(title: String, value: String, tooltip: String) -> void:
 	value_label.text = value
 	value_label.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	value_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	value_label.custom_minimum_size.x = 22
+	value_label.custom_minimum_size.x = 26
 	value_label.add_theme_font_size_override("font_size", 14)
 	_stats.add_child(name_label)
 	_stats.add_child(value_label)
+
+
+## Значок счётчика своей панели и панели фракции: ресурсы — значки ресурсов, приказы
+## и миры — свои значки (картинка `icons/resources/<вид>`, если художник её положил).
+static func stat_icon(kind: String, size: float) -> Control:
+	if kind.is_empty():
+		var spacer := Control.new()
+		spacer.custom_minimum_size = Vector2(size, size)
+		return spacer
+	return Icons.resource(kind, size, Glyph.COLORS.get(kind, Color(0.8, 0.84, 0.92)))
 
 
 ## Полоса игроков в верхней строке: все места в порядке хода этого раунда (первый игрок
@@ -525,6 +548,7 @@ func open_faction(seat: int, tab: int) -> void:
 ## Бой идёт: своя панель и строка подсказки не нужны, рука и полоса режима внизу.
 func set_combat(active: bool) -> void:
 	_player_panel.visible = not active
+	legend.visible = not active
 	_reserve_bar_space.call_deferred()
 
 

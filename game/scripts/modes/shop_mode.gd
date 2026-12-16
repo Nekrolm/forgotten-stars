@@ -31,8 +31,10 @@ func show() -> void:
 	if request.get("system") != null:
 		add_upgrade_chips("strategize")
 	var player := own_player()
-	ctx.bar.set_info(Texts.fmt("ui.shop_info", {"materiel": int(player["materiel"]),
-		"level": int(player["command_level"])}))
+	ctx.bar.add_counters([
+		["materiel", int(player["materiel"]), tr("ui.materiel")],
+		["command", int(player["command_level"]), tr("ui.command_level")],
+	])
 	_deck_buttons.clear()
 	_tiles.clear()
 	var row := ctx.bar.content()
