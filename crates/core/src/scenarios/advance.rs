@@ -114,6 +114,10 @@ fn adjacent_world_always_gives_a_path() {
         DecisionKind::MoveGroundUnits { .. }
     ));
     assert!(offered(&scenario, watcher, scenario.world("ioskara")));
+    // Соседний мир — путь напрямую, промежуточных областей нет.
+    let events = kinds(&scenario.play(WARDENS, mv(watcher, scenario.world("ioskara"))));
+    assert!(events.iter().any(|event| matches!(event,
+        EventKind::UnitMoved { unit, via, .. } if *unit == watcher && via.is_empty())));
     // До Юрмунда нет цепочки своих областей.
     assert!(!offered(&scenario, watcher, scenario.world("jurmund")));
 }
@@ -129,7 +133,18 @@ fn ships_carry_ground_units_through_a_friendly_void() {
     // Других кораблей нет: шаг кораблей закончился сам.
     scenario.play(WARDENS, mv(frigate, scenario.area("n01", Quadrant::Sw)));
     assert!(offered(&scenario, watcher, jurmund));
-    scenario.play(WARDENS, mv(watcher, jurmund));
+    let events = kinds(&scenario.play(WARDENS, mv(watcher, jurmund)));
+    // Событие несёт путь: клиент показывает, как отряд садится на корабль и высаживается.
+    let via = events
+        .iter()
+        .find_map(|event| match event {
+            EventKind::UnitMoved { unit, via, .. } if *unit == watcher => Some(via.clone()),
+            _ => None,
+        })
+        .expect("the move is reported");
+    assert!(!via.is_empty(), "the path through the void is reported");
+    assert!(via.contains(&scenario.area("n01", Quadrant::Sw)));
+    assert!(!via.contains(&tirrem) && !via.contains(&jurmund));
     assert_eq!(
         scenario.state().pieces().unit(watcher).unwrap().area,
         jurmund

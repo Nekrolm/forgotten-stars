@@ -6,9 +6,7 @@ extends RefCounted
 ## вида `таблица.ключ`, например `unit.watcher` или `ui.new_game`. Дальше все строки берутся
 ## через `tr()`, а `Control` с текстом-ключом переводится сам. Подстановки в строках пишутся
 ## как `{имя}` и заполняются через [method fmt]. Выбранный язык хранится в настройках
-## пользователя. См. `docs/client.md`, «Локализация».
-
-const SETTINGS_PATH := "user://settings.cfg"
+## пользователя ([Settings]). См. `docs/client.md`, «Локализация».
 
 static var _loaded := false
 
@@ -27,10 +25,7 @@ static func ensure_loaded() -> void:
 		for key: String in texts:
 			translation.add_message(key, texts[key])
 		TranslationServer.add_translation(translation)
-	var settings := ConfigFile.new()
-	var code := ""
-	if settings.load(SETTINGS_PATH) == OK:
-		code = settings.get_value("ui", "locale", "")
+	var code := String(Settings.value("interface", "locale"))
 	if code.is_empty():
 		code = "ru" if OS.get_locale_language() == "ru" else "en"
 	TranslationServer.set_locale(code)
@@ -40,14 +35,10 @@ static func locale() -> String:
 	return TranslationServer.get_locale()
 
 
-## Переключить язык и запомнить выбор. Узлы узнают о смене через
-## `NOTIFICATION_TRANSLATION_CHANGED`.
+## Переключить язык. Выбор запоминают настройки ([Settings], раздел `interface`). Узлы
+## узнают о смене через `NOTIFICATION_TRANSLATION_CHANGED`.
 static func set_locale(code: String) -> void:
 	TranslationServer.set_locale(code)
-	var settings := ConfigFile.new()
-	settings.load(SETTINGS_PATH)
-	settings.set_value("ui", "locale", code)
-	settings.save(SETTINGS_PATH)
 
 
 static func text(key: String) -> String:

@@ -138,12 +138,46 @@ func combatant(target: Dictionary, area_index := -1) -> String:
 	return "?"
 
 
+## Номер системы в клетке поля или -1, если клетка пуста.
+func system_at(x: int, y: int) -> int:
+	var systems: Array = board.get("systems", [])
+	for index in systems.size():
+		var pos: Dictionary = systems[index].get("pos", {})
+		if int(pos.get("x", -1)) == x and int(pos.get("y", -1)) == y:
+			return int(systems[index].get("id", index))
+	return -1
+
+
+## Граница, на которой лежит шторм: по системам с обеих сторон, без координат сетки.
+## Вертикальная граница `{x, y}` идёт между клетками `(x - 1, y)` и `(x, y)`,
+## горизонтальная — между `(x, y - 1)` и `(x, y)` (см. `crates/core/src/board.rs`).
 func border(value: Dictionary) -> String:
-	return Texts.fmt("ui.storm_border", {
-		"line": tr("ui.line_" + String(value.get("line", ""))),
-		"x": int(value.get("x", 0)),
-		"y": int(value.get("y", 0)),
-	})
+	var x := int(value.get("x", 0))
+	var y := int(value.get("y", 0))
+	var vertical := String(value.get("line", "")) == "vertical"
+	var sides: Array[String] = []
+	for cell: Vector2i in [Vector2i(x - 1, y) if vertical else Vector2i(x, y - 1), Vector2i(x, y)]:
+		var index := system_at(cell.x, cell.y)
+		if index >= 0:
+			sides.append(system(index))
+	match sides.size():
+		2:
+			return Texts.fmt("ui.storm_between", {"a": sides[0], "b": sides[1]})
+		1:
+			return Texts.fmt("ui.storm_edge", {"system": sides[0]})
+	return tr("ui.storm_somewhere")
+
+
+## Свободная клетка поля при подготовке: по соседним системам.
+func cell(x: int, y: int) -> String:
+	var near: Array[String] = []
+	for offset: Vector2i in [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)]:
+		var index := system_at(x + offset.x, y + offset.y)
+		if index >= 0:
+			near.append(system(index))
+	if near.is_empty():
+		return tr("ui.cell_open")
+	return Texts.fmt("ui.cell_near", {"systems": ", ".join(near.slice(0, 2))})
 
 
 func order(kind: String) -> String:

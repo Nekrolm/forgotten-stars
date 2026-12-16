@@ -31,5 +31,7 @@ tools/godot-import.sh
 godot_test res://tests/smoke.gd
 godot_test res://tests/full_game.gd
 godot_test res://tests/game_scene.gd
+godot_test res://tests/presentation.gd
+godot_test res://tests/animations.gd
 
 echo "== Всё прошло"

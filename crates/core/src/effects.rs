@@ -165,6 +165,11 @@ pub(crate) fn move_storm(
 
 /// Переставить отряд в другую область. Проверки пути делает вызывающий.
 pub(crate) fn move_unit(ctx: &mut Ctx<'_>, unit: UnitId, to: AreaId) {
+    move_unit_via(ctx, unit, to, Vec::new());
+}
+
+/// Переставить отряд, указав промежуточные области его пути (для показа в клиенте).
+pub(crate) fn move_unit_via(ctx: &mut Ctx<'_>, unit: UnitId, to: AreaId, via: Vec<AreaId>) {
     let piece = ctx
         .state
         .pieces
@@ -172,7 +177,12 @@ pub(crate) fn move_unit(ctx: &mut Ctx<'_>, unit: UnitId, to: AreaId) {
         .expect("only units on the board move");
     let from = piece.area;
     piece.area = to;
-    ctx.emit(EventKind::UnitMoved { unit, from, to });
+    ctx.emit(EventKind::UnitMoved {
+        unit,
+        from,
+        to,
+        via,
+    });
 }
 
 /// Уничтожить постройку. Она возвращается в общий запас, маркер контроля освобождается.

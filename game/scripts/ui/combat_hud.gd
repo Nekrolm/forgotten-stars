@@ -82,7 +82,47 @@ func open(stage_kind: String, stage_area: int, stage_seats: Array, attacker_seat
 	for index in 2:
 		_clear(_sides[index])
 		(_sides[index] as Control).visible = seats[index] >= 0
+		# Пока очередь показа не дошла до вида партии с боем, панели не пустые: сторона,
+		# её роль и знак — из события начала боя.
+		if seats[index] >= 0 and kind == "combat":
+			_build_preview(index)
 	_clear(_hand)
+
+
+func _build_preview(index: int) -> void:
+	var panel: PanelContainer = _sides[index]
+	var seat := int(seats[index])
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 6)
+	panel.add_child(column)
+	column.add_child(_side_header(seat, "attacker" if seat == attacker else "defender"))
+	var totals := HBoxContainer.new()
+	totals.add_theme_constant_override("separation", 14)
+	for face: String in FACES:
+		var chip := HBoxContainer.new()
+		chip.add_theme_constant_override("separation", 4)
+		chip.add_child(FaceIcon.make(face, 18.0))
+		var dash := _label("·", 18)
+		dash.modulate = DIM
+		chip.add_child(dash)
+		totals.add_child(chip)
+	column.add_child(totals)
+	panel.reset_size.call_deferred()
+
+
+## Заголовок стороны: знак фракции, имя цветом фракции, роль.
+func _side_header(seat: int, role: String) -> HBoxContainer:
+	var header := HBoxContainer.new()
+	header.add_theme_constant_override("separation", 6)
+	header.add_child(FactionMark.make(_faction(seat), 18.0))
+	var name_label := _label(names.faction(seat), 17)
+	name_label.modulate = SectorMap.FACTION_COLORS.get(_faction(seat), Color.WHITE).lightened(0.4)
+	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(name_label)
+	var role_label := _label(tr("ui.role_" + role), 13)
+	role_label.modulate = DIM
+	header.add_child(role_label)
+	return header
 
 
 func close() -> void:
@@ -126,15 +166,7 @@ func _build_side(index: int, side: Dictionary, role: String) -> void:
 	column.add_theme_constant_override("separation", 6)
 	panel.add_child(column)
 	var seat := int(side["seat"])
-	var header := HBoxContainer.new()
-	var name_label := _label(names.faction(seat), 17)
-	name_label.modulate = SectorMap.FACTION_COLORS.get(_faction(seat), Color.WHITE).lightened(0.4)
-	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	header.add_child(name_label)
-	var role_label := _label(tr("ui.role_" + role), 13)
-	role_label.modulate = DIM
-	header.add_child(role_label)
-	column.add_child(header)
+	column.add_child(_side_header(seat, role))
 
 	var totals := HBoxContainer.new()
 	totals.add_theme_constant_override("separation", 14)
@@ -343,8 +375,18 @@ func refit() -> void:
 
 # --- События -------------------------------------------------------------------------------
 
-## Карта раскрыта: она ложится на стол стороны сразу, до вида партии.
-func reveal_card(seat: int, card: String) -> void:
+## Заставка перед боем и перелёт камеры: интерфейс боя ждёт и проявляется после них.
+func set_intro(active: bool) -> void:
+	if active:
+		modulate.a = 0.0
+		return
+	var tween := create_tween()
+	tween.tween_property(self, "modulate:a", 1.0, 0.3)
+
+
+## Карта раскрыта: она ложится на стол стороны сразу, до вида партии. С анимацией —
+## карта вылетает (своя из руки снизу, чужая сверху), переворачивается и ложится на стол.
+func reveal_card(seat: int, card: String, animate := false) -> void:
 	var index := seats.find(seat)
 	if index < 0 or not visible:
 		return
@@ -367,6 +409,64 @@ func reveal_card(seat: int, card: String) -> void:
 		column.add_child(grid)
 		column.move_child(grid, at)
 	grid.add_child(tile)
+	if animate and is_inside_tree() and not Presentation.is_headless():
+		_fly_card(tile, card, seat == human)
+
+
+## Полёт карты на стол: рубашкой вверх, на середине пути переворот лицом.
+func _fly_card(tile: CardTile, card: String, own: bool) -> void:
+	tile.modulate.a = 0.0
+	var waiting: WeakRef = weakref(tile)
+	await get_tree().process_frame
+	if waiting.get_ref() == null:
+		return
+	var screen := get_viewport().get_visible_rect().size
+	var start := Vector2(screen.x / 2.0 - CardTile.FACE_SIZE.x / 2.0,
+		screen.y - CardTile.FACE_SIZE.y - HAND_BOTTOM if own else 60.0)
+	var flyer := CardTile.face_up(_card(card))
+	flyer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	flyer.size = CardTile.FACE_SIZE
+	flyer.pivot_offset = CardTile.FACE_SIZE / 2.0
+	flyer.position = start
+	flyer.top_level = true
+	add_child(flyer)
+	var back := CardTile.card_back(true)
+	back.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	back.custom_minimum_size = CardTile.FACE_SIZE
+	back.size = CardTile.FACE_SIZE
+	flyer.add_child(back)
+	var target := tile.global_position
+	var target_scale := tile.size / CardTile.FACE_SIZE
+	var tween := flyer.create_tween()
+	tween.tween_property(flyer, "position", (start + target) / 2.0 - Vector2(0, 40), 0.25).set_ease(Tween.EASE_OUT)
+	tween.parallel().tween_property(flyer, "scale", Vector2(0.0, 1.1), 0.25)
+	tween.tween_callback(back.queue_free)
+	tween.tween_property(flyer, "scale", Vector2(1.1, 1.1), 0.2)
+	tween.tween_interval(0.15)
+	tween.tween_property(flyer, "position", target - (CardTile.FACE_SIZE - tile.size) / 2.0, 0.3).set_trans(Tween.TRANS_SINE)
+	tween.parallel().tween_property(flyer, "scale", target_scale, 0.3)
+	# Плитка на столе могла уйти (вид партии перестроил панель): держим её слабой ссылкой.
+	var tile_ref: WeakRef = weakref(tile)
+	tween.tween_callback(func() -> void:
+		var placed := tile_ref.get_ref() as CardTile
+		if placed != null:
+			placed.modulate.a = 1.0
+		flyer.queue_free())
+
+
+## Карта сброшена со стола: её плитка улетает вверх и тает (вид партии затем уберёт её).
+func discard_card(seat: int, card: String) -> void:
+	var index := seats.find(seat)
+	if index < 0 or not visible:
+		return
+	var panel: PanelContainer = _sides[index]
+	for tile in panel.find_children("*", "CardTile", true, false):
+		var card_tile := tile as CardTile
+		if card_tile.card == card and not card_tile.back and card_tile.modulate.a > 0.5:
+			var tween := card_tile.create_tween().set_parallel(true)
+			tween.tween_property(card_tile, "modulate:a", 0.15, 0.4)
+			tween.tween_property(card_tile, "position:y", card_tile.position.y - 18.0, 0.4)
+			return
 
 
 func set_round(round_number: int) -> void:

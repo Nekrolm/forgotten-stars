@@ -1,40 +1,42 @@
 class_name CombatStage
 extends Node3D
-## Постановка боя прямо на карте: камера переносит игрока в область, где идёт бой.
+## Постановка боя: заставка «один против другого», перенос камеры с карты на место боя
+## и арена ([CombatArena]), где стоят и сражаются силы сторон. Орбитальный удар — легче,
+## на самой карте: корабли над миром бьют по его поверхности.
 ##
-## Когда начинается бой, камера плавно подлетает к спорной области, остальная карта
-## прячется, а силы сторон встают строем слева и справа: те же фигуры карты, бастион
-## и жетоны подкрепления (дрогнувшие лежат на боку). Посередине, ближе к камере, — лоток
-## с кубиками ([DiceTray]). По концу боя камера возвращается туда, откуда прилетела.
-## Орбитальный удар показывается легче: пустота с кораблями, мир-цель и кубики удара.
+## Порядок показа боя: событие `combat_started` открывает заставку ([VersusScene]),
+## кубики начального броска (`dice_rolled` обеих сторон) бросаются в ней одновременно
+## и переносятся под эмблемы; затем камера карты подлетает к спорной области, проходит
+## сквозь атмосферу (вспышка цветом мира) и опускается на арену. По концу боя камера
+## возвращается на карту туда, откуда прилетела. Очередь показа ждёт эти переходы
+## ([method EventQueue.hold]); «Пропустить» и щелчок по заставке обрывают их сразу.
 ##
 ## Постановка ничего не решает: состав сторон, кубики, жетоны и итог приходят из событий
-## и вида партии. События только анимируют переход, вид партии сверяет всё заново.
+## и вида партии. События только анимируют переход, вид партии сверяет всё заново, поэтому
+## продолжение из сохранения посреди боя сразу показывает арену (без заставки).
 ##
-## Узлы для будущей сцены с моделями: `CombatStage` стоит в центре области боя, ось +X
-## смотрит от левой стороны к правой; `DiceTray` (с `Side_0`/`Side_1`/`Die_<n>`),
-## `Tokens/Token_<seat>_<id>` — жетоны подкрепления (обёртки как у отрядов, `Model`,
-## `Anchor_Top`, `Anchor_Center`, `Highlight`), `Anchor_Left` и `Anchor_Right` — середины
-## строя сторон. Фигуры отрядов остаются узлами карты (`Pieces/Unit_<id>`), постановка
-## только задаёт им места ([method SectorMap.stage_unit]).
+## Узлы: `CombatStage` стоит в центре спорной области на карте; `Arena` ([CombatArena],
+## строится на каждый бой); `DiceTray` — лоток удара на карте; `Versus` — заставка;
+## `Fade` — затемнение перехода; `StrikeFx` — эффекты удара на карте.
 
 ## Появилась или ушла постановка: интерфейс боя открывается и закрывается вместе с ней.
 signal opened(kind: String)
 signal closed
 ## Карта вокруг боя открыта или снова закрыта (выбор области, отступление).
 signal map_toggled(open: bool)
+## Идёт заставка или перелёт к арене: интерфейс боя ждёт.
+signal intro_changed(active: bool)
 
-const CAMERA_DISTANCE := 13.5
-const CAMERA_PITCH := 30.0
 const STRIKE_DISTANCE := 14.0
-## Насколько строй сторон отстоит от центра области и шаг строя, метры карты.
-const LINE_OFFSET := 3.3
-const ROW_STEP := 1.3
-const COLUMN_STEP := 1.05
-const PER_COLUMN := 4
-## Лоток с кубиками: на сколько ближе к камере, чем центр области.
-const TRAY_OFFSET := 2.7
 const CAMERA_SMOOTHING := 3.2
+## Перелёт к арене при скорости 1: подлёт к миру, вспышка атмосферы, спуск на поле.
+const APPROACH := 0.9
+const FLASH := 0.25
+const DESCENT := 1.1
+## Возврат на карту после боя.
+const RETURN := 0.45
+## Длина удара по поверхности мира, пока идёт удар.
+const STRIKE_VOLLEY := 0.16
 
 var map: SectorMap
 var client: GameClient
@@ -48,15 +50,29 @@ var attacker := -1
 var ending := false
 ## Итог боя для интерфейса: `{"winner", "by", "attacker_morale", "defender_morale"}`.
 var outcome: Dictionary = {}
+## Активный лоток кубиков: арены в бою, карты при ударе.
+var tray: DiceTray
+## Арена текущего боя или `null`.
+var arena: CombatArena
 
 var _camera_return: Dictionary = {}
 var _default_smoothing := 10.0
 var _unit_areas: Dictionary = {}
 var _tokens: Dictionary = {}
 var _map_open := false
+var _arena_shown := false
+var _intro := false
+var _versus_sides := 0
+var _transition: Tween
+var _strike_ships: Array = []
+var _strike_timer := 0.0
+var _strike_live := false
+var _rng := RandomNumberGenerator.new()
 
-@onready var tray: DiceTray = $DiceTray
-@onready var _tokens_root: Node3D = $Tokens
+@onready var map_tray: DiceTray = $DiceTray
+@onready var versus: VersusScene = $Versus
+@onready var _fade: ColorRect = $Fade/Rect
+@onready var strike_fx: ArenaFx = $StrikeFx
 
 
 func setup(sector_map: SectorMap, game_client: GameClient) -> void:
@@ -64,16 +80,43 @@ func setup(sector_map: SectorMap, game_client: GameClient) -> void:
 	client = game_client
 	_default_smoothing = map.rig.smoothing
 	map.extra_picker = pick_at
+	map.highlights_added.connect(func(refs: Dictionary, color: Color) -> void:
+		if arena != null:
+			arena.highlight(refs, color))
+	map.highlights_cleared.connect(func() -> void:
+		if arena != null:
+			arena.clear_highlight(false))
+	client.queue.skipped.connect(finish_intro)
+	versus.finished.connect(_on_versus_finished)
+	versus.skip_requested.connect(skip_intro)
 	visible = false
+	tray = map_tray
+	_rng.seed = 5
+	_fade.color.a = 0.0
+	_fade.visible = false
 
 
 func is_active() -> bool:
 	return not kind.is_empty()
 
 
+## Идёт заставка или перелёт к арене.
+func is_intro() -> bool:
+	return _intro
+
+
+## Арена на экране (а не карта вокруг боя).
+func is_arena_shown() -> bool:
+	return _arena_shown
+
+
 ## Сторона постановки (0 — левая, 1 — правая) для места или -1.
 func side_of(seat: int) -> int:
 	return seats.find(seat)
+
+
+func _speed() -> float:
+	return maxf(client.queue.speed, 0.1) if client != null else 1.0
 
 
 # --- Вход и выход --------------------------------------------------------------------------
@@ -86,54 +129,152 @@ func _enter(new_kind: String, new_area: int, attacker_seat: int, defender_seat: 
 	attacker = attacker_seat
 	ending = false
 	outcome = {}
+	_tokens.clear()
 	var human := client.human_seat()
 	seats = [attacker_seat, defender_seat]
 	if defender_seat == human:
 		seats = [defender_seat, attacker_seat]
 	_camera_return = map.rig.snapshot()
-	var center := map.area_center(area)
-	position = center
+	position = map.area_center(area)
 	visible = true
-	tray.clear_side(0)
-	tray.clear_side(1)
-	tray.position = Vector3(0, 0.02, TRAY_OFFSET)
-	tray.visible = true
-	map.rig.smoothing = CAMERA_SMOOTHING if not instant else _default_smoothing
-	if kind == "combat":
-		map.set_focus([map.area_system(area)], [area])
-		map.rig.frame(center + Vector3(0, 0, 1.6), CAMERA_DISTANCE, 0.0, CAMERA_PITCH, instant)
 	_map_open = false
-	_restore_smoothing_later()
+	if kind == "combat":
+		_build_arena()
+		tray = arena.tray
+		if instant:
+			_show_arena(true)
+	else:
+		tray = map_tray
+		map_tray.visible = true
+		map_tray.clear_side(0)
+		map_tray.clear_side(1)
 	opened.emit(kind)
 
 
-func _enter_strike(seat: int, from: int, target: int, instant: bool) -> void:
+func _build_arena() -> void:
+	arena = CombatArena.new()
+	var on_world := map.is_world(area)
+	var world_id := ""
+	var structures: Array = []
+	var backdrop: Array = []
+	var view := client.shown_view
+	var system := map.area_system(area)
+	for info: Dictionary in view["board"]["areas"]:
+		if info["def"]["kind"] != "world":
+			continue
+		if int(info["id"]) == area:
+			world_id = String(info["def"]["id"])
+		elif int(info["system"]) == system:
+			backdrop.append(String(info["def"]["id"]))
+	for structure: Dictionary in view.get("structures", []):
+		if int(structure["area"]) == area:
+			structures.append({"id": int(structure["id"]), "kind": String(structure["kind"]),
+				"owner": int(structure["owner"])})
+	var levels := {}
+	for faction: Dictionary in client.content().get("factions", []):
+		for unit: Dictionary in faction.get("unit", []):
+			levels[String(unit["id"])] = int(unit.get("level", 1))
+	arena.build({"on_world": on_world, "world_id": world_id, "seats": seats, "area": area,
+		"colors": [map.faction_color(seats[0]), map.faction_color(seats[1])],
+		"structures": structures, "backdrop": backdrop, "levels": levels})
+	arena.visible = false
+	add_child(arena)
+
+
+## Показать арену вместо карты (камера арены, карта спрятана, мышь — по арене).
+func _show_arena(at_rest: bool) -> void:
+	if arena == null:
+		return
+	_arena_shown = true
+	arena.visible = true
+	arena.camera.current = true
+	map.visible = false
+	map.exclusive_picker = true
+	if at_rest:
+		arena._place_camera()
+
+
+## Снова карта: её камера, мышь по карте.
+func _show_map() -> void:
+	_arena_shown = false
+	if arena != null:
+		arena.visible = false
+	map.visible = true
+	map.exclusive_picker = false
+	map.rig.camera.current = true
+
+
+func _enter_strike(seat: int, from: int, target: int, ships: Array, instant: bool) -> void:
 	_enter("strike", target, seat, -1, instant)
-	var source := map.area_center(from)
 	var aim := map.area_center(target)
-	var middle := (source + aim) / 2.0
+	var radius := map.world_radius(target) if map.is_world(target) else 1.5
 	position = aim
-	tray.position = (middle - aim) + Vector3(0, 0.02, TRAY_OFFSET)
+	# Камера смотрит на мир-цель чуть сверху; корабли висят над ним со стороны, откуда
+	# пришли; лоток — перед миром, ближе к камере.
+	map_tray.position = Vector3(0, 0.02, radius + 2.2)
 	map.set_focus([map.area_system(target)], [from, target])
-	map.rig.frame(middle + Vector3(0, 0, 1.5), STRIKE_DISTANCE, 0.0, 40.0, instant)
+	map.rig.smoothing = CAMERA_SMOOTHING if not instant else _default_smoothing
+	map.rig.frame(aim + Vector3(0, radius * 1.4, 0), STRIKE_DISTANCE + radius * 2.6, 0.0, 22.0, instant)
+	_restore_smoothing_later()
 	set_meta("from", from)
+	_stage_strike_ships(ships, instant)
+
+
+## Корабли удара встают дугой над миром-целью и смотрят на него.
+func _stage_strike_ships(ships: Array, instant: bool) -> void:
+	_strike_ships = ships.duplicate()
+	var center := map.area_center(area)
+	var radius := map.world_radius(area) if map.is_world(area) else 1.5
+	var from: int = get_meta("from", area)
+	var toward := (map.area_center(from) - center)
+	toward.y = 0.0
+	toward = toward.normalized() if toward.length() > 0.01 else Vector3.LEFT
+	for index in _strike_ships.size():
+		var spread := (index - (_strike_ships.size() - 1) / 2.0) * 0.9
+		var side := toward.cross(Vector3.UP).normalized()
+		# Не выше, чем помещается в кадр камеры удара (см. [method _enter_strike]).
+		var point := center + toward * (radius + 1.4) + side * spread + Vector3(0, radius * 1.6 + 1.2, 0)
+		var id := int(_strike_ships[index])
+		map.stage_unit(id, point, 0.0 if instant else 0.6)
+		var node := map.unit_node(id)
+		if node != null:
+			var aim := center + Vector3(0, radius, 0) - point
+			node.basis = Basis.looking_at(aim, Vector3.UP).scaled(Vector3.ONE * SectorMap.PIECE_SCALE)
+	_strike_live = true
 
 
 func _leave(instant := false) -> void:
 	if not is_active():
 		return
+	var was_arena := _arena_shown
 	kind = ""
 	area = -1
 	ending = false
-	visible = false
-	_reset_facing()
+	_strike_live = false
+	_strike_ships = []
+	_end_intro()
+	versus.abort()
+	if _transition != null:
+		_transition.kill()
+		_transition = null
 	map.unstage_all()
 	map.clear_focus()
-	for node: Node3D in _tokens.values():
-		node.queue_free()
+	map_tray.clear_highlight()
+	map_tray.visible = false
+	_show_map()
+	if arena != null:
+		arena.queue_free()
+		arena = null
+	tray = map_tray
 	_tokens.clear()
-	tray.clear_highlight()
-	map.rig.smoothing = CAMERA_SMOOTHING if not instant else _default_smoothing
+	visible = false
+	if was_arena and not instant:
+		# Камера выходит с арены к миру и отлетает туда, где была до боя.
+		_flash(Color(0.85, 0.9, 1.0), RETURN)
+		map.rig.smoothing = CAMERA_SMOOTHING
+		client.queue.hold(RETURN)
+	else:
+		map.rig.smoothing = CAMERA_SMOOTHING if not instant else _default_smoothing
 	map.rig.restore(_camera_return, instant)
 	_restore_smoothing_later()
 	map.show_view(client.shown_view, instant)
@@ -143,18 +284,133 @@ func _leave(instant := false) -> void:
 func _restore_smoothing_later() -> void:
 	if not is_inside_tree():
 		return
-	get_tree().create_timer(1.4).timeout.connect(func() -> void:
-		if map != null:
+	get_tree().create_timer(1.6).timeout.connect(func() -> void:
+		if map != null and not _intro:
 			map.rig.smoothing = _default_smoothing)
 
 
+# --- Заставка и перелёт --------------------------------------------------------------------
+
+func _start_versus() -> void:
+	var info := {"factions": [], "colors": [], "names": [], "roles": []}
+	for seat: int in seats:
+		info["factions"].append(String(client.shown_view["players"][seat]["faction"]) if seat >= 0 else "")
+		info["colors"].append(map.faction_color(seat))
+		info["names"].append(client.names.faction(seat))
+		info["roles"].append("attacker" if seat == attacker else "defender")
+	_versus_sides = 0
+	_set_intro(true)
+	versus.begin(info, _speed())
+	client.queue.hold(VersusScene.INTRO + 0.15)
+
+
+func _on_versus_finished() -> void:
+	if kind == "combat" and _intro and not _arena_shown:
+		_start_dive()
+
+
+## Перелёт: камера карты подлетает к области боя, вспышка атмосферы, камера арены
+## опускается на поле.
+func _start_dive() -> void:
+	if arena == null:
+		return
+	_set_intro(true)
+	var speed := _speed()
+	var center := map.area_center(area)
+	var on_world := map.is_world(area)
+	var height := map.world_radius(area) + 0.1 if on_world else 1.0
+	map.set_focus([map.area_system(area)], [area])
+	map.rig.smoothing = CAMERA_SMOOTHING * 1.6 * speed
+	map.rig.frame(center + Vector3(0, height, 0), (map.world_radius(area) * 2.6) if on_world else 7.0,
+		0.0, 38.0)
+	var tint := Color(0.9, 0.95, 1.0)
+	if on_world:
+		tint = (PlanetLook.of(arena.world_id)["horizon"] as Color).lightened(0.3)
+	if _transition != null:
+		_transition.kill()
+	_transition = create_tween()
+	_transition.set_speed_scale(speed)
+	_transition.tween_interval(APPROACH)
+	_transition.tween_callback(func() -> void: _flash(tint, FLASH * 2.0 / speed))
+	_transition.tween_interval(FLASH)
+	_transition.tween_callback(func() -> void:
+		_show_arena(false)
+		arena.camera.global_transform = arena.camera_entry())
+	_transition.tween_method(func(t: float) -> void:
+		if arena == null:
+			return
+		var from := arena.camera_entry()
+		var to := arena.camera_rest()
+		var eased := 1.0 - pow(1.0 - t, 3.0)
+		arena.camera.global_transform = Transform3D(from.basis.slerp(to.basis, eased), from.origin.lerp(to.origin, eased)),
+		0.0, 1.0, DESCENT)
+	_transition.tween_callback(func() -> void:
+		map.rig.smoothing = _default_smoothing
+		_set_intro(false))
+
+
+## Сколько (при скорости 1) идёт перелёт к арене.
+static func dive_duration() -> float:
+	return APPROACH + FLASH + DESCENT
+
+
+## Вспышка на весь экран: нарастает и гаснет за `time` секунд.
+func _flash(color: Color, time: float) -> void:
+	if not is_inside_tree() or Presentation.is_headless():
+		return
+	_fade.visible = true
+	_fade.color = Color(color, 0.0)
+	var tween := _fade.create_tween()
+	tween.tween_property(_fade, "color:a", 1.0, time * 0.45)
+	tween.tween_property(_fade, "color:a", 0.0, time * 0.55)
+	tween.tween_callback(func() -> void: _fade.visible = false)
+
+
+## Пропустить заставку и перелёт (щелчок по заставке).
+func skip_intro() -> void:
+	finish_intro()
+	client.queue.release()
+
+
+## Сразу закончить заставку и перелёт: арена на месте, камера в покое. Зовётся и при
+## пропуске очереди показа.
+func finish_intro() -> void:
+	if not _intro and not versus.is_playing():
+		return
+	versus.abort()
+	if _transition != null:
+		_transition.kill()
+		_transition = null
+	_fade.visible = false
+	if kind == "combat" and arena != null and not _map_open:
+		_show_arena(true)
+	map.rig.smoothing = _default_smoothing
+	_set_intro(false)
+
+
+func _end_intro() -> void:
+	if _intro:
+		_set_intro(false)
+
+
+func _set_intro(active: bool) -> void:
+	if _intro == active:
+		return
+	_intro = active
+	intro_changed.emit(active)
+
+
+# --- Карта вокруг боя ----------------------------------------------------------------------
+
 ## Временно открыть карту вокруг (отступление, лишние отряды после отступления, отряд на
-## другой мир системы): видны система боя и соседние. [method close_map] возвращает
-## постановку.
+## другой мир системы): видны система боя и соседние. [method close_map] возвращает арену.
 func open_map(systems: Array = []) -> void:
 	if not is_active():
 		return
+	finish_intro()
 	_map_open = true
+	if kind == "combat":
+		_show_map()
 	map_toggled.emit(true)
 	var list := systems.duplicate()
 	if list.is_empty():
@@ -172,7 +428,7 @@ func close_map() -> void:
 	map_toggled.emit(false)
 	if kind == "combat":
 		map.set_focus([map.area_system(area)], [area])
-		map.rig.frame(map.area_center(area) + Vector3(0, 0, 1.6), CAMERA_DISTANCE, 0.0, CAMERA_PITCH)
+		_show_arena(true)
 	else:
 		map.set_focus([map.area_system(area)], [int(get_meta("from", area)), area])
 
@@ -207,140 +463,60 @@ func show_view(view: Dictionary, instant: bool) -> void:
 		var combat_area := int(combat["area"])
 		if kind != "combat" or area != combat_area:
 			_enter("combat", combat_area, int(combat["attacker"]["seat"]),
-				int(combat["defender"]["seat"]), instant)
+				int(combat["defender"]["seat"]), true)
 		for role: String in ["attacker", "defender"]:
 			var side: Dictionary = combat[role]
 			var index := side_of(int(side["seat"]))
 			tray.set_faces(index, side["dice"], false)
+			tray.set_tokens(index, side.get("tokens", {}), not instant)
 			_sync_tokens(int(side["seat"]), side["reinforcements"])
-		_arrange(view)
+		_arrange(view, instant)
 		return
 	if strike is Dictionary:
 		if kind != "strike" or area != int(strike["target"]):
-			_enter_strike(int(strike["seat"]), int(strike["from"]), int(strike["target"]), instant)
+			_enter_strike(int(strike["seat"]), int(strike["from"]), int(strike["target"]),
+				strike.get("ships", []), true)
 		tray.set_faces(0, strike["dice"]["dice"], false)
 		return
 	if is_active():
 		_leave(instant)
 
 
-## Строй сторон: отряды области боя и бастионы по владельцам, жетоны подкрепления.
-func _arrange(view: Dictionary) -> void:
-	if kind != "combat":
+## Строй сторон на арене: отряды области боя по владельцам и жетоны подкрепления.
+func _arrange(view: Dictionary, instant: bool) -> void:
+	if kind != "combat" or arena == null:
 		return
-	var by_side: Array = [[], []]
+	var members: Array = [[], []]
 	for unit: Dictionary in view.get("units", []):
 		if int(unit["area"]) != area:
 			continue
 		var index := side_of(int(unit["owner"]))
 		if index >= 0:
-			by_side[index].append({"unit": int(unit["id"]), "ship": unit["class"] == "ship"})
-	for structure: Dictionary in view.get("structures", []):
-		if int(structure["area"]) == area and structure["kind"] == "bastion":
-			var index := side_of(int(structure["owner"]))
-			if index >= 0:
-				by_side[index].push_front({"structure": int(structure["id"])})
+			members[index].append({"key": "unit:%d" % int(unit["id"]), "kind": String(unit["kind"]),
+				"class": String(unit["class"]), "routed": bool(unit["routed"])})
+	var ship := not map.is_world(area)
 	for key: String in _tokens:
 		var seat := int(key.get_slice(":", 0))
 		var index := side_of(seat)
 		if index >= 0:
-			by_side[index].append({"token": key, "ship": not map.is_world(area)})
-	for index in 2:
-		var members: Array = by_side[index]
-		for position_index in members.size():
-			var member: Dictionary = members[position_index]
-			var point := line_point(index, position_index, member.get("ship", false))
-			if member.has("unit"):
-				map.stage_unit(int(member["unit"]), point)
-				_face(map.unit_node(int(member["unit"])), index)
-			elif member.has("structure"):
-				map.stage_structure(int(member["structure"]), point)
-			else:
-				var node: Node3D = _tokens[member["token"]]
-				node.position = point - position
-				_face(node, index)
-	# Отряды, ушедшие из области боя, возвращаются в слоты карты.
-	for id: int in map.staged_units.keys():
-		if int(_unit_areas.get(id, -1)) != area:
-			var node := map.unit_node(id)
-			if node != null:
-				node.rotation_degrees.y = 0.0
-			map.stage_unit(id, null)
+			members[index].append({"key": "token:" + key, "kind": _token_kind(seat, ship),
+				"class": "ship" if ship else "ground", "routed": bool(_tokens[key]), "token": true})
+	arena.sync(members, instant or not _arena_shown)
 
 
-## Место в строю: колонны по [constant PER_COLUMN], первая — ближе к центру.
-func line_point(side: int, index: int, ship := false) -> Vector3:
-	var column := index / PER_COLUMN
-	var row := index % PER_COLUMN
-	var direction := -1.0 if side == 0 else 1.0
-	var x := direction * (LINE_OFFSET + column * COLUMN_STEP)
-	var z := (row - (PER_COLUMN - 1) / 2.0) * ROW_STEP - 0.2
-	return position + Vector3(x, 1.1 if ship else 0.05, z)
-
-
-## Фигура смотрит на противника: нос модели — −Z.
-func _face(node: Node3D, side: int) -> void:
-	if node != null:
-		node.rotation_degrees.y = -90.0 if side == 0 else 90.0
-
-
-func _reset_facing() -> void:
-	for id: int in map.staged_units:
-		var node := map.unit_node(id)
-		if node != null:
-			node.rotation_degrees.y = 0.0
-
-
-## Жетоны подкрепления стороны по виду партии.
+## Жетоны подкрепления стороны по виду партии: `место:номер` → дрогнул ли.
 func _sync_tokens(seat: int, tokens: Array) -> void:
-	var seen := {}
-	for token: Dictionary in tokens:
-		var key := "%d:%d" % [seat, int(token["id"])]
-		seen[key] = true
-		var node: Node3D = _tokens.get(key)
-		if node == null:
-			node = _make_token(seat, int(token["id"]))
-		_set_token_routed(node, bool(token["routed"]))
 	for key: String in _tokens.keys():
-		if int(key.get_slice(":", 0)) == seat and not seen.has(key):
-			(_tokens[key] as Node3D).queue_free()
+		if int(key.get_slice(":", 0)) == seat:
 			_tokens.erase(key)
-
-
-func _make_token(seat: int, id: int) -> Node3D:
-	var key := "%d:%d" % [seat, id]
-	var ship := not map.is_world(area)
-	var unit_kind := _token_kind(seat, ship)
-	var node := Models.unit(0, unit_kind, "ship" if ship else "ground", map.faction_color(seat))
-	node.name = "Token_%d_%d" % [seat, id]
-	node.scale = Vector3.ONE * SectorMap.PIECE_SCALE
-	node.set_meta("seat", seat)
-	node.set_meta("token", id)
-	# Жетон отличается от фигуры подставкой-диском.
-	var disc := MeshInstance3D.new()
-	disc.name = "TokenBase"
-	var mesh := CylinderMesh.new()
-	mesh.top_radius = 0.26
-	mesh.bottom_radius = 0.28
-	mesh.height = 0.04
-	disc.mesh = mesh
-	var material := StandardMaterial3D.new()
-	material.albedo_color = map.faction_color(seat).darkened(0.35)
-	material.emission_enabled = true
-	material.emission = map.faction_color(seat) * 0.3
-	disc.material_override = material
-	node.add_child(disc)
-	_tokens_root.add_child(node)
-	_tokens[key] = node
-	node.position = line_point(side_of(seat), 7) - position
-	return node
+	for token: Dictionary in tokens:
+		_tokens["%d:%d" % [seat, int(token["id"])]] = bool(token["routed"])
 
 
 ## Вид отряда нулевого уровня фракции этого класса: им считается жетон подкрепления.
 func _token_kind(seat: int, ship: bool) -> String:
 	var faction := String(client.shown_view["players"][seat]["faction"])
-	var content: Dictionary = client.content()
-	for item: Dictionary in content.get("factions", []):
+	for item: Dictionary in client.content().get("factions", []):
 		if String(item["id"]) != faction:
 			continue
 		for unit: Dictionary in item.get("unit", []):
@@ -349,59 +525,45 @@ func _token_kind(seat: int, ship: bool) -> String:
 	return "_ship" if ship else "_ground"
 
 
-func _set_token_routed(node: Node3D, routed: bool) -> void:
-	var model := node.get_node("Model") as Node3D
-	model.rotation_degrees = Vector3(0, 0, 80) if routed else Vector3.ZERO
-	for mesh_instance in model.find_children("*", "MeshInstance3D", true, false):
-		(mesh_instance as GeometryInstance3D).transparency = 0.45 if routed else 0.0
-
-
 func token_node(seat: int, id: int) -> Node3D:
-	return _tokens.get("%d:%d" % [seat, id])
+	return arena.figure("token:%d:%d" % [seat, id]) if arena != null else null
 
 
 ## Подсветить жетоны подкрепления: `[[seat, id], ...]`.
 func highlight_tokens(list: Array, color: Color) -> void:
-	for item: Array in list:
-		var node := token_node(int(item[0]), int(item[1]))
-		if node != null:
-			var ring := node.get_node("Highlight") as MeshInstance3D
-			(ring.material_override as StandardMaterial3D).albedo_color = color
-			ring.visible = true
+	if arena != null:
+		arena.highlight_tokens(list, color)
 
 
 func clear_token_highlight() -> void:
-	for node: Node3D in _tokens.values():
-		(node.get_node("Highlight") as Node3D).visible = false
+	if arena != null:
+		arena.clear_highlight(true)
 
 
 # --- Мышь ----------------------------------------------------------------------------------
 
-## Цель под мышью на постановке: кубик или жетон подкрепления.
+## Цель под мышью на постановке: кубик, жетон подкрепления, отряд или бастион на арене;
+## кубик удара на карте.
 func pick_at(point: Vector2) -> Dictionary:
 	if not is_active():
 		return {}
-	var camera := map.rig.camera
-	var die := tray.die_at(point, camera)
+	if kind == "combat":
+		if not _arena_shown or arena == null:
+			return {}
+		var target := arena.pick(point)
+		if target.is_empty():
+			return {}
+		target["area"] = area
+		if target["type"] == "die":
+			var seat := int(seats[int(target["side"])])
+			return {"type": "die", "seat": seat, "index": int(target["index"]), "id": int(target["index"]),
+				"face": target["face"], "area": area}
+		return target
+	var die := map_tray.die_at(point, map.rig.camera)
 	if not die.is_empty():
 		var seat := int(seats[int(die["side"])])
 		return {"type": "die", "seat": seat, "index": int(die["index"]), "id": int(die["index"]),
 			"face": die["face"]}
-	for key: String in _tokens:
-		var node: Node3D = _tokens[key]
-		var anchor := node.get_node("Anchor_Center") as Node3D
-		if camera.is_position_behind(anchor.global_position):
-			continue
-		if point.distance_to(camera.unproject_position(anchor.global_position)) < SectorMap.PICK_RADIUS_UNIT:
-			return {"type": "token", "seat": int(node.get_meta("seat")), "id": int(node.get_meta("token"))}
-	for id: int in map.staged_structures:
-		var node := map.structure_node(id)
-		if node == null:
-			continue
-		var at := node.global_position + Vector3(0, 0.5, 0)
-		if not camera.is_position_behind(at) \
-				and point.distance_to(camera.unproject_position(at)) < SectorMap.PICK_RADIUS_UNIT * 1.5:
-			return {"type": "structure", "id": id}
 	return {}
 
 
@@ -415,75 +577,157 @@ func present_event(event: Dictionary, duration: float, instant: bool) -> void:
 			_unit_areas[int(event["unit"])] = int(event["to"])
 		"combat_started":
 			_enter("combat", int(event["area"]), int(event["attacker"]), int(event["defender"]), instant)
-			_arrange_from_presented()
+			_arrange_from_presented(true)
+			if not instant:
+				if Presentation.versus_enabled:
+					_start_versus()
+				else:
+					_start_dive()
+					client.queue.hold(dive_duration())
 		"orbital_strike_started":
-			_enter_strike(int(event["seat"]), int(event["from"]), int(event["target"]), instant)
+			_enter_strike(int(event["seat"]), int(event["from"]), int(event["target"]),
+				event.get("ships", []), instant)
 	if not is_active():
 		return
+	if versus.is_playing() and event_kind != "dice_rolled" and event_kind != "combat_started":
+		versus.throw_now()
 	var side := side_of(int(event.get("seat", event.get("owner", -1))))
 	match event_kind:
 		"dice_rolled":
 			if kind == "strike":
-				side = 0
-			if side >= 0:
-				tray.roll(side, event["faces"], not instant)
+				tray.roll(0, event["faces"], not instant)
+				if not instant:
+					_strike_volley(true)
+			elif side >= 0:
+				tray.roll(side, event["faces"], false)
+				if versus.is_playing():
+					versus.load_dice(side, event["faces"])
+					_versus_sides += 1
+					if _versus_sides >= 2:
+						client.queue.hold(VersusScene.throw_duration() + dive_duration())
+					else:
+						client.queue.hold(0.3)
 		"die_gained":
 			if side >= 0:
 				tray.gain(side, String(event["face"]), not instant)
 		"dice_lost":
 			if side >= 0:
-				tray.lose(side, String(event["face"]), int(event["count"]))
+				tray.lose(side, String(event["face"]), int(event["count"]), bool(event.get("spent", false)),
+					not instant)
 		"die_rerolled":
 			if side >= 0:
 				tray.change(side, String(event["from"]), String(event["to"]), not instant)
 		"die_converted":
 			if side >= 0:
 				tray.change(side, String(event["from"]), String(event["to"]), false)
+		"combat_token_gained":
+			if side >= 0:
+				var tokens: Dictionary = tray.tokens(side).duplicate()
+				var face := String(event["face"])
+				tokens[face] = int(tokens.get(face, 0)) + 1
+				tray.set_tokens(side, tokens, not instant)
+		"combat_tokens_lost":
+			if side >= 0:
+				var tokens: Dictionary = tray.tokens(side).duplicate()
+				var face := String(event["face"])
+				tokens[face] = maxi(int(tokens.get(face, 0)) - int(event["count"]), 0)
+				tray.set_tokens(side, tokens, not instant)
 		"reinforcements_committed":
 			var existing := 0
 			for key: String in _tokens:
 				if int(key.get_slice(":", 0)) == int(event["seat"]):
 					existing += 1
 			for index in int(event["count"]):
-				_make_token(int(event["seat"]), existing + index)
-			_arrange_from_presented()
+				_tokens["%d:%d" % [int(event["seat"]), existing + index]] = false
+			_arrange_from_presented(instant)
+		"reinforcement_placed":
+			if int(event["area"]) == area:
+				var count := 0
+				for key: String in _tokens:
+					if int(key.get_slice(":", 0)) == int(event["seat"]):
+						count += 1
+				_tokens["%d:%d" % [int(event["seat"]), count]] = false
+				_arrange_from_presented(instant)
 		"unit_routed", "combatant_rallied":
-			_show_combatant_state(event, event_kind == "unit_routed")
+			var key := _combatant_key(event)
+			if not key.is_empty() and arena != null:
+				arena.set_routed(key, event_kind == "unit_routed", not instant)
+				if key.begins_with("token:"):
+					_tokens[key.trim_prefix("token:")] = event_kind == "unit_routed"
 		"reinforcement_destroyed":
-			var node := token_node(int(event["owner"]), int(event["token"]))
-			if node != null and not instant:
-				var tween := node.create_tween()
-				tween.tween_property(node, "scale", Vector3.ONE * 0.05, maxf(duration, 0.2))
+			var key := "token:%d:%d" % [int(event["owner"]), int(event["token"])]
+			_tokens.erase(key.trim_prefix("token:"))
+			if arena != null:
+				arena.destroy(key, instant)
+		"unit_destroyed":
+			var key := "unit:%d" % int(event["unit"])
+			_unit_areas[int(event["unit"])] = -1
+			if arena != null:
+				arena.destroy(key, instant)
+		"structure_destroyed":
+			if arena != null and int(event["area"]) == area:
+				arena.destroy_bastion(int(event["structure"]), instant)
+		"structure_captured":
+			if arena != null and int(event["area"]) == area:
+				arena.capture(int(event["structure"]), map.faction_color(int(event["to"])), instant)
 		"damage_suffered":
-			_flash_target(event)
+			var key := _combatant_key(event)
+			if kind == "strike":
+				_strike_hit(event, instant)
+			elif not key.is_empty() and arena != null:
+				arena.hit(key, int(event["damage"]), instant)
 		"unit_placed":
 			_unit_areas[int(event["unit"])] = int(event["area"])
-		"units_retreated":
+			if int(event["area"]) == area:
+				_arrange_from_presented(instant)
+		"units_retreated", "units_withdrawn":
 			for unit in event["units"]:
-				map.stage_unit(int(unit), null)
 				_unit_areas[int(unit)] = int(event["to"])
-				var node := map.unit_node(int(unit))
-				if node != null and not instant:
-					node.rotation_degrees.y = 0.0
-					var tween := node.create_tween()
-					tween.tween_property(node, "position", map.area_center(int(event["to"])), maxf(duration, 0.3))
+				if arena != null:
+					arena.leave("unit:%d" % int(unit), instant)
+		"card_unit_ability":
+			if arena != null and bool(event.get("active", false)) and not instant:
+				arena.cue_side(side, map.faction_color(int(event["seat"])))
+		"combat_card_revealed", "execution_round_started", "damage_assessed":
+			if arena != null and not instant:
+				arena.volley(1.4 if event_kind == "execution_round_started" else 0.9)
 		"morale_compared":
 			outcome["attacker_morale"] = int(event["attacker"])
 			outcome["defender_morale"] = int(event["defender"])
 		"combat_decided":
 			outcome["winner"] = int(event["winner"])
 			outcome["by"] = String(event["by"])
+			if arena != null:
+				arena.ceasefire = true
+				if not instant:
+					arena.cue_side(side_of(int(event["winner"])), map.faction_color(int(event["winner"])))
 		"combat_ended", "orbital_strike_ended":
 			ending = true
+			_strike_live = false
 			tray.clear_highlight()
 		"order_resolved", "round_started", "phase_started", "order_revealed":
 			if ending:
 				_leave(instant)
 
 
+## Ключ фигуры арены для участника боя из события.
+func _combatant_key(event: Dictionary) -> String:
+	var target: Variant = event.get("target")
+	if not (target is Dictionary):
+		return ""
+	match String(target.get("combatant", "")):
+		"unit":
+			return "unit:%d" % int(target["unit"])
+		"reinforcement":
+			return "token:%d:%d" % [int(event["owner"]), int(target["token"])]
+		"bastion":
+			return "bastion:%d" % int(target["structure"])
+	return ""
+
+
 ## Строй по тому, что уже показано (до прихода вида партии): отряды, которые в области боя
 ## по последнему виду и по показанным перемещениям.
-func _arrange_from_presented() -> void:
+func _arrange_from_presented(instant: bool) -> void:
 	if kind != "combat":
 		return
 	var view := client.shown_view.duplicate()
@@ -493,33 +737,51 @@ func _arrange_from_presented() -> void:
 		copy["area"] = _unit_areas.get(int(unit["id"]), int(unit["area"]))
 		units.append(copy)
 	view["units"] = units
-	_arrange(view)
+	_arrange(view, instant)
 
 
-func _show_combatant_state(event: Dictionary, routed: bool) -> void:
-	var target: Variant = event.get("target")
-	if not (target is Dictionary):
+# --- Удар с орбиты -------------------------------------------------------------------------
+
+## Залп кораблей удара по поверхности мира: лучи и вспышки на сфере.
+func _strike_volley(big := false) -> void:
+	if kind != "strike" or _strike_ships.is_empty():
 		return
-	match String(target.get("combatant", "")):
-		"unit":
-			map.show_routed(int(target["unit"]), routed)
-		"reinforcement":
-			var node := token_node(int(event["owner"]), int(target["token"]))
-			if node != null:
-				_set_token_routed(node, routed)
+	var center := map.area_center(area)
+	var radius := map.world_radius(area) if map.is_world(area) else 1.0
+	var sphere := center + Vector3(0, radius + 0.1, 0)
+	for id: int in _strike_ships:
+		var node := map.unit_node(id)
+		if node == null:
+			continue
+		var from := node.global_position
+		var direction := (from - sphere).normalized()
+		var jitter := Vector3(_rng.randf_range(-0.6, 0.6), _rng.randf_range(-0.4, 0.6), _rng.randf_range(-0.6, 0.6))
+		var normal := (direction + jitter).normalized()
+		var hit := sphere + normal * radius
+		var color := map.faction_color(int(seats[0])).lightened(0.4)
+		strike_fx.beam(from, hit, color, 1.6 if big else 0.8)
+		strike_fx.explosion(hit, 0.35 if not big else 0.6, false)
 
 
-func _flash_target(event: Dictionary) -> void:
-	var target: Variant = event.get("target")
-	if not (target is Dictionary):
+func _strike_hit(event: Dictionary, instant: bool) -> void:
+	if instant:
 		return
+	var target: Variant = event.get("target")
 	var node: Node3D = null
-	match String(target.get("combatant", "")):
-		"unit":
-			node = map.unit_node(int(target["unit"]))
-		"reinforcement":
-			node = token_node(int(event["owner"]), int(target["token"]))
-		"bastion":
-			node = map.structure_node(int(target["structure"]))
+	if target is Dictionary:
+		match String(target.get("combatant", "")):
+			"unit":
+				node = map.unit_node(int(target["unit"]))
+			"bastion":
+				node = map.structure_node(int(target["structure"]))
 	if node != null:
+		strike_fx.explosion(node.global_position, 0.6, false)
 		map.float_text(node.global_position, "−%d" % int(event["damage"]), Color(1.0, 0.45, 0.35), 1.0)
+
+
+func _process(delta: float) -> void:
+	if _strike_live and kind == "strike":
+		_strike_timer -= delta
+		if _strike_timer <= 0.0:
+			_strike_timer = STRIKE_VOLLEY * _rng.randf_range(2.0, 4.0)
+			_strike_volley(false)

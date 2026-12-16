@@ -1,8 +1,10 @@
-[gd_scene load_steps=13 format=3]
+[gd_scene load_steps=12 format=3]
 
 [ext_resource type="Script" path="res://scripts/ui/main_menu.gd" id="1_script"]
 [ext_resource type="PackedScene" path="res://scenes/ui/new_game_panel.tscn" id="2_panel"]
 [ext_resource type="Script" path="res://scripts/ui/faction_panel.gd" id="3_faction"]
+[ext_resource type="PackedScene" path="res://scenes/ui/settings_panel.tscn" id="4_settings"]
+[ext_resource type="PackedScene" path="res://scenes/ui/rules_reference.tscn" id="5_rules"]
 
 [sub_resource type="Environment" id="env"]
 background_mode = 1
@@ -10,7 +12,10 @@ background_color = Color(0.012, 0.014, 0.03, 1)
 ambient_light_source = 2
 ambient_light_color = Color(0.25, 0.3, 0.45, 1)
 ambient_light_energy = 0.35
+tonemap_mode = 2
 glow_enabled = true
+glow_intensity = 0.9
+glow_bloom = 0.08
 
 [sub_resource type="SphereMesh" id="planet_mesh"]
 radius = 3.0
@@ -18,37 +23,34 @@ height = 6.0
 radial_segments = 96
 rings = 48
 
-[sub_resource type="StandardMaterial3D" id="planet_mat"]
-albedo_color = Color(0.32, 0.22, 0.2, 1)
-roughness = 0.9
-
-[sub_resource type="PrismMesh" id="ship_mesh"]
-size = Vector3(0.5, 1.6, 0.25)
-
-[sub_resource type="StandardMaterial3D" id="ship_mat"]
-albedo_color = Color(0.55, 0.57, 0.62, 1)
-metallic = 0.8
-roughness = 0.35
-
-[sub_resource type="SphereMesh" id="engine_mesh"]
-radius = 0.09
-height = 0.18
-
-[sub_resource type="StandardMaterial3D" id="engine_mat"]
-albedo_color = Color(0.4, 0.8, 1, 1)
-emission_enabled = true
-emission = Color(0.4, 0.8, 1, 1)
-emission_energy_multiplier = 4.0
+[sub_resource type="SphereMesh" id="moon_mesh"]
+radius = 0.55
+height = 1.1
+radial_segments = 48
+rings = 24
 
 [sub_resource type="LabelSettings" id="title_settings"]
 font_size = 72
-font_color = Color(0.92, 0.88, 0.78, 1)
-outline_size = 8
-outline_color = Color(0, 0, 0, 0.6)
+font_color = Color(0.94, 0.9, 0.8, 1)
+outline_size = 10
+outline_color = Color(0, 0, 0, 0.65)
+shadow_size = 12
+shadow_color = Color(0.2, 0.35, 0.7, 0.35)
 
 [sub_resource type="LabelSettings" id="note_settings"]
 font_size = 20
-font_color = Color(0.7, 0.72, 0.78, 1)
+font_color = Color(0.72, 0.76, 0.86, 1)
+outline_size = 6
+outline_color = Color(0, 0, 0, 0.6)
+
+[sub_resource type="Gradient" id="shade_gradient"]
+offsets = PackedFloat32Array(0, 0.45, 1)
+colors = PackedColorArray(0, 0, 0, 0, 0.01, 0.015, 0.03, 0.35, 0.01, 0.015, 0.03, 0.8)
+
+[sub_resource type="GradientTexture2D" id="shade_texture"]
+gradient = SubResource("shade_gradient")
+width = 256
+height = 8
 
 [node name="MainMenu" type="Node3D"]
 script = ExtResource("1_script")
@@ -59,31 +61,37 @@ environment = SubResource("env")
 [node name="Sun" type="DirectionalLight3D" parent="."]
 transform = Transform3D(0.707, -0.354, 0.612, 0, 0.866, 0.5, -0.707, -0.354, 0.612, 0, 0, 0)
 light_color = Color(1, 0.93, 0.82, 1)
-light_energy = 1.6
+light_energy = 1.8
 
 [node name="Camera" type="Camera3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 0.996, 0.087, 0, -0.087, 0.996, 2.2, 1.2, 19)
-fov = 28.0
+transform = Transform3D(1, 0, 0, 0, 0.996, 0.087, 0, -0.087, 0.996, 1.6, 1.0, 17)
+fov = 30.0
 
 [node name="Planet" type="MeshInstance3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.5, -0.5, 0)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4.6, -0.6, -6)
 mesh = SubResource("planet_mesh")
-surface_material_override/0 = SubResource("planet_mat")
+
+[node name="MoonPivot" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4.6, -0.6, -6)
+
+[node name="Moon" type="MeshInstance3D" parent="MoonPivot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3.4, 3.0, 1.5)
+mesh = SubResource("moon_mesh")
 
 [node name="ShipPivot" type="Node3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.5, -0.5, 0)
-
-[node name="Ship" type="MeshInstance3D" parent="ShipPivot"]
-transform = Transform3D(1, 0, 0, 0, 0, 1, 0, -1, 0, 4.4, 1.2, 0)
-mesh = SubResource("ship_mesh")
-surface_material_override/0 = SubResource("ship_mat")
-
-[node name="Engine" type="MeshInstance3D" parent="ShipPivot/Ship"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.85, 0)
-mesh = SubResource("engine_mesh")
-surface_material_override/0 = SubResource("engine_mat")
+transform = Transform3D(0.6, 0, 0.8, 0, 1, 0, -0.8, 0, 0.6, 0.4, -1.8, 5.5)
 
 [node name="UI" type="CanvasLayer" parent="."]
+
+[node name="Shade" type="TextureRect" parent="UI"]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+texture = SubResource("shade_texture")
+expand_mode = 1
 
 [node name="Margin" type="MarginContainer" parent="UI"]
 anchors_preset = 15
@@ -93,14 +101,14 @@ grow_horizontal = 2
 grow_vertical = 2
 theme_override_constants/margin_left = 64
 theme_override_constants/margin_top = 48
-theme_override_constants/margin_right = 64
-theme_override_constants/margin_bottom = 48
+theme_override_constants/margin_right = 72
+theme_override_constants/margin_bottom = 40
 
 [node name="Column" type="VBoxContainer" parent="UI/Margin"]
 layout_mode = 2
 size_flags_horizontal = 8
 size_flags_vertical = 4
-theme_override_constants/separation = 14
+theme_override_constants/separation = 12
 
 [node name="Title" type="Label" parent="UI/Margin/Column"]
 layout_mode = 2
@@ -115,7 +123,7 @@ label_settings = SubResource("note_settings")
 horizontal_alignment = 2
 
 [node name="Spacer" type="Control" parent="UI/Margin/Column"]
-custom_minimum_size = Vector2(0, 24)
+custom_minimum_size = Vector2(0, 28)
 layout_mode = 2
 
 [node name="MainButtons" type="VBoxContainer" parent="UI/Margin/Column"]
@@ -124,23 +132,31 @@ layout_mode = 2
 size_flags_horizontal = 8
 theme_override_constants/separation = 10
 
-[node name="NewGameButton" type="Button" parent="UI/Margin/Column/MainButtons"]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(320, 52)
-layout_mode = 2
-text = "ui.new_game"
-
 [node name="ContinueButton" type="Button" parent="UI/Margin/Column/MainButtons"]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(320, 52)
 layout_mode = 2
+theme_type_variation = &"MenuButtonMain"
 text = "ui.continue"
 
-[node name="LanguageButton" type="Button" parent="UI/Margin/Column/MainButtons"]
+[node name="NewGameButton" type="Button" parent="UI/Margin/Column/MainButtons"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(320, 52)
+layout_mode = 2
+theme_type_variation = &"MenuButtonMain"
+text = "ui.new_game"
+
+[node name="SettingsButton" type="Button" parent="UI/Margin/Column/MainButtons"]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(320, 44)
 layout_mode = 2
-text = "ui.language"
+text = "ui.settings"
+
+[node name="RulesButton" type="Button" parent="UI/Margin/Column/MainButtons"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(320, 44)
+layout_mode = 2
+text = "ui.rules"
 
 [node name="QuitButton" type="Button" parent="UI/Margin/Column/MainButtons"]
 unique_name_in_owner = true
@@ -155,6 +171,7 @@ size_flags_horizontal = 8
 
 [node name="VersionLabel" type="Label" parent="UI/Margin"]
 unique_name_in_owner = true
+modulate = Color(1, 1, 1, 0.6)
 layout_mode = 2
 size_flags_horizontal = 0
 size_flags_vertical = 8
@@ -175,3 +192,9 @@ offset_bottom = 240.0
 grow_horizontal = 2
 grow_vertical = 2
 script = ExtResource("3_faction")
+
+[node name="Settings" parent="UI" instance=ExtResource("4_settings")]
+unique_name_in_owner = true
+
+[node name="Rules" parent="UI" instance=ExtResource("5_rules")]
+unique_name_in_owner = true

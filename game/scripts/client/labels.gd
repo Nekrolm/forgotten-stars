@@ -194,8 +194,7 @@ func option_label(option: Dictionary, request: Dictionary, view: Dictionary) -> 
 		"setup_tile":
 			p["tile"] = names.tile(String(option["tile"]))
 		"setup_cell":
-			p["x"] = int(option["x"])
-			p["y"] = int(option["y"])
+			p["cell"] = names.cell(int(option["x"]), int(option["y"]))
 		"setup_orientation":
 			p["side"] = tr("ui.side_" + String(option["side"]))
 			p["degrees"] = int(option["rotation"]) * 90

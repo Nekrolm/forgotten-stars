@@ -196,6 +196,11 @@ func _resume_in_combat() -> void:
 		failures.append("resumed at %s, saved at %s" % [resumed_client.request.get("decision"), player.saved_kind])
 	if not stage.is_active() or stage.kind != "combat":
 		failures.append("the resumed game does not show the combat stage")
+	# Продолжение посреди боя: сразу арена, заставка и перелёт не повторяются.
+	if stage.versus.is_playing() or stage.versus.visible or stage.is_intro():
+		failures.append("the resumed game replays the intro of the combat")
+	if not stage.is_arena_shown():
+		failures.append("the resumed game does not show the combat arena")
 	if not hud.combat_hud.is_open() or hud.combat_hud.hand_buttons().is_empty():
 		failures.append("the resumed game does not show the combat interface with the hand")
 	var mode: InteractionMode = resumed.current_mode

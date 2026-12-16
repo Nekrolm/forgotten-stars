@@ -23,6 +23,9 @@ signal area_clicked(area: int)
 signal target_clicked(target: Dictionary)
 ## Мышь навелась на другой объект (пустой словарь — ни на что).
 signal target_hovered(target: Dictionary)
+## Подсветка добавлена или снята: арена боя повторяет её на своих фигурах.
+signal highlights_added(refs: Dictionary, color: Color)
+signal highlights_cleared
 
 ## Сторона системы и зазор между системами, метры карты.
 const TILE := 12.0
@@ -31,16 +34,29 @@ const PITCH := TILE + GAP
 const QUADRANT_OFFSETS := {
 	"nw": Vector2(-1, -1), "ne": Vector2(1, -1), "se": Vector2(1, 1), "sw": Vector2(-1, 1),
 }
-## Цвета фракций: основной цвет фигур и маркеров.
+## Цвета фракций: основной цвет фигур и маркеров. Подобраны так, чтобы любые две фракции
+## различались и при нарушениях цветового зрения (протанопия, дейтеранопия, тританопия:
+## наименьшее расстояние CIELAB между парами после моделирования — не меньше 43). Цвет не
+## единственный признак: у каждой фракции ещё свой знак ([FactionMark]).
 const FACTION_COLORS := {
-	"wardens": Color(0.25, 0.45, 0.95),
-	"choir": Color(0.8, 0.12, 0.16),
-	"remnant": Color(0.2, 0.8, 0.75),
-	"clans": Color(0.9, 0.65, 0.15),
+	"wardens": Color(0.25, 0.4, 0.95),
+	"choir": Color(0.7, 0.1, 0.22),
+	"remnant": Color(0.45, 0.92, 0.72),
+	"clans": Color(1.0, 0.78, 0.2),
 }
 const NEUTRAL_COLOR := Color(0.6, 0.6, 0.6)
 ## Масштаб фигур на карте: модели в метрах карты, но на обзоре сектора их нужно видеть.
 const PIECE_SCALE := 2.0
+## Масштаб фигур на поверхности мира: мир крупнее прежнего, фигуры на нём чуть меньше.
+const SURFACE_SCALE := 2.0
+## Скорость вращения миров, радиан в секунду; под мышью и при выборе на мире вращение
+## плавно останавливается.
+const SPIN_SPEED := 0.07
+## Широты колец, на которых стоят отряды (градусы): верхняя часть сферы видна с любого
+## угла обычной камеры, поэтому отряды не уходят из вида, пока мир вращается.
+const SURFACE_RINGS := [[58.0, 7], [38.0, 11], [20.0, 16]]
+const SPACE_SKY := preload("res://shaders/space_sky.gdshader")
+const STORM_SHADER := preload("res://shaders/storm.gdshader")
 const HIGHLIGHT_COLOR := Color(1.0, 0.85, 0.3)
 const PULSE_COLOR := Color(1.0, 0.35, 0.2)
 ## Стили подсветки: доступный выбор, выбранное, опасность (станет спорной, цель удара),
@@ -59,6 +75,7 @@ const SPOT_COLOR := Color(0.25, 0.27, 0.33)
 
 var view: Dictionary = {}
 var names: Names
+static var _mark_meshes: Dictionary = {}
 
 var _board_key := ""
 var _areas: Dictionary = {}
@@ -86,8 +103,16 @@ var _badges: Dictionary = {}
 ## Обзор уже наведён на непустое поле: дальше камера не прыгает к обзору сама.
 var _framed := false
 var _arrows: Array = []
-var _storm_material: StandardMaterial3D
+var _storm_material: ShaderMaterial
+var _storm_core_material: ShaderMaterial
 var _time := 0.0
+## Вращение миров: множитель скорости по областям (0 — стоит), общий множитель.
+var _spin: Dictionary = {}
+var spin_enabled := true
+## Области, где сейчас что-то подсвечено для выбора: их миры не вращаются.
+var _held_areas: Dictionary = {}
+## Мышь разбирает только [member extra_picker] (арена боя): фигуры карты не выбираются.
+var exclusive_picker := false
 ## Постановка боя (часть 3): фигуры, которые стоят не в слотах своей области, а в строю
 ## сторон боя. Номер отряда (постройки) → точка карты.
 var staged_units: Dictionary = {}
@@ -107,40 +132,53 @@ var extra_picker: Callable
 
 
 func _ready() -> void:
-	_storm_material = StandardMaterial3D.new()
-	_storm_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_storm_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_storm_material.cull_mode = BaseMaterial3D.CULL_DISABLED
-	_storm_material.albedo_color = Color(0.65, 0.35, 1.0, 0.28)
+	var noise := storm_noise()
+	_storm_material = ShaderMaterial.new()
+	_storm_material.shader = STORM_SHADER
+	_storm_material.set_shader_parameter("noise_tex", noise)
+	_storm_core_material = _storm_material.duplicate() as ShaderMaterial
+	_storm_core_material.set_shader_parameter("intensity", 0.9)
+	_storm_core_material.set_shader_parameter("speed", 0.11)
+	_storm_core_material.set_shader_parameter("seed", 3.7)
 	rig.zoom_changed.connect(_on_zoom_changed)
-	_build_starfield()
+	var environment := ($WorldEnvironment as WorldEnvironment).environment
+	environment.background_mode = Environment.BG_SKY
+	environment.sky = space_sky()
 
 
-## Звёзды на дальней сфере: только фон, со своим зерном, чтобы небо не менялось.
-func _build_starfield() -> void:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 2026
-	var star := SphereMesh.new()
-	star.radius = 0.35
-	star.height = 0.7
-	star.radial_segments = 4
-	star.rings = 2
-	var material := _flat(Color(0.85, 0.88, 1.0))
-	star.material = material
-	var multimesh := MultiMesh.new()
-	multimesh.transform_format = MultiMesh.TRANSFORM_3D
-	multimesh.mesh = star
-	multimesh.instance_count = 700
-	for index in multimesh.instance_count:
-		var direction := Vector3(rng.randf_range(-1, 1), rng.randf_range(-0.4, 1), rng.randf_range(-1, 1))
-		var size := rng.randf_range(0.3, 1.2)
-		var basis := Basis.from_scale(Vector3.ONE * size)
-		multimesh.set_instance_transform(index, Transform3D(basis, direction.normalized() * 320.0))
-	var stars := MultiMeshInstance3D.new()
-	stars.name = "Starfield"
-	stars.multimesh = multimesh
-	stars.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(stars)
+## Небо космоса: туманности и звёзды в шейдере неба ([code]shaders/space_sky.gdshader[/code]).
+## Им же пользуется арена боя в пустоте.
+static func space_sky(strength := 0.3) -> Sky:
+	var material := ShaderMaterial.new()
+	material.shader = SPACE_SKY
+	var texture := NoiseTexture2D.new()
+	texture.width = 512
+	texture.height = 256
+	texture.seamless = true
+	var noise := FastNoiseLite.new()
+	noise.seed = 2026
+	noise.frequency = 0.012
+	noise.fractal_octaves = 4
+	texture.noise = noise
+	material.set_shader_parameter("nebula_noise", texture)
+	material.set_shader_parameter("nebula_strength", strength)
+	var sky := Sky.new()
+	sky.sky_material = material
+	return sky
+
+
+## Текстура шума для штормов и дыма: бесшовная, строится при запуске.
+static func storm_noise() -> NoiseTexture2D:
+	var texture := NoiseTexture2D.new()
+	texture.width = 256
+	texture.height = 128
+	texture.seamless = true
+	var noise := FastNoiseLite.new()
+	noise.seed = 77
+	noise.frequency = 0.03
+	noise.fractal_octaves = 3
+	texture.noise = noise
+	return texture
 
 
 # --- Геометрия -----------------------------------------------------------------------------
@@ -166,21 +204,72 @@ func is_world(area: int) -> bool:
 
 func world_radius(area: int) -> float:
 	var def: Dictionary = view["board"]["areas"][area]["def"]
-	return 0.7 + 0.2 * float(def.get("capacity", 1))
+	return radius_for_capacity(int(def.get("capacity", 1)))
 
 
-## Место фигуры номер `index` из `count` в области: наземные отряды кольцом вокруг мира,
-## корабли строем над пустотой.
+static func radius_for_capacity(capacity: int) -> float:
+	return 1.25 + 0.28 * float(capacity)
+
+
+## Место фигуры номер `index` из `count` в области: на мире — точка на его поверхности
+## (сейчас, с учётом вращения), в пустоте — строй кораблей.
 func slot_position(area: int, index: int, count: int) -> Vector3:
+	if is_world(area) and _areas.has(area):
+		return surface_global(area, surface_local(area, index, count)).origin
 	var center := area_center(area)
-	if is_world(area):
-		var radius := world_radius(area) + 0.9
-		var angle := TAU * float(index) / float(maxi(count, 6)) + PI * 0.75
-		return center + Vector3(cos(angle) * radius, 0.0, sin(angle) * radius)
 	var columns := 3
 	var row := index / columns
 	var column := index % columns
 	return center + Vector3((column - 1) * 1.6, 1.0 + 0.15 * row, (row - 0.5) * 1.9)
+
+
+## Место фигуры на поверхности мира в координатах сферы: ось +Y фигуры — нормаль,
+## нос смотрит вниз по меридиану (к экватору). Отряды стоят кольцами на широтах
+## [constant SURFACE_RINGS], постройки — у полюса.
+func surface_local(area: int, index: int, count: int, structure := false) -> Transform3D:
+	var radius := world_radius(area)
+	var latitude := 90.0
+	var longitude := 0.0
+	if structure:
+		if count > 1:
+			latitude = 74.0
+			longitude = TAU * float(index) / float(count)
+	else:
+		var start := 0
+		for ring: Array in SURFACE_RINGS:
+			var size: int = ring[1]
+			var in_ring := mini(count - start, size)
+			if index < start + size or ring == SURFACE_RINGS[-1]:
+				latitude = ring[0]
+				var slot := index - start
+				longitude = TAU * float(slot) / float(maxi(in_ring, 1)) + float(start) * 0.37
+				break
+			start += size
+	var lat := deg_to_rad(latitude)
+	var normal := Vector3(cos(lat) * cos(longitude), sin(lat), cos(lat) * sin(longitude))
+	var south := Vector3(sin(lat) * cos(longitude), -cos(lat), sin(lat) * sin(longitude))
+	if structure and count <= 1:
+		south = Vector3(0, 0, 1)
+	# Нос модели — −Z: ось Z фигуры смотрит против направления «на юг».
+	var z := -south.normalized()
+	var x := normal.cross(z).normalized()
+	return Transform3D(Basis(x, normal, x.cross(normal)), normal * radius)
+
+
+## Точка на поверхности мира в координатах карты с учётом текущего поворота сферы.
+func surface_global(area: int, local: Transform3D) -> Transform3D:
+	var world := world_node(area)
+	if world == null:
+		return Transform3D(Basis(), area_center(area) + local.origin)
+	var spin := Transform3D(Basis(Vector3.UP, world.rotation.y), world.position + (_areas[area] as Node3D).position \
+		+ (_systems[area_system(area)] as Node3D).position)
+	return spin * local
+
+
+## Сфера мира (`Area_<id>/World`) или `null`.
+func world_node(area: int) -> MeshInstance3D:
+	var node: Node3D = _areas.get(area)
+	return node.get_node_or_null("World") as MeshInstance3D if node != null else null
 
 
 func faction_color(seat: int) -> Color:
@@ -312,9 +401,9 @@ func _build_area(area: Dictionary) -> void:
 	pick.name = "Pick"
 	var shape := CollisionShape3D.new()
 	var box := BoxShape3D.new()
-	box.size = Vector3(TILE / 2 - 0.25, 2.5, TILE / 2 - 0.25)
+	box.size = Vector3(TILE / 2 - 0.25, 5.0, TILE / 2 - 0.25)
 	shape.shape = box
-	shape.position.y = 1.2
+	shape.position.y = 2.4
 	pick.add_child(shape)
 	pick.set_meta("area", id)
 	pick.input_ray_pickable = false
@@ -328,36 +417,67 @@ func _build_area(area: Dictionary) -> void:
 
 func _build_world(node: Node3D, id: int, def: Dictionary) -> void:
 	var radius := world_radius(id)
+	var world_id := String(def["id"])
+	# Сфера мира вращается вокруг своей оси; фигуры на поверхности следуют за ней.
 	var sphere := MeshInstance3D.new()
 	sphere.name = "World"
 	var mesh := SphereMesh.new()
 	mesh.radius = radius
 	mesh.height = radius * 2.0
+	mesh.radial_segments = 48
+	mesh.rings = 24
 	sphere.mesh = mesh
 	sphere.position.y = radius + 0.1
-	var material := StandardMaterial3D.new()
-	material.albedo_color = _world_color(String(def["id"]))
-	material.roughness = 0.85
-	sphere.material_override = material
+	sphere.material_override = PlanetLook.material(world_id)
+	# Начальный поворот у каждого мира свой: миры не крутятся «в ногу».
+	sphere.rotation.y = float(PlanetLook.seed_of(world_id) % 628) / 100.0
 	node.add_child(sphere)
+	var look := PlanetLook.of(world_id)
+	if float(look["clouds"]) > 0.0:
+		var clouds := MeshInstance3D.new()
+		clouds.name = "Clouds"
+		var shell := SphereMesh.new()
+		shell.radius = radius * 1.025
+		shell.height = radius * 2.05
+		shell.radial_segments = 32
+		shell.rings = 16
+		clouds.mesh = shell
+		clouds.material_override = PlanetLook.cloud_material(world_id)
+		clouds.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		sphere.add_child(clouds)
+	if look["rings"]:
+		var ring := MeshInstance3D.new()
+		ring.name = "Rings"
+		var plane := PlaneMesh.new()
+		plane.size = Vector2.ONE * radius * 3.6
+		ring.mesh = plane
+		ring.material_override = PlanetLook.ring_material(world_id)
+		ring.position.y = radius + 0.1
+		ring.rotation_degrees = Vector3(-14, 30, 9)
+		ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		node.add_child(ring)
+	_spin[id] = 1.0
 
 	var owner_ring := MeshInstance3D.new()
 	owner_ring.name = "Owner"
 	var torus := TorusMesh.new()
-	torus.inner_radius = radius + 0.08
-	torus.outer_radius = radius + 0.22
+	torus.inner_radius = radius + 0.12
+	torus.outer_radius = radius + 0.24
+	torus.rings = 48
+	torus.ring_segments = 8
 	owner_ring.mesh = torus
-	owner_ring.position.y = radius + 0.1
-	owner_ring.rotation_degrees = Vector3(12, 0, 8)
+	owner_ring.position.y = 0.12
+	owner_ring.scale = Vector3(1.0, 0.35, 1.0)
 	owner_ring.visible = false
+	owner_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	node.add_child(owner_ring)
 
 	var objective := MeshInstance3D.new()
 	objective.name = "Objective"
 	var prism := PrismMesh.new()
-	prism.size = Vector3(0.45, 0.5, 0.45)
+	prism.size = Vector3(0.55, 0.6, 0.55)
 	objective.mesh = prism
-	objective.position.y = radius * 2.0 + 0.75
+	objective.position.y = radius * 2.0 + 0.95
 	objective.rotation_degrees.x = 180.0
 	objective.visible = false
 	node.add_child(objective)
@@ -370,7 +490,7 @@ func _build_world(node: Node3D, id: int, def: Dictionary) -> void:
 	summary.font_size = 30
 	summary.outline_size = 10
 	summary.no_depth_test = true
-	summary.position.y = radius * 2.0 + 1.1
+	summary.position.y = radius * 2.0 + 1.4
 	summary.text = _world_label(def)
 	node.add_child(summary)
 
@@ -412,10 +532,9 @@ func _world_color(world_id: String) -> Color:
 	return world_color(world_id)
 
 
-## Цвет мира выводится из его идентификатора: у каждого мира свой оттенок.
+## Цвет мира выводится из его облика ([PlanetLook]): у каждого мира свой оттенок.
 static func world_color(world_id: String) -> Color:
-	var hue := float(hash(world_id) % 360) / 360.0
-	return Color.from_hsv(hue, 0.35, 0.55)
+	return PlanetLook.flat_color(world_id)
 
 
 func _flat(color: Color) -> StandardMaterial3D:
@@ -431,27 +550,35 @@ func _sync_storms() -> void:
 	for storm: Dictionary in view["board"].get("storms", []):
 		var x := float(storm["x"])
 		var y := float(storm["y"])
-		var node := MeshInstance3D.new()
+		var vertical: bool = storm["line"] == "vertical"
+		var node := Node3D.new()
 		node.name = "Storm_%s_%d_%d" % [storm["line"], int(x), int(y)]
-		var box := BoxMesh.new()
-		if storm["line"] == "vertical":
-			box.size = Vector3(0.5, 3.0, TILE)
-			node.position = Vector3((x - 0.5) * PITCH, 1.5, y * PITCH)
+		if vertical:
+			node.position = Vector3((x - 0.5) * PITCH, 0.0, y * PITCH)
+			node.rotation_degrees.y = 90.0
 		else:
-			box.size = Vector3(TILE, 3.0, 0.5)
-			node.position = Vector3(x * PITCH, 1.5, (y - 0.5) * PITCH)
-		node.mesh = box
-		node.material_override = _storm_material
+			node.position = Vector3(x * PITCH, 0.0, (y - 0.5) * PITCH)
 		_storms_root.add_child(node)
+		# Объём стены — несколько перекрещенных слоёв с бегущим шумом; ядро ярче.
+		for layer in 3:
+			var sheet := MeshInstance3D.new()
+			sheet.name = "Layer_%d" % layer
+			var quad := QuadMesh.new()
+			quad.size = Vector2(TILE, 3.6 - layer * 0.5)
+			sheet.mesh = quad
+			sheet.position = Vector3(0, 1.8 - layer * 0.1, (layer - 1) * 0.22)
+			sheet.material_override = _storm_core_material if layer == 1 else _storm_material
+			sheet.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			node.add_child(sheet)
 		var core := MeshInstance3D.new()
 		core.name = "Core"
-		var core_box := BoxMesh.new()
-		core_box.size = box.size * Vector3(0.3, 0.8, 0.96) if storm["line"] == "vertical" \
-			else box.size * Vector3(0.96, 0.8, 0.3)
-		core.mesh = core_box
-		var core_material := _flat(Color(0.85, 0.6, 1.0, 0.45))
-		core_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		core.material_override = core_material
+		var cross := QuadMesh.new()
+		cross.size = Vector2(TILE * 0.96, 2.6)
+		core.mesh = cross
+		core.position.y = 1.4
+		core.rotation_degrees.x = 70.0
+		core.material_override = _storm_material
+		core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		node.add_child(core)
 
 
@@ -514,6 +641,7 @@ func _sync_orders() -> void:
 			material.metallic = 0.4
 			disc.material_override = material
 			orders.add_child(disc)
+			disc.add_child(token_mark(_faction_of(int(token["owner"])), material.albedo_color))
 			if token.get("kind") != null:
 				var label := Label3D.new()
 				label.name = "Face"
@@ -532,6 +660,29 @@ func _sync_orders() -> void:
 	_refresh_faces()
 
 
+## Знак фракции на жетоне приказа: цвет — не единственный признак владельца.
+static func token_mark(faction: String, color: Color) -> MeshInstance3D:
+	var mark := MeshInstance3D.new()
+	mark.name = "Mark"
+	if not _mark_meshes.has(faction):
+		_mark_meshes[faction] = FactionMark.mesh(faction, 0.3, 0.04)
+	mark.mesh = _mark_meshes[faction]
+	mark.position.y = 0.08
+	var material := StandardMaterial3D.new()
+	material.albedo_color = color.lightened(0.55)
+	material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	material.metallic = 0.3
+	mark.material_override = material
+	return mark
+
+
+func _faction_of(seat: int) -> String:
+	var players: Array = view.get("players", [])
+	if seat < 0 or seat >= players.size():
+		return ""
+	return String(players[seat]["faction"])
+
+
 func _sync_pieces(instant: bool) -> void:
 	var by_area := {}
 	for unit: Dictionary in view.get("units", []):
@@ -542,11 +693,13 @@ func _sync_pieces(instant: bool) -> void:
 	var seen := {}
 	for area: int in by_area:
 		var list: Array = by_area[area]
+		var world := is_world(area)
 		for index in list.size():
 			var unit: Dictionary = list[index]
 			var id := int(unit["id"])
 			seen[id] = true
 			var node: Node3D = _units.get(id)
+			var fresh := false
 			if node == null or node.get_meta("kind") != unit["kind"] \
 					or node.get_meta("owner") != int(unit["owner"]):
 				if node != null:
@@ -555,14 +708,13 @@ func _sync_pieces(instant: bool) -> void:
 					faction_color(int(unit["owner"])))
 				node.set_meta("kind", unit["kind"])
 				node.set_meta("owner", int(unit["owner"]))
-				node.position = slot_position(area, index, list.size())
-				node.scale = Vector3.ONE * PIECE_SCALE
 				_pieces_root.add_child(node)
 				_units[id] = node
-			var target: Vector3 = staged_units.get(id, slot_position(area, index, list.size()))
-			_place(node, target, instant)
-			_set_routed(node, bool(unit["routed"]), String(unit["class"]))
+				fresh = true
 			node.set_meta("area", area)
+			_place_piece(node, area, index, list.size(), false, instant or fresh, staged_units.get(id))
+			node.scale = Vector3.ONE * (SURFACE_SCALE if world and not staged_units.has(id) else PIECE_SCALE)
+			_set_routed(node, bool(unit["routed"]), String(unit["class"]))
 			node.visible = staged_units.has(id) or is_area_shown(area)
 	for id: int in _units.keys():
 		if not seen.has(id):
@@ -578,25 +730,25 @@ func _sync_pieces(instant: bool) -> void:
 	var structures_seen := {}
 	for area: int in structures_by_area:
 		var list: Array = structures_by_area[area]
-		var top := area_center(area) + Vector3(0, world_radius(area) * 2.0 + 0.05, 0)
 		for index in list.size():
 			var structure: Dictionary = list[index]
 			var id := int(structure["id"])
 			structures_seen[id] = true
 			var node: Node3D = _structures.get(id)
+			var fresh := false
 			if node == null or node.get_meta("owner") != int(structure["owner"]):
 				if node != null:
 					node.free()
 				node = Models.structure(id, String(structure["kind"]),
 					faction_color(int(structure["owner"])))
 				node.set_meta("owner", int(structure["owner"]))
-				node.scale = Vector3.ONE * PIECE_SCALE
 				_pieces_root.add_child(node)
 				_structures[id] = node
-			# Постройки стоят на вершине мира, несколько — в ряд.
-			var spot := top + Vector3((index - (list.size() - 1) * 0.5) * 0.6 * PIECE_SCALE, 0, 0)
-			_place(node, staged_structures.get(id, spot), instant)
+				fresh = true
 			node.set_meta("area", area)
+			# Постройки стоят у полюса мира, несколько — кругом.
+			_place_piece(node, area, index, list.size(), true, instant or fresh, staged_structures.get(id))
+			node.scale = Vector3.ONE * (SURFACE_SCALE if not staged_structures.has(id) else PIECE_SCALE)
 			node.visible = staged_structures.has(id) or is_area_shown(area)
 	for id: int in _structures.keys():
 		if not structures_seen.has(id):
@@ -604,12 +756,110 @@ func _sync_pieces(instant: bool) -> void:
 			_structures.erase(id)
 
 
+## Поставить фигуру на её место: на поверхность мира (дальше она следует за вращением
+## в [method _process]), в строй пустоты или на постановку (`staged` — точка карты).
+func _place_piece(node: Node3D, area: int, index: int, count: int, structure: bool, instant: bool,
+		staged: Variant) -> void:
+	if staged != null:
+		node.remove_meta("surface")
+		node.remove_meta("hover_base")
+		_place(node, staged, instant)
+		return
+	if is_world(area):
+		var local := surface_local(area, index, count, structure)
+		node.set_meta("surface", local)
+		node.remove_meta("hover_base")
+		if not instant and node.is_inside_tree():
+			_blend_to_surface(node)
+		else:
+			_settle(node)
+			_follow(node)
+		return
+	node.remove_meta("surface")
+	var point := slot_position(area, index, count)
+	node.set_meta("hover_base", point)
+	node.rotation = Vector3.ZERO
+	_place(node, point, instant)
+
+
+## Плавный переход на место на вращающейся поверхности: цель пересчитывается каждый кадр.
+func _blend_to_surface(node: Node3D) -> void:
+	var start := node.transform
+	var serial := int(node.get_meta("transit", 0)) + 1
+	node.set_meta("transit", serial)
+	var tween := node.create_tween()
+	node.set_meta("move_tween", tween)
+	tween.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	tween.tween_method(func(t: float) -> void:
+		if not node.has_meta("surface") or int(node.get_meta("transit", 0)) != serial:
+			return
+		var target := _surface_transform(node)
+		var basis := start.basis.orthonormalized().slerp(target.basis.orthonormalized(), t)
+		node.transform = Transform3D(basis.scaled(node.scale), start.origin.lerp(target.origin, t)),
+		0.0, 1.0, 0.35)
+	tween.tween_callback(func() -> void:
+		if int(node.get_meta("transit", 0)) == serial:
+			node.set_meta("transit", 0))
+
+
+func _surface_transform(node: Node3D) -> Transform3D:
+	return surface_global(int(node.get_meta("area", -1)), node.get_meta("surface"))
+
+
+## Фигура на поверхности мира следует за его вращением.
+func _follow(node: Node3D) -> void:
+	if not node.has_meta("surface") or int(node.get_meta("transit", 0)) != 0:
+		return
+	var target := _surface_transform(node)
+	node.transform = Transform3D(target.basis.scaled(node.scale), target.origin)
+
+
+## Где фигура стоит в покое: на поверхности мира (с учётом вращения) или в строю пустоты.
+func rest_transform(node: Node3D) -> Transform3D:
+	if node.has_meta("surface"):
+		var target := _surface_transform(node)
+		return Transform3D(target.basis.scaled(node.scale), target.origin)
+	if node.has_meta("hover_base"):
+		return Transform3D(node.transform.basis, node.get_meta("hover_base"))
+	return node.transform
+
+
+## Придержать фигуру для анимации: карта перестаёт ставить её на место сама. Возвращает
+## метку, по которой [method release_piece] отпускает её (если её не перехватили).
+func hold_piece(node: Node3D) -> int:
+	var serial := int(node.get_meta("transit", 0)) + 1
+	node.set_meta("transit", serial)
+	return serial
+
+
+func release_piece(node: Node3D, serial: int) -> void:
+	if is_instance_valid(node) and int(node.get_meta("transit", 0)) == serial:
+		node.set_meta("transit", 0)
+
+
+## Фигура встаёт на место сразу: переезд, начатый раньше, обрывается.
+func _settle(node: Node3D) -> void:
+	if node.has_meta("move_tween"):
+		var tween: Variant = node.get_meta("move_tween")
+		if tween is Tween and (tween as Tween).is_valid():
+			(tween as Tween).kill()
+		node.remove_meta("move_tween")
+	node.set_meta("transit", 0)
+
+
 func _place(node: Node3D, target: Vector3, instant: bool) -> void:
 	if instant or node.position.distance_to(target) < 0.01:
+		_settle(node)
 		node.position = target
 		return
+	var serial := int(node.get_meta("transit", 0)) + 1
+	node.set_meta("transit", serial)
 	var tween := node.create_tween()
+	node.set_meta("move_tween", tween)
 	tween.tween_property(node, "position", target, 0.3)
+	tween.tween_callback(func() -> void:
+		if int(node.get_meta("transit", 0)) == serial:
+			node.set_meta("transit", 0))
 
 
 func _set_routed(node: Node3D, routed: bool, unit_class: String) -> void:
@@ -697,6 +947,9 @@ func stage_unit(id: int, point: Variant, duration := 0.4) -> void:
 	if node == null:
 		return
 	if point != null:
+		node.remove_meta("surface")
+		node.remove_meta("hover_base")
+		node.scale = Vector3.ONE * PIECE_SCALE
 		node.visible = true
 		_tween_to(node, point, duration)
 
@@ -708,6 +961,7 @@ func stage_structure(id: int, point: Variant, duration := 0.4) -> void:
 		staged_structures[id] = point
 	var node: Node3D = _structures.get(id)
 	if node != null and point != null:
+		node.remove_meta("surface")
 		node.visible = true
 		_tween_to(node, point, duration)
 
@@ -746,6 +1000,14 @@ func highlight(refs: Dictionary, style := "option") -> void:
 ## Добавить подсветку к уже показанной. Область, подсвеченная дважды, берёт последний стиль.
 func add_highlight(refs: Dictionary, style := "option") -> void:
 	var color: Color = STYLE_COLORS.get(style, HIGHLIGHT_COLOR)
+	highlights_added.emit(refs, color)
+	# Мир, на котором что-то выбирают, перестаёт вращаться.
+	for area: int in refs.get("areas", []):
+		_held_areas[area] = true
+	for unit: int in refs.get("units", []):
+		var node: Node3D = _units.get(unit)
+		if node != null:
+			_held_areas[int(node.get_meta("area", -1))] = true
 	for system: int in refs.get("systems", []):
 		for info: Dictionary in view["board"]["areas"]:
 			if int(info["system"]) == system:
@@ -783,6 +1045,8 @@ func clear_highlight() -> void:
 			node.visible = false
 	_highlighted.clear()
 	_glows.clear()
+	_held_areas.clear()
+	highlights_cleared.emit()
 
 
 func _show_highlight(area_node_value: Node3D, color: Color) -> Node3D:
@@ -927,7 +1191,7 @@ func show_tile_preview(cell: Vector2i, layout: Dictionary) -> void:
 		if not world:
 			_build_void(part)
 			continue
-		var radius := 0.7 + 0.2 * float(def.get("capacity", 1))
+		var radius := radius_for_capacity(int(def.get("capacity", 1)))
 		var sphere := MeshInstance3D.new()
 		var mesh := SphereMesh.new()
 		mesh.radius = radius
@@ -1104,20 +1368,10 @@ func present_event(event: Dictionary, duration: float, instant: bool) -> void:
 	if instant or view.is_empty():
 		return
 	var kind := String(event.get("event", ""))
-	match kind:
-		"unit_moved":
-			var node: Node3D = _units.get(int(event["unit"]))
-			if node != null:
-				var to := int(event["to"])
-				var tween := node.create_tween()
-				tween.tween_property(node, "position", slot_position(to, 0, 1), duration)
-			_pulse_area(int(event["to"]), duration)
-			return
-		"unit_destroyed":
-			var node: Node3D = _units.get(int(event["unit"]))
-			if node != null:
-				var tween := node.create_tween()
-				tween.tween_property(node, "scale", Vector3.ONE * 0.05 * PIECE_SCALE, duration)
+	# Перелёты, появление и гибель фигур показывает [MapAnimator]; здесь — вспышка места.
+	if kind == "unit_moved":
+		_pulse_area(int(event["to"]), duration)
+		return
 	if event.has("area") and typeof(event["area"]) == TYPE_FLOAT:
 		_pulse_area(int(event["area"]), duration)
 	elif event.has("target") and typeof(event["target"]) == TYPE_FLOAT:
@@ -1177,8 +1431,7 @@ func _pulse_system(system: int, duration: float) -> void:
 
 func _process(delta: float) -> void:
 	_time += delta
-	if _storm_material != null:
-		_storm_material.albedo_color.a = 0.22 + 0.08 * sin(_time * 2.0)
+	_spin_worlds(delta)
 	# Подсветка выбора дышит, чтобы её было видно на тёмных плитах.
 	var alpha := 0.26 + 0.12 * sin(_time * 4.0)
 	for glow: MeshInstance3D in _glows:
@@ -1196,6 +1449,41 @@ func _process(delta: float) -> void:
 				(node.material_override as StandardMaterial3D).albedo_color = node.get_meta("color", SPOT_COLOR)
 			elif not _highlighted.has(node):
 				node.visible = false
+
+
+## Миры медленно вращаются; под мышью и пока на мире что-то выбирают — плавно стоят.
+## Фигуры на поверхности следуют за сферой, корабли в пустоте чуть покачиваются.
+func _spin_worlds(delta: float) -> void:
+	var hovered := int(_hover.get("area", -1))
+	for area: int in _spin:
+		var world := world_node(area)
+		if world == null:
+			continue
+		var want := 0.0 if not spin_enabled or area == hovered or _held_areas.has(area) else 1.0
+		var factor := move_toward(float(_spin[area]), want, delta * 1.5)
+		_spin[area] = factor
+		world.rotation.y = fmod(world.rotation.y + delta * SPIN_SPEED * factor, TAU)
+	for node: Node3D in _units.values():
+		if node.has_meta("surface"):
+			_follow(node)
+		elif node.has_meta("hover_base") and int(node.get_meta("transit", 0)) == 0:
+			var base: Vector3 = node.get_meta("hover_base")
+			node.position = base + Vector3(0, sin(_time * 0.9 + float(node.get_instance_id() % 97)) * 0.07, 0)
+	for node: Node3D in _structures.values():
+		if node.has_meta("surface"):
+			_follow(node)
+
+
+## Повернуть все миры на угол (для тестов и снимков: показать фигуры в другом месте).
+func spin_all(angle: float) -> void:
+	for area: int in _spin:
+		var world := world_node(area)
+		if world != null:
+			world.rotation.y = fmod(world.rotation.y + angle, TAU)
+	for node: Node3D in _units.values():
+		_follow(node)
+	for node: Node3D in _structures.values():
+		_follow(node)
 
 
 func _on_zoom_changed(distance: float) -> void:
@@ -1244,8 +1532,11 @@ func target_at(point: Vector2) -> Dictionary:
 	if extra_picker.is_valid():
 		var extra: Dictionary = extra_picker.call(point)
 		if not extra.is_empty():
-			extra["area"] = area
+			if not extra.has("area"):
+				extra["area"] = area
 			return extra
+	if exclusive_picker:
+		return {}
 	var best := {}
 	var best_distance := INF
 	for key: String in _markers:
@@ -1276,6 +1567,11 @@ func target_at(point: Vector2) -> Dictionary:
 		var at := anchor.global_position if anchor != null else node.global_position
 		if camera.is_position_behind(at):
 			continue
+		# Фигура на обратной стороне вращающегося мира не видна и не выбирается.
+		if node.has_meta("surface"):
+			var up := node.global_transform.basis.y.normalized()
+			if up.dot(camera.global_position - node.global_position) < 0.0:
+				continue
 		var distance := point.distance_to(camera.unproject_position(at))
 		if distance < PICK_RADIUS_UNIT and distance < best_distance:
 			best = {"type": "unit", "id": id, "area": int(node.get_meta("area", area))}

@@ -82,12 +82,59 @@ const UNIT_SHAPES := {
 		["cone", Vector3(0.12, 0.75, 0.12), Vector3(0, 0.65, 0.05), Vector3.ZERO, "trim"],
 		["cone", Vector3(0.1, 0.6, 0.1), Vector3(0, 0.6, 0.5), Vector3.ZERO, "trim"],
 	]},
-	# Вид без своей заглушки: по классу.
+	# Вид без своей заглушки: по классу и уровню (пехота, тяжёлая пехота, машина, шагоход;
+	# лёгкий и тяжёлый корабль).
 	"_ground": {"top": 0.55, "parts": [
 		["capsule", Vector3(0.18, 0.5, 0.18), Vector3(0, 0.25, 0), Vector3.ZERO, "faction"],
 	]},
+	"_ground_0": {"top": 0.5, "parts": [
+		["capsule", Vector3(0.11, 0.36, 0.11), Vector3(0, 0.2, 0), Vector3.ZERO, "faction"],
+		["sphere", Vector3(0.075, 0.075, 0.075), Vector3(0, 0.44, 0), Vector3.ZERO, "trim"],
+		["box", Vector3(0.04, 0.04, 0.3), Vector3(0.1, 0.27, -0.1), Vector3.ZERO, "trim"],
+		["sphere", Vector3(0.03, 0.03, 0.03), Vector3(0, 0.45, -0.07), Vector3.ZERO, "glow"],
+	]},
+	"_ground_1": {"top": 0.62, "parts": [
+		["box", Vector3(0.3, 0.34, 0.2), Vector3(0, 0.33, 0), Vector3.ZERO, "faction"],
+		["box", Vector3(0.22, 0.18, 0.16), Vector3(0, 0.08, 0), Vector3.ZERO, "trim"],
+		["sphere", Vector3(0.08, 0.08, 0.08), Vector3(0, 0.56, 0), Vector3.ZERO, "trim"],
+		["box", Vector3(0.12, 0.1, 0.14), Vector3(0.2, 0.47, 0), Vector3.ZERO, "faction"],
+		["box", Vector3(0.12, 0.1, 0.14), Vector3(-0.2, 0.47, 0), Vector3.ZERO, "faction"],
+		["box", Vector3(0.06, 0.06, 0.38), Vector3(0.16, 0.34, -0.14), Vector3.ZERO, "trim"],
+		["sphere", Vector3(0.035, 0.035, 0.035), Vector3(0, 0.57, -0.07), Vector3.ZERO, "glow"],
+	]},
+	"_ground_2": {"top": 0.5, "parts": [
+		["box", Vector3(0.5, 0.2, 0.8), Vector3(0, 0.18, 0), Vector3.ZERO, "faction"],
+		["box", Vector3(0.14, 0.16, 0.86), Vector3(0.3, 0.09, 0), Vector3.ZERO, "trim"],
+		["box", Vector3(0.14, 0.16, 0.86), Vector3(-0.3, 0.09, 0), Vector3.ZERO, "trim"],
+		["cylinder", Vector3(0.17, 0.14, 0.17), Vector3(0, 0.35, 0.05), Vector3.ZERO, "faction"],
+		["cylinder", Vector3(0.04, 0.5, 0.04), Vector3(0, 0.36, -0.28), Vector3(90, 0, 0), "trim"],
+		["sphere", Vector3(0.04, 0.04, 0.04), Vector3(0, 0.44, 0.05), Vector3.ZERO, "glow"],
+	]},
+	"_ground_3": {"top": 1.1, "parts": [
+		["cylinder", Vector3(0.07, 0.6, 0.07), Vector3(0.16, 0.3, 0.05), Vector3(8, 0, 0), "trim"],
+		["cylinder", Vector3(0.07, 0.6, 0.07), Vector3(-0.16, 0.3, -0.05), Vector3(-8, 0, 0), "trim"],
+		["box", Vector3(0.5, 0.32, 0.36), Vector3(0, 0.75, 0), Vector3.ZERO, "faction"],
+		["sphere", Vector3(0.12, 0.1, 0.12), Vector3(0, 0.95, -0.08), Vector3.ZERO, "trim"],
+		["box", Vector3(0.1, 0.1, 0.45), Vector3(0.32, 0.72, -0.16), Vector3.ZERO, "trim"],
+		["box", Vector3(0.1, 0.1, 0.45), Vector3(-0.32, 0.72, -0.16), Vector3.ZERO, "trim"],
+		["sphere", Vector3(0.05, 0.05, 0.05), Vector3(0, 0.96, -0.19), Vector3.ZERO, "glow"],
+	]},
 	"_ship": {"top": 0.4, "parts": [
 		["prism", Vector3(0.4, 1.0, 0.22), Vector3(0, 0.2, 0), Vector3(-90, 0, 0), "faction"],
+	]},
+	"_ship_0": {"top": 0.35, "parts": [
+		["prism", Vector3(0.36, 0.9, 0.16), Vector3(0, 0.2, 0), Vector3(-90, 0, 0), "faction"],
+		["box", Vector3(0.5, 0.04, 0.22), Vector3(0, 0.18, 0.18), Vector3.ZERO, "trim"],
+		["sphere", Vector3(0.06, 0.06, 0.06), Vector3(0, 0.2, 0.46), Vector3.ZERO, "glow"],
+	]},
+	"_ship_2": {"top": 0.6, "parts": [
+		["box", Vector3(0.36, 0.22, 1.3), Vector3(0, 0.2, 0), Vector3.ZERO, "faction"],
+		["prism", Vector3(0.36, 0.4, 0.22), Vector3(0, 0.2, -0.85), Vector3(-90, 0, 0), "faction"],
+		["box", Vector3(0.16, 0.22, 0.3), Vector3(0, 0.4, 0.3), Vector3.ZERO, "trim"],
+		["box", Vector3(0.12, 0.12, 0.9), Vector3(0.28, 0.16, 0.1), Vector3.ZERO, "trim"],
+		["box", Vector3(0.12, 0.12, 0.9), Vector3(-0.28, 0.16, 0.1), Vector3.ZERO, "trim"],
+		["sphere", Vector3(0.08, 0.08, 0.08), Vector3(0.12, 0.2, 0.66), Vector3.ZERO, "glow"],
+		["sphere", Vector3(0.08, 0.08, 0.08), Vector3(-0.12, 0.2, 0.66), Vector3.ZERO, "glow"],
 	]},
 }
 
@@ -113,12 +160,33 @@ const STRUCTURE_SHAPES := {
 }
 
 static var _trim: StandardMaterial3D
+## Уровни видов отрядов из данных игры: по ним вид без своей заглушки получает общую
+## заглушку своего уровня. Заполняет [method set_levels].
+static var levels: Dictionary = {}
+
+
+## Запомнить уровни отрядов из `StarsSession.content()`.
+static func set_levels(content: Dictionary) -> void:
+	for faction: Dictionary in content.get("factions", []):
+		for unit: Dictionary in faction.get("unit", []):
+			levels[String(unit["id"])] = int(unit.get("level", 1))
+
+
+## Заглушка вида: своя, иначе общая по классу и уровню.
+static func _spec(kind: String, unit_class: String) -> Dictionary:
+	if UNIT_SHAPES.has(kind):
+		return UNIT_SHAPES[kind]
+	var ship := unit_class == "ship"
+	var level := int(levels.get(kind, -1))
+	if level >= 0:
+		var key := ("_ship_%d" % (0 if level < 2 else 2)) if ship else "_ground_%d" % clampi(level, 0, 3)
+		return UNIT_SHAPES[key]
+	return UNIT_SHAPES["_ship" if ship else "_ground"]
 
 
 ## Обёртка отряда: `Unit_<id>` с моделью, точками привязки и кольцом выделения.
 static func unit(id: int, kind: String, unit_class: String, color: Color) -> Node3D:
-	var fallback := "_ship" if unit_class == "ship" else "_ground"
-	var spec: Dictionary = UNIT_SHAPES.get(kind, UNIT_SHAPES[fallback])
+	var spec := _spec(kind, unit_class)
 	return _wrap("Unit_%d" % id, _load_or_build(UNIT_DIR, kind, spec), spec, color, 0.32)
 
 
@@ -126,6 +194,44 @@ static func unit(id: int, kind: String, unit_class: String, color: Color) -> Nod
 static func structure(id: int, kind: String, color: Color) -> Node3D:
 	var spec: Dictionary = STRUCTURE_SHAPES.get(kind, STRUCTURE_SHAPES["city"])
 	return _wrap("Structure_%d" % id, _load_or_build(STRUCTURE_DIR, kind, spec), spec, color, 0.3)
+
+
+## Только модель отряда (без обёртки), уже перекрашенная: для арены боя, где у отряда
+## своя обёртка и бывает несколько фигур.
+static func unit_model(kind: String, unit_class: String, color: Color) -> Node3D:
+	var spec := _spec(kind, unit_class)
+	var model := _load_or_build(UNIT_DIR, kind, spec)
+	paint(model, color)
+	return model
+
+
+## Только модель постройки, если для неё есть файл (`structures/<kind>.glb`), иначе `null`.
+static func structure_file_model(kind: String, color: Color) -> Node3D:
+	for extension: String in EXTENSIONS:
+		var path := "%s%s.%s" % [STRUCTURE_DIR, kind, extension]
+		if ResourceLoader.exists(path):
+			var scene := load(path) as PackedScene
+			if scene != null:
+				var model := scene.instantiate() as Node3D
+				paint(model, color)
+				return model
+	return null
+
+
+## Габариты модели в её собственных координатах (по всем видимым сеткам).
+static func measure(root: Node3D) -> AABB:
+	var result := AABB()
+	var first := true
+	for node in root.find_children("*", "VisualInstance3D", true, false):
+		var transform := Transform3D.IDENTITY
+		var current: Node = node
+		while current != null and current != root:
+			transform = (current as Node3D).transform * transform
+			current = current.get_parent()
+		var box := transform * (node as VisualInstance3D).get_aabb()
+		result = box if first else result.merge(box)
+		first = false
+	return result
 
 
 static func _load_or_build(dir: String, kind: String, spec: Dictionary) -> Node3D:

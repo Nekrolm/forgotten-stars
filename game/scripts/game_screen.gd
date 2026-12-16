@@ -9,6 +9,10 @@ extends Node
 
 ## Сколько секунд показывать карту вокруг боя по кнопке «Отступить».
 const RETREAT_PREVIEW := 2.5
+## События, после которых полоса режима, ждущего ответа ядра, больше не нужна: очередь
+## показывает уже другое (бой, конец приказа, новая фаза), и прежняя подсказка устарела.
+const BAR_CLOSERS := ["combat_started", "orbital_strike_started", "order_resolved",
+	"phase_started", "round_started", "game_ended", "combat_decided"]
 
 @onready var client: GameClient = $GameClient
 @onready var map: SectorMap = $SectorMap
@@ -16,6 +20,9 @@ const RETREAT_PREVIEW := 2.5
 @onready var hud: Hud = $Hud
 
 var modes: ModeRegistry
+var animator: MapAnimator
+## Скорость, выбранная кнопками верхней строки (множится на скорость из настроек).
+var _hud_speed := 1.0
 ## Режим, который показывает текущий или последний запрос, или `null`.
 var current_mode: InteractionMode
 ## Кто показал запросы каждого вида: имя режима или `panel`. Для тестов.
@@ -26,6 +33,12 @@ var _preview_serial := 0
 
 func _ready() -> void:
 	Texts.ensure_loaded()
+	Settings.apply()
+	Models.set_levels(client.content())
+	animator = MapAnimator.new()
+	animator.name = "MapAnimator"
+	add_child(animator)
+	animator.setup(map, hud, client)
 	map.names = client.names
 	hud.names = client.names
 	hud.content = client.content()
@@ -55,8 +68,12 @@ func _ready() -> void:
 	panel.option_chosen.connect(_choose)
 	panel.option_hovered.connect(map.highlight)
 	panel.option_unhovered.connect(map.clear_highlight)
-	hud.speed_changed.connect(func(speed: float) -> void: client.queue.speed = speed)
+	hud.speed_changed.connect(func(speed: float) -> void:
+		_hud_speed = speed
+		apply_settings())
 	hud.skip_pressed.connect(client.queue.skip)
+	hud.settings_closed.connect(apply_settings)
+	client.queue.skipped.connect(animator.skip)
 	hud.overview_pressed.connect(func() -> void: map.rig.overview())
 	hud.menu_pressed.connect(_on_menu)
 	hud.new_game_pressed.connect(_on_new_game)
@@ -68,11 +85,20 @@ func _ready() -> void:
 	stage.map_toggled.connect(func(open: bool) -> void:
 		hud.combat_hud.set_map_open(open)
 		hud.refit_bars())
+	stage.intro_changed.connect(hud.combat_hud.set_intro)
 	map.target_clicked.connect(_on_target_clicked)
 	map.target_hovered.connect(_on_target_hovered)
 	map.rig.right_clicked.connect(_cancel)
 	hud.set_thinking(false)
+	apply_settings()
+	Sound.music("map")
 	_start()
+
+
+## Скорость показа и пауза ботов из настроек (вместе со скоростью верхней строки).
+func apply_settings() -> void:
+	client.queue.speed = _hud_speed * float(Settings.value("game", "anim_speed"))
+	client.bot_delay = float(Settings.value("game", "bot_pause"))
 
 
 func _start() -> void:
@@ -92,33 +118,44 @@ func _on_view_changed(view: Dictionary) -> void:
 	# Постановка первой: она задаёт места фигур в строю, карта сверяет фигуры уже с ними.
 	# Самый первый вид (в том числе продолжение посреди боя) сначала строит поле.
 	var first := map.view.is_empty()
+	var instant := first or client.queue.instant_now
 	if first:
 		map.show_view(view, true)
-	stage.show_view(view, first)
-	map.show_view(view, first)
+	stage.show_view(view, instant)
+	map.show_view(view, instant)
+	animator.after_view(instant)
 	hud.update_view(view, client.names)
 
 
 func _on_event_presented(event: Dictionary, line: String, duration: float, instant: bool) -> void:
 	map.present_event(event, duration, instant)
 	stage.present_event(event, duration, instant)
+	animator.present(event, duration, instant)
 	hud.add_log(line, event)
-	_present_combat_event(event)
+	hud.track_stats(event)
+	_present_combat_event(event, instant)
+	# Подсказка прежнего решения не висит, пока очередь показывает уже другое.
+	if String(event.get("event", "")) in BAR_CLOSERS and current_mode != null and not current_mode.is_ready():
+		_finish_mode()
 	if not instant:
 		EventCues.present(event, map, client, hud)
+		Sound.play(EventSteps.sound_for(event, map, client.human_seat()))
 
 
 ## События боя в интерфейсе боя: раскрытая карта, раунд, итог.
 var _strike_ships := 0
 
 
-func _present_combat_event(event: Dictionary) -> void:
+func _present_combat_event(event: Dictionary, instant := false) -> void:
 	var combat_hud := hud.combat_hud
 	if not combat_hud.is_open():
 		return
 	match String(event.get("event", "")):
 		"combat_card_revealed":
-			combat_hud.reveal_card(int(event["seat"]), String(event["card"]))
+			combat_hud.reveal_card(int(event["seat"]), String(event["card"]), not instant)
+		"combat_card_discarded":
+			if not instant:
+				combat_hud.discard_card(int(event["seat"]), String(event["card"]))
 		"execution_round_started":
 			combat_hud.set_round(int(event["round"]))
 		"combat_decided":
@@ -133,8 +170,11 @@ func _present_combat_event(event: Dictionary) -> void:
 			combat_hud.show_note(tr("ui.strike_done"),
 				Texts.fmt("ui.strike_damage", {"damage": int(event["damage"])}))
 		"retreat_impossible":
-			map.float_text(map.area_center(int(event["area"])),
-				tr("retreat_blocked." + String(event.get("reason", "no_area"))), Color(1.0, 0.6, 0.5), 2.0)
+			var text := tr("retreat_blocked." + String(event.get("reason", "no_area")))
+			if stage.arena != null and stage.is_arena_shown():
+				stage.arena.fx.float_text(Vector3(0, 4.0, -2.0), text, Color(1.0, 0.6, 0.5), 2.0)
+			else:
+				map.float_text(map.area_center(int(event["area"])), text, Color(1.0, 0.6, 0.5), 2.0)
 
 
 func _on_stage_opened(kind: String) -> void:
@@ -142,11 +182,14 @@ func _on_stage_opened(kind: String) -> void:
 		client.names, client.content())
 	hud.combat_hud.update(client.shown_view)
 	hud.set_combat(true)
+	if kind == "combat":
+		Sound.music("combat")
 
 
 func _on_stage_closed() -> void:
 	hud.combat_hud.close()
 	hud.set_combat(false)
+	Sound.music("map")
 
 
 func _on_decision_requested(request: Dictionary) -> void:
@@ -181,6 +224,7 @@ func _on_bot_thinking(active: bool) -> void:
 
 func _on_game_over(result: Dictionary) -> void:
 	_finish_mode()
+	Sound.music("menu")
 	hud.show_game_over(result, client.names)
 	# Оконченную партию продолжать незачем.
 	if client.autosave and FileAccess.file_exists(GameClient.AUTOSAVE_PATH):
@@ -254,9 +298,12 @@ func _on_retreat_preview(areas: Array) -> void:
 		current_mode.show()
 
 
-func _cancel() -> void:
+## Отменить выбор в режиме. Возвращает `true`, если было что отменять.
+func _cancel() -> bool:
 	if current_mode != null and current_mode.is_ready():
 		current_mode.cancel()
+		return true
+	return false
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -264,10 +311,17 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	var keycode := (event as InputEventKey).keycode
 	if keycode == KEY_ESCAPE:
-		if hud.faction_panel.visible:
-			hud.faction_panel.visible = false
-		else:
-			_cancel()
+		if not hud.close_top() and not _cancel():
+			hud.toggle_game_menu()
+		get_viewport().set_input_as_handled()
+	elif event.is_action("skip_show"):
+		client.queue.skip()
+		get_viewport().set_input_as_handled()
+	elif event.is_action("toggle_log"):
+		hud.toggle_log()
+		get_viewport().set_input_as_handled()
+	elif event.is_action("open_reference"):
+		hud.open_rules()
 		get_viewport().set_input_as_handled()
 	elif current_mode != null and current_mode.is_ready() and current_mode.handle_key(keycode):
 		get_viewport().set_input_as_handled()

@@ -342,7 +342,8 @@ fn drifting_shards_moves_a_unit_out_of_combat() {
     assert!(events.contains(&EventKind::UnitMoved {
         unit: husk,
         from: a.urquen,
-        to: a.thessin
+        to: a.thessin,
+        via: vec![]
     }));
 }
 
@@ -950,7 +951,8 @@ fn veiled_withdrawal_moves_ships_away_for_two_defence_dice() {
     assert!(events.contains(&EventKind::UnitMoved {
         unit: s.ship,
         from: s.void,
-        to
+        to,
+        via: vec![]
     }));
     assert!(is_used(&s.scenario, REMNANT, "veiled_withdrawal"));
 }
@@ -1585,7 +1587,8 @@ fn passage_through_light_moves_a_unit_to_any_friendly_world() {
     assert!(events.contains(&EventKind::UnitMoved {
         unit: bearer,
         from: cyndra,
-        to: jurmund
+        to: jurmund,
+        via: vec![]
     }));
 }
 

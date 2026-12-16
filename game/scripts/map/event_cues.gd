@@ -2,8 +2,8 @@ class_name EventCues
 extends RefCounted
 ## Подсказки к событиям поверх анимаций карты: камера подлетает к системе раскрытого
 ## приказа (своего и соперника), над системой всплывает, что получено или куда ушёл
-## жетон; шаги фазы обновления (цели, доход, восстановление, штормы, первый игрок) —
-## короткими надписями на карте и по центру экрана. Только показ: состояние карты
+## жетон; шаги фазы обновления (цели, восстановление, штормы) — короткими надписями на
+## карте. Новый раунд, доход и первого игрока показывает [MapAnimator]. Только показ: состояние карты
 ## задаёт вид партии.
 
 ## Расстояние камеры, когда она подлетает к системе раскрытого приказа.
@@ -16,8 +16,6 @@ static func present(event: Dictionary, map: SectorMap, client: GameClient, hud: 
 	var color := map.faction_color(seat).lightened(0.45)
 	var names := client.names
 	match kind:
-		"round_started":
-			hud.cue(Texts.fmt("ui.round", {"round": int(event["round"]), "max": Hud.ROUNDS}))
 		"phase_started":
 			hud.cue(TranslationServer.translate("phase." + String(event["phase"])))
 		"order_revealed":
@@ -37,11 +35,6 @@ static func present(event: Dictionary, map: SectorMap, client: GameClient, hud: 
 		"objective_collected":
 			map.float_text(map.area_center(int(event["area"])),
 				TranslationServer.translate("ui.cue_objective"), color, 1.8)
-		"materiel_gained":
-			if int(event.get("gained", 0)) == 0:
-				return
-			hud.cue(Texts.fmt("ui.cue_materiel", {"who": names.faction(seat),
-				"amount": int(event.get("gained", event.get("amount", 0)))}))
 		"units_rallied":
 			var areas := {}
 			for unit in event.get("units", []):
@@ -63,10 +56,5 @@ static func present(event: Dictionary, map: SectorMap, client: GameClient, hud: 
 				map.float_text(map.area_center(int(event["area"])),
 					TranslationServer.translate("ui.cue_objective"),
 					map.faction_color(int(event["owner"])).lightened(0.45), 1.0)
-		"storm_placed":
-			map.float_text(map.border_center(event["border"]),
-				TranslationServer.translate("ui.cue_storm_placed"), Color(0.8, 0.6, 1.0), 1.4)
-		"first_player_passed":
-			hud.cue(Texts.fmt("ui.first_player", {"who": names.seat(seat)}))
 		"player_eliminated":
 			hud.cue(Texts.fmt("ui.cue_eliminated", {"who": names.seat(seat)}), 2.5)

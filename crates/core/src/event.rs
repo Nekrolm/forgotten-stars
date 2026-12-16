@@ -279,6 +279,11 @@ pub enum EventKind {
         unit: UnitId,
         from: AreaId,
         to: AreaId,
+        /// Промежуточные области пути наземного отряда при наступлении (свои миры
+        /// и пустоты с кораблями), по порядку. Пусто, если отряд шёл напрямую: корабли,
+        /// соседний мир, перемещение способностью.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        via: Vec<AreaId>,
     },
     /// В области оказались фигуры двух фракций.
     AreaContested {
@@ -624,4 +629,166 @@ pub enum EventKind {
     GameEnded {
         result: GameResult,
     },
+}
+
+impl EventKind {
+    /// Имена всех видов событий, как они приходят клиенту в поле `event`, в порядке
+    /// объявления. Клиент сверяет с ними свою таблицу показа: новый вид не забудется
+    /// (тест `kind_names_list_every_variant` следит, чтобы список был полон).
+    pub const NAMES: &'static [&'static str] = &[
+        "game_started",
+        "systems_dealt",
+        "system_placed",
+        "structure_placed",
+        "objective_placed",
+        "forces_returned",
+        "objectives_returned",
+        "storm_placed",
+        "setup_finished",
+        "round_started",
+        "phase_started",
+        "order_placed",
+        "own_order_placed",
+        "turn_skipped",
+        "order_revealed",
+        "order_deferred",
+        "order_restarted",
+        "order_resolved",
+        "unit_purchased",
+        "structure_purchased",
+        "combat_upgrade_purchased",
+        "order_upgrade_purchased",
+        "order_upgrade_used",
+        "structure_swapped",
+        "event_token_added",
+        "scheme_entered",
+        "scheme_discarded",
+        "scheme_used",
+        "storm_move_cancelled",
+        "asset_gained",
+        "asset_lost",
+        "materiel_lost",
+        "asset_at_limit",
+        "unit_moved",
+        "area_contested",
+        "combat_started",
+        "dice_rolled",
+        "reinforcements_committed",
+        "combat_cards_drawn",
+        "own_combat_cards_drawn",
+        "execution_round_started",
+        "combat_card_chosen",
+        "own_combat_card_chosen",
+        "combat_card_revealed",
+        "combat_token_gained",
+        "combat_card_played_for_icons",
+        "combat_icons_borrowed",
+        "reinforcement_placed",
+        "face_down_card_seen",
+        "card_unit_ability",
+        "combat_card_discarded",
+        "damage_step_repeated",
+        "card_ability_declined",
+        "die_gained",
+        "dice_lost",
+        "die_rerolled",
+        "die_converted",
+        "combat_tokens_lost",
+        "combatant_rallied",
+        "reinforcement_destroyed",
+        "damage_assessed",
+        "damage_suffered",
+        "unit_routed",
+        "execution_round_ended",
+        "morale_compared",
+        "combat_decided",
+        "units_retreated",
+        "retreat_impossible",
+        "structure_captured",
+        "structure_destroyed",
+        "combat_deck_shuffled",
+        "combat_ended",
+        "units_withdrawn",
+        "order_shifted",
+        "strike_aimed",
+        "orbital_strike_started",
+        "orbital_strike_ended",
+        "unit_destroyed",
+        "faction_ability_used",
+        "unit_replaced",
+        "unit_placed",
+        "materiel_spent",
+        "materiel_gained",
+        "objective_collected",
+        "units_rallied",
+        "orders_returned",
+        "event_cards_drawn",
+        "own_event_cards_drawn",
+        "event_card_chosen",
+        "event_card_revealed",
+        "storm_moved",
+        "storm_stayed",
+        "event_card_resolved",
+        "event_deck_shuffled",
+        "first_player_passed",
+        "player_eliminated",
+        "round_ended",
+        "game_ended",
+    ];
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Варианты `EventKind` из исходного текста: строки с отступом в четыре пробела,
+    /// которые начинаются с заглавной буквы.
+    fn declared_variants() -> Vec<String> {
+        let source = include_str!("event.rs");
+        let start = source
+            .find("pub enum EventKind {")
+            .expect("the enum is declared");
+        let body = &source[start..];
+        let body = &body[..body.find("\n}\n").expect("the enum ends")];
+        body.lines()
+            .filter_map(|line| line.strip_prefix("    "))
+            .filter(|line| line.starts_with(|c: char| c.is_ascii_uppercase()))
+            .map(|line| {
+                line.chars()
+                    .take_while(|c| c.is_ascii_alphanumeric())
+                    .collect::<String>()
+            })
+            .collect()
+    }
+
+    fn snake(name: &str) -> String {
+        let mut out = String::new();
+        for (index, c) in name.chars().enumerate() {
+            if c.is_ascii_uppercase() {
+                if index > 0 {
+                    out.push('_');
+                }
+                out.push(c.to_ascii_lowercase());
+            } else {
+                out.push(c);
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn kind_names_list_every_variant() {
+        let declared: Vec<String> = declared_variants().iter().map(|n| snake(n)).collect();
+        assert!(declared.len() > 90, "the parser found the variants");
+        assert_eq!(declared, EventKind::NAMES);
+    }
+
+    #[test]
+    fn kind_names_match_the_json_tag() {
+        let json = serde_json::to_value(EventKind::SetupFinished).unwrap();
+        assert_eq!(json["event"], "setup_finished");
+        assert!(EventKind::NAMES.contains(&"setup_finished"));
+        let json = serde_json::to_value(EventKind::RoundStarted { round: 1 }).unwrap();
+        assert!(EventKind::NAMES.contains(&json["event"].as_str().unwrap()));
+    }
 }

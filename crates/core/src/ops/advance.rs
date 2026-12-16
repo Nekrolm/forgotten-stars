@@ -157,7 +157,14 @@ impl Step for AdvanceFrame {
                     .unit(unit)
                     .expect("option names a unit")
                     .area;
-                effects::move_unit(ctx, unit, to);
+                let via = if self.stage == Stage::Ground {
+                    self.movement
+                        .ground_route(ctx.state, from, to)
+                        .unwrap_or_default()
+                } else {
+                    Vec::new()
+                };
+                effects::move_unit_via(ctx, unit, to, via);
                 if self.movement.record(ctx.state, unit, from, to) {
                     ctx.emit(EventKind::AreaContested {
                         area: to,

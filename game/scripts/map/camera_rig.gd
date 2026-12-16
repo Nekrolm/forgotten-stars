@@ -8,8 +8,9 @@ extends Node3D
 ## годится и для перелёта камеры к месту боя (часть 3 этапа M2).
 ##
 ## Мышь: правая кнопка — поворот, средняя кнопка или перетаскивание левой — сдвиг,
-## колесо — приближение. Клавиатура: WASD или стрелки — сдвиг, Q/E — поворот, R/F или
-## +/- — приближение, Home — обзор всего сектора.
+## колесо — приближение. Клавиатура (переназначается в настройках, [Settings]): WASD или
+## стрелки — сдвиг, Q/E — поворот, R/F или +/- — приближение, Home — обзор всего сектора;
+## по желанию — сдвиг мышью у края экрана. Чувствительность — из настроек.
 
 ## Расстояние камеры изменилось: карта прячет или показывает подписи по масштабу.
 signal zoom_changed(distance: float)
@@ -155,14 +156,15 @@ func _unhandled_input(event: InputEvent) -> void:
 		var motion := event as InputEventMouseMotion
 		if _dragging_rotate:
 			_right_moved += motion.relative.length()
-			_yaw -= motion.relative.x * rotate_speed
-			_pitch = clampf(_pitch + motion.relative.y * rotate_speed, min_pitch, max_pitch)
+			_yaw -= motion.relative.x * rotate_speed * sensitivity()
+			_pitch = clampf(_pitch + motion.relative.y * rotate_speed * sensitivity(), min_pitch, max_pitch)
 		elif _dragging_pan or (_left_down and _left_moved > 6.0):
 			_pan_pixels(motion.relative)
 		if _left_down:
 			_left_moved += motion.relative.length()
 	elif event is InputEventKey and event.pressed and not event.echo:
-		if (event as InputEventKey).keycode == KEY_HOME:
+		if event.is_action("camera_overview") or (not InputMap.has_action("camera_overview")
+				and (event as InputEventKey).keycode == KEY_HOME):
 			overview()
 
 
@@ -183,27 +185,70 @@ func _pan(amount: Vector2) -> void:
 	_target = _clamp_target(_target + right * amount.x - forward * amount.y)
 
 
+## Действие клавиатуры нажато (действия заводит [Settings]; без них — клавиши по умолчанию).
+static func _action(action: String) -> bool:
+	if InputMap.has_action(action):
+		return Input.is_action_pressed(action)
+	for key: Key in Settings.ACTIONS[action]:
+		if key != KEY_NONE and Input.is_key_pressed(key):
+			return true
+	return false
+
+
+## Чувствительность из настроек (множитель скоростей поворота и сдвига).
+static func sensitivity() -> float:
+	return clampf(float(Settings.value("controls", "camera_sensitivity")), 0.3, 3.0)
+
+
 func _process(delta: float) -> void:
 	var pan := Vector2.ZERO
-	if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT):
+	if _action("camera_left"):
 		pan.x -= 1.0
-	if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT):
+	if _action("camera_right"):
 		pan.x += 1.0
-	if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP):
+	if _action("camera_forward"):
 		pan.y -= 1.0
-	if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN):
+	if _action("camera_back"):
 		pan.y += 1.0
-	if pan != Vector2.ZERO and get_viewport().gui_get_focus_owner() == null:
-		_pan(pan * key_pan_speed * _distance * delta)
-	if Input.is_key_pressed(KEY_Q):
-		_yaw += key_rotate_speed * delta
-	if Input.is_key_pressed(KEY_E):
-		_yaw -= key_rotate_speed * delta
-	if Input.is_key_pressed(KEY_R) or Input.is_key_pressed(KEY_EQUAL) or Input.is_key_pressed(KEY_KP_ADD):
+	var keyboard := get_viewport().gui_get_focus_owner() == null
+	if pan == Vector2.ZERO and bool(Settings.value("controls", "edge_scroll")) and edge_scroll_allowed():
+		pan = _edge_pan()
+	if pan != Vector2.ZERO and keyboard:
+		_pan(pan * key_pan_speed * sensitivity() * _distance * delta)
+	if _action("camera_rotate_left"):
+		_yaw += key_rotate_speed * sensitivity() * delta
+	if _action("camera_rotate_right"):
+		_yaw -= key_rotate_speed * sensitivity() * delta
+	if _action("camera_zoom_in") or Input.is_key_pressed(KEY_KP_ADD):
 		_distance = clampf(_distance * (1.0 - delta * 1.5), min_distance, max_distance)
-	if Input.is_key_pressed(KEY_F) or Input.is_key_pressed(KEY_MINUS) or Input.is_key_pressed(KEY_KP_SUBTRACT):
+	if _action("camera_zoom_out") or Input.is_key_pressed(KEY_KP_SUBTRACT):
 		_distance = clampf(_distance * (1.0 + delta * 1.5), min_distance, max_distance)
 	_apply(1.0 - exp(-smoothing * delta))
+
+
+## Сдвиг у края экрана: мышь у края окна двигает камеру в ту сторону.
+func _edge_pan() -> Vector2:
+	var rect := get_viewport().get_visible_rect()
+	var mouse := get_viewport().get_mouse_position()
+	if not rect.has_point(mouse):
+		return Vector2.ZERO
+	var margin := 10.0
+	var pan := Vector2.ZERO
+	if mouse.x < margin:
+		pan.x -= 1.0
+	elif mouse.x > rect.size.x - margin:
+		pan.x += 1.0
+	if mouse.y < margin:
+		pan.y -= 1.0
+	elif mouse.y > rect.size.y - margin:
+		pan.y += 1.0
+	return pan
+
+
+## Камера у края двигается, только когда окно в фокусе и камера текущая.
+func edge_scroll_allowed() -> bool:
+	return camera != null and camera.current and not Presentation.is_headless() \
+		and DisplayServer.window_is_focused()
 
 
 func _apply(weight: float) -> void:
