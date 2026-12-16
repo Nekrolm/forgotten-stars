@@ -44,7 +44,10 @@ MATERIALS = {
     "asset_forge": {"color": (0.95, 0.55, 0.25), "metallic": 0.1, "roughness": 0.4, "emissive": (0.5, 0.28, 0.12)},
     "asset_cache": {"color": (0.55, 0.85, 0.45), "metallic": 0.1, "roughness": 0.4, "emissive": (0.28, 0.44, 0.22)},
     "asset_reinforcement": {"color": (0.45, 0.7, 1.0), "metallic": 0.1, "roughness": 0.4, "emissive": (0.22, 0.36, 0.52)},
+    # Шторм Разлома: имена не начинаются с `glow`, игра их не перекрашивает.
     "storm": {"color": (0.6, 0.35, 0.95), "metallic": 0.0, "roughness": 0.3, "emissive": (0.6, 0.3, 1.0), "alpha": 0.8},
+    "storm_core": {"color": (0.74, 0.5, 1.0), "metallic": 0.0, "roughness": 0.4, "emissive": (0.55, 0.3, 0.95)},
+    "storm_dark": {"color": (0.1, 0.05, 0.2), "metallic": 0.1, "roughness": 0.5, "emissive": (0.14, 0.05, 0.3)},
     # Эмблемы.
     "emblem_metal": {"color": (0.8, 0.7, 0.46), "metallic": 0.85, "roughness": 0.32},
     "emblem_dark": {"color": (0.07, 0.08, 0.1), "metallic": 0.4, "roughness": 0.5},

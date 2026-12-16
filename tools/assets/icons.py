@@ -18,7 +18,7 @@ GRID = 256
 # Вид на модель: (наклон, поворот). Нос модели смотрит в −Z; камера смотрит вдоль −Z.
 FRONT = (12, 150)       # пехота и шагоходы: спереди в три четверти
 SIDE = (10, -65)        # машины: сбоку в три четверти, нос вправо
-SHIP = (24, -62)        # корабли: сбоку и чуть сверху, нос вправо
+SHIP = (34, -58)        # корабли: сбоку и сверху, нос вправо
 VIEWS = {
     "siege_ark": SIDE, "bone_reaper": SIDE, "junk_crawler": SIDE, "mirror_strider": (10, 140),
     "lantern_frigate": SHIP, "beacon_ship": SHIP, "herald_corvette": SHIP, "cathedral_cruiser": SHIP,
@@ -137,7 +137,7 @@ def simplify(loop: np.ndarray, tolerance: float) -> np.ndarray:
     return np.concatenate([first[:-1], second[:-1]])
 
 
-def silhouette_svg(path: str, model, view, bold=4):
+def silhouette_svg(path: str, model, view, bold=5):
     pitch, yaw = view
     tris = np.concatenate([p[0] for p in model.parts if p[2] != "glass"])
     t = xf(xf(tris, rot=(0, yaw, 0)), rot=(pitch, 0, 0))[:, :, :2]
@@ -146,6 +146,10 @@ def silhouette_svg(path: str, model, view, bold=4):
     scale = (GRID - 2 * margin) / max(high - low)
     centre = (low + high) / 2
     cells = (t - centre) * scale * np.array([1, -1]) + GRID / 2
+    # Правый нижний угол остаётся под значок уровня: высокая фигура прижата к левому краю,
+    # длинная машина или корабль — к верхнему.
+    width, height = (high - low) * scale
+    cells = cells - np.array([(GRID - 2 * margin - width) / 2, (GRID - 2 * margin - height) * 0.3])
     mask = dilate(rasterize(cells), bold)
     loops = []
     for loop in contours(mask):
@@ -166,7 +170,9 @@ def build_all(asset_root: str, builders: dict):
         if not key.startswith("models/units/"):
             continue
         name = key.rsplit("/", 1)[1]
-        silhouette_svg(os.path.join(root, "units", name + ".svg"), builder(), VIEWS.get(name, FRONT))
+        view = VIEWS.get(name, FRONT)
+        # Корабль — тонкая полоска: обводка жирнее, чтобы он не пропадал в 16 точек.
+        silhouette_svg(os.path.join(root, "units", name + ".svg"), builder(), view, bold=8 if view[0] >= 24 else 5)
         count += 1
     for folder, table in (("orders", symbols.ORDERS), ("resources", symbols.RESOURCES), ("faces", symbols.FACES),
                           ("structures", symbols.STRUCTURES)):
