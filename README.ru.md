@@ -160,6 +160,8 @@ tools/release.sh 0.1.0              # выпускные архивы в dist/
 (OFL 1.1). Уведомления о сторонних компонентах — [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md),
 титры в игре — **«Об игре»**.
 
-Лицензия собственного кода и ассетов ещё не выбрана ([docs/licensing.md](docs/licensing.md));
-до выбора все права у авторов. В репозитории нет и не должно быть названий, текстов,
+Код проекта распространяется по [лицензии MIT](LICENSE); графика, звук, музыка, тексты
+и сеттинг — по [CC BY-NC-SA 4.0](LICENSE-ASSETS.md) (какие пути к чему относятся —
+[LICENSE-ASSETS.md](LICENSE-ASSETS.md), подробнее — [docs/licensing.md](docs/licensing.md)).
+В репозитории нет и не должно быть названий, текстов,
 изображений и файлов оригинальной игры и её вселенной: [docs/ip-guidelines.md](docs/ip-guidelines.md).

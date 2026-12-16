@@ -146,7 +146,7 @@ package() {
     sed -e "s|{version}|$version|g" -e "s|{platform}|$platform|g" -e "s|{run}|$run|" \
         -e "s|{server}|$server|g" -e "s|{userdir}|$userdir|" -e "s|{selftest}|$selftest|" \
         tools/release/README.txt >"$dir/README.txt"
-    cp tools/release/LICENSE-NOTE.txt "$notices/CREDITS.txt" "$notices/GODOT_LICENSES.txt" \
+    cp LICENSE LICENSE-ASSETS.md "$notices/CREDITS.txt" "$notices/GODOT_LICENSES.txt" \
         THIRD_PARTY_NOTICES.md "$dir/"
 }
 name="forgotten-stars-$version"

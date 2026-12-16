@@ -159,6 +159,7 @@ Made by the Forgotten Stars project contributors. Built with
 (MPL 2.0); the font is Open Sans (OFL 1.1). Third-party notices:
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md); in-game credits: **About**.
 
-The licence of the project's own code and assets has not been chosen yet
-([docs/licensing.md](docs/licensing.md)); until then all rights are reserved by the authors.
+The project's code is under the [MIT License](LICENSE); its art, sound, music, texts and
+setting are under [CC BY-NC-SA 4.0](LICENSE-ASSETS.md) (which paths are which:
+[LICENSE-ASSETS.md](LICENSE-ASSETS.md), details: [docs/licensing.md](docs/licensing.md)).
 Forgotten Stars is an independent project, not affiliated with the owners of any other game.

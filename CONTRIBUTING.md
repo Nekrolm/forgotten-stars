@@ -78,6 +78,17 @@ cargo test -p stars-core имя   # один тест, пока чините у�
 Сторонний файл можно добавить, только если лицензия разрешает, с записью в
 `game/assets/CREDITS.md`.
 
+## Лицензии вклада
+
+Присылая изменения, вы соглашаетесь, что они распространяются под лицензиями проекта:
+код — [MIT](LICENSE), ассеты и тексты (модели, значки, звуки, музыка, тексты игры,
+документация, сеттинг) — [CC BY-NC-SA 4.0](LICENSE-ASSETS.md). Какие пути к чему
+относятся — таблица в `LICENSE-ASSETS.md`. Генераторы в `tools/assets/` и `tools/audio/` —
+код (MIT), файлы, которые они создают, — ассеты.
+
+By contributing you agree that your code is licensed under MIT and your assets and texts
+under CC BY-NC-SA 4.0, as described in `LICENSE` and `LICENSE-ASSETS.md`.
+
 ## Выпуск
 
 `tools/release.sh <версия>` — см. [docs/release.md](docs/release.md). Версия меняется

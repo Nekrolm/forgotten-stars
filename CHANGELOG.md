@@ -45,3 +45,8 @@ screen, alone against bots or over the network.
 ### Release
 - `tools/release.sh` builds archives for Linux x86_64 and Windows x86_64 with the dedicated
   server, notices and credits, and runs a self-test game from the exported Linux build.
+- `tools/run.sh` (Windows: `tools/run.ps1`) builds the extension, imports the project and
+  starts the game in one command; a fresh clone started with a bare `godot --path game`
+  shows what to run instead of script errors.
+- Licences: code under MIT (`LICENSE`), assets and texts under CC BY-NC-SA 4.0
+  (`LICENSE-ASSETS.md`); both ship in the release archives.

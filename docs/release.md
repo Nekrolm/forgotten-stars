@@ -18,7 +18,7 @@ tools/release.sh 0.1.0
 
 | Файл | Что внутри |
 |---|---|
-| `forgotten-stars-<версия>-linux-x86_64.tar.gz` | `forgotten-stars.x86_64`, `forgotten-stars.pck`, `libstars_godot.so`, сервер `stars`, `README.txt`, `LICENSE-NOTE.txt`, `CREDITS.txt`, `GODOT_LICENSES.txt`, `THIRD_PARTY_NOTICES.md` |
+| `forgotten-stars-<версия>-linux-x86_64.tar.gz` | `forgotten-stars.x86_64`, `forgotten-stars.pck`, `libstars_godot.so`, сервер `stars`, `README.txt`, `LICENSE`, `LICENSE-ASSETS.md`, `CREDITS.txt`, `GODOT_LICENSES.txt`, `THIRD_PARTY_NOTICES.md` |
 | `forgotten-stars-<версия>-windows-x86_64.zip` | `forgotten-stars.exe`, `forgotten-stars.console.exe`, `forgotten-stars.pck`, `stars_godot.dll`, сервер `stars.exe` и те же текстовые файлы (концы строк CRLF) |
 | `SHA256SUMS` | суммы обоих архивов |
 
@@ -50,8 +50,9 @@ tools/release.sh 0.1.0
    ненулевой код останавливает выпуск.
 7. Собирает архивы: титры `CREDITS.txt` из `game/data/credits.cfg`, лицензии движка
    `GODOT_LICENSES.txt` из самого Godot (`tools/godot-notices.gd`), уведомления о библиотеках
-   Rust (`THIRD_PARTY_NOTICES.md`), заметку о лицензии проекта (`tools/release/LICENSE-NOTE.txt`,
-   пока лицензия не выбрана) и `README.txt` по шаблону `tools/release/README.txt`.
+   Rust (`THIRD_PARTY_NOTICES.md`), лицензии проекта (`LICENSE` — MIT для кода,
+   `LICENSE-ASSETS.md` — CC BY-NC-SA 4.0 для ассетов и текстов) и `README.txt` по шаблону
+   `tools/release/README.txt`.
 
 ## Профиль `release`
 
@@ -97,9 +98,10 @@ tools/release.sh 0.1.0
 
 ## Чего нет и что решает владелец
 
-- Публикация выпуска (страница релиза на GitHub, теги) и задача выпуска в CI — только
-  по решению владельца; минуты CI платные, см. `CLAUDE.md`.
-- Лицензия проекта: архив несёт `LICENSE-NOTE.txt` «лицензия не выбрана», см.
+- Публикация выпуска (страница релиза на GitHub, теги) — только по решению владельца.
+- Задачи выпуска в CI нет и не будет: выпуск собирается только локальным скриптом
+  `tools/release.sh` (решение владельца от 2026-12-16, [decisions.md](decisions.md)).
+- Лицензии проекта выбраны: MIT для кода, CC BY-NC-SA 4.0 для ассетов и текстов, см.
   [licensing.md](licensing.md).
 - Подпись исполняемых файлов Windows и macOS не делается: Windows SmartScreen предупредит
   о неизвестном издателе.

@@ -35,4 +35,12 @@ and exits with code 0 if it reached the end.
 
 Licence
 -------
-See LICENSE-NOTE.txt, CREDITS.txt, GODOT_LICENSES.txt and THIRD_PARTY_NOTICES.md.
+The game's code is under the MIT License (LICENSE). Its art, sound, music and texts
+are under CC BY-NC-SA 4.0 (LICENSE-ASSETS.md): free to share and adapt for
+non-commercial use with credit, under the same licence.
+Third-party parts keep their own licences: Godot Engine and its components
+(GODOT_LICENSES.txt), Rust libraries (THIRD_PARTY_NOTICES.md), the Open Sans font
+(SIL Open Font License 1.1). Credits: CREDITS.txt.
+
+Forgotten Stars is an independent project. It is not affiliated with, endorsed by,
+or connected to the owners of any other game.
