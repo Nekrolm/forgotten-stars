@@ -34,12 +34,15 @@ const PITCH := TILE + GAP
 const QUADRANT_OFFSETS := {
 	"nw": Vector2(-1, -1), "ne": Vector2(1, -1), "se": Vector2(1, 1), "sw": Vector2(-1, 1),
 }
-## Цвета фракций: основной цвет фигур и маркеров.
+## Цвета фракций: основной цвет фигур и маркеров. Подобраны так, чтобы любые две фракции
+## различались и при нарушениях цветового зрения (протанопия, дейтеранопия, тританопия:
+## наименьшее расстояние CIELAB между парами после моделирования — не меньше 43). Цвет не
+## единственный признак: у каждой фракции ещё свой знак ([FactionMark]).
 const FACTION_COLORS := {
-	"wardens": Color(0.25, 0.45, 0.95),
-	"choir": Color(0.8, 0.12, 0.16),
-	"remnant": Color(0.2, 0.8, 0.75),
-	"clans": Color(0.9, 0.65, 0.15),
+	"wardens": Color(0.25, 0.4, 0.95),
+	"choir": Color(0.7, 0.1, 0.22),
+	"remnant": Color(0.45, 0.92, 0.72),
+	"clans": Color(1.0, 0.78, 0.2),
 }
 const NEUTRAL_COLOR := Color(0.6, 0.6, 0.6)
 ## Масштаб фигур на карте: модели в метрах карты, но на обзоре сектора их нужно видеть.
@@ -72,6 +75,7 @@ const SPOT_COLOR := Color(0.25, 0.27, 0.33)
 
 var view: Dictionary = {}
 var names: Names
+static var _mark_meshes: Dictionary = {}
 
 var _board_key := ""
 var _areas: Dictionary = {}
@@ -637,6 +641,7 @@ func _sync_orders() -> void:
 			material.metallic = 0.4
 			disc.material_override = material
 			orders.add_child(disc)
+			disc.add_child(token_mark(_faction_of(int(token["owner"])), material.albedo_color))
 			if token.get("kind") != null:
 				var label := Label3D.new()
 				label.name = "Face"
@@ -653,6 +658,29 @@ func _sync_orders() -> void:
 					or (_hover.get("type") == "stack" and int(_hover["id"]) == int(stack["system"]))
 				disc.add_child(label)
 	_refresh_faces()
+
+
+## Знак фракции на жетоне приказа: цвет — не единственный признак владельца.
+static func token_mark(faction: String, color: Color) -> MeshInstance3D:
+	var mark := MeshInstance3D.new()
+	mark.name = "Mark"
+	if not _mark_meshes.has(faction):
+		_mark_meshes[faction] = FactionMark.mesh(faction, 0.3, 0.04)
+	mark.mesh = _mark_meshes[faction]
+	mark.position.y = 0.08
+	var material := StandardMaterial3D.new()
+	material.albedo_color = color.lightened(0.55)
+	material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	material.metallic = 0.3
+	mark.material_override = material
+	return mark
+
+
+func _faction_of(seat: int) -> String:
+	var players: Array = view.get("players", [])
+	if seat < 0 or seat >= players.size():
+		return ""
+	return String(players[seat]["faction"])
 
 
 func _sync_pieces(instant: bool) -> void:
@@ -744,6 +772,7 @@ func _place_piece(node: Node3D, area: int, index: int, count: int, structure: bo
 		if not instant and node.is_inside_tree():
 			_blend_to_surface(node)
 		else:
+			_settle(node)
 			_follow(node)
 		return
 	node.remove_meta("surface")
@@ -759,9 +788,10 @@ func _blend_to_surface(node: Node3D) -> void:
 	var serial := int(node.get_meta("transit", 0)) + 1
 	node.set_meta("transit", serial)
 	var tween := node.create_tween()
+	node.set_meta("move_tween", tween)
 	tween.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	tween.tween_method(func(t: float) -> void:
-		if not node.has_meta("surface"):
+		if not node.has_meta("surface") or int(node.get_meta("transit", 0)) != serial:
 			return
 		var target := _surface_transform(node)
 		var basis := start.basis.orthonormalized().slerp(target.basis.orthonormalized(), t)
@@ -784,13 +814,47 @@ func _follow(node: Node3D) -> void:
 	node.transform = Transform3D(target.basis.scaled(node.scale), target.origin)
 
 
+## Где фигура стоит в покое: на поверхности мира (с учётом вращения) или в строю пустоты.
+func rest_transform(node: Node3D) -> Transform3D:
+	if node.has_meta("surface"):
+		var target := _surface_transform(node)
+		return Transform3D(target.basis.scaled(node.scale), target.origin)
+	if node.has_meta("hover_base"):
+		return Transform3D(node.transform.basis, node.get_meta("hover_base"))
+	return node.transform
+
+
+## Придержать фигуру для анимации: карта перестаёт ставить её на место сама. Возвращает
+## метку, по которой [method release_piece] отпускает её (если её не перехватили).
+func hold_piece(node: Node3D) -> int:
+	var serial := int(node.get_meta("transit", 0)) + 1
+	node.set_meta("transit", serial)
+	return serial
+
+
+func release_piece(node: Node3D, serial: int) -> void:
+	if is_instance_valid(node) and int(node.get_meta("transit", 0)) == serial:
+		node.set_meta("transit", 0)
+
+
+## Фигура встаёт на место сразу: переезд, начатый раньше, обрывается.
+func _settle(node: Node3D) -> void:
+	var tween: Variant = node.get_meta("move_tween", null)
+	if tween is Tween and (tween as Tween).is_valid():
+		(tween as Tween).kill()
+	node.remove_meta("move_tween")
+	node.set_meta("transit", 0)
+
+
 func _place(node: Node3D, target: Vector3, instant: bool) -> void:
 	if instant or node.position.distance_to(target) < 0.01:
+		_settle(node)
 		node.position = target
 		return
 	var serial := int(node.get_meta("transit", 0)) + 1
 	node.set_meta("transit", serial)
 	var tween := node.create_tween()
+	node.set_meta("move_tween", tween)
 	tween.tween_property(node, "position", target, 0.3)
 	tween.tween_callback(func() -> void:
 		if int(node.get_meta("transit", 0)) == serial:
@@ -1303,21 +1367,10 @@ func present_event(event: Dictionary, duration: float, instant: bool) -> void:
 	if instant or view.is_empty():
 		return
 	var kind := String(event.get("event", ""))
-	match kind:
-		"unit_moved":
-			var node: Node3D = _units.get(int(event["unit"]))
-			if node != null and not staged_units.has(int(event["unit"])):
-				var to := int(event["to"])
-				node.remove_meta("surface")
-				node.remove_meta("hover_base")
-				_place(node, slot_position(to, 0, 1), false)
-			_pulse_area(int(event["to"]), duration)
-			return
-		"unit_destroyed":
-			var node: Node3D = _units.get(int(event["unit"]))
-			if node != null:
-				var tween := node.create_tween()
-				tween.tween_property(node, "scale", Vector3.ONE * 0.05 * PIECE_SCALE, duration)
+	# Перелёты, появление и гибель фигур показывает [MapAnimator]; здесь — вспышка места.
+	if kind == "unit_moved":
+		_pulse_area(int(event["to"]), duration)
+		return
 	if event.has("area") and typeof(event["area"]) == TYPE_FLOAT:
 		_pulse_area(int(event["area"]), duration)
 	elif event.has("target") and typeof(event["target"]) == TYPE_FLOAT:

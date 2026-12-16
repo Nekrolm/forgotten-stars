@@ -12,6 +12,8 @@ signal speed_changed(speed: float)
 signal skip_pressed
 signal overview_pressed
 signal menu_pressed
+## Окно настроек закрыто: экран партии перечитывает скорость и паузу ботов.
+signal settings_closed
 signal new_game_pressed
 ## Мышь над строкой журнала (пустой словарь — ушла) и щелчок по строке: событие строки.
 signal log_hovered(event: Dictionary)
@@ -61,6 +63,14 @@ var _cue_time := 0.0
 var _entries: Array = []
 var _open_group: Dictionary = {}
 var _players_key := ""
+## Значения строк своей панели по ключу подписи (для анимаций: куда лететь, что тикать).
+var _stat_values: Dictionary = {}
+var _stats_by_seat: Dictionary = {}
+var _fly_layer: Control
+var _banner: Control
+var settings_panel: SettingsPanel
+var rules_reference: RulesReference
+var _game_menu: PanelContainer
 
 
 func _ready() -> void:
@@ -75,12 +85,10 @@ func _ready() -> void:
 		button.pressed.connect(func() -> void: speed_changed.emit(speed))
 		_speeds.add_child(button)
 	%SkipButton.pressed.connect(func() -> void: skip_pressed.emit())
-	%LogButton.pressed.connect(func() -> void:
-		_log_panel.visible = not _log_panel.visible
-		_reserve_bar_space())
+	%LogButton.pressed.connect(toggle_log)
 	%OverviewButton.pressed.connect(func() -> void: overview_pressed.emit())
 	%HelpButton.toggled.connect(func(on: bool) -> void: _help.visible = on)
-	%MenuButton.pressed.connect(func() -> void: menu_pressed.emit())
+	%MenuButton.pressed.connect(toggle_game_menu)
 	%ResultMenuButton.pressed.connect(func() -> void: menu_pressed.emit())
 	%NewGameButton.pressed.connect(func() -> void: new_game_pressed.emit())
 	%ResultMapButton.pressed.connect(func() -> void: _game_over.visible = false)
@@ -95,6 +103,23 @@ func _ready() -> void:
 	_info.text = ""
 	_reserve_bar_space.call_deferred()
 	get_viewport().size_changed.connect(_reserve_bar_space)
+	_fly_layer = Control.new()
+	_fly_layer.name = "FlyLayer"
+	_fly_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_fly_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	$Root.add_child(_fly_layer)
+	$Root.move_child(_fly_layer, _game_over.get_index())
+	_build_game_menu()
+	settings_panel = load("res://scenes/ui/settings_panel.tscn").instantiate()
+	$Root.add_child(settings_panel)
+	settings_panel.closed.connect(func() -> void: settings_closed.emit())
+	rules_reference = load("res://scenes/ui/rules_reference.tscn").instantiate()
+	$Root.add_child(rules_reference)
+
+
+func toggle_log() -> void:
+	_log_panel.visible = not _log_panel.visible
+	_reserve_bar_space()
 
 
 ## Пересчитать место полосы режима (например, когда рука боя скрыта).
@@ -166,6 +191,7 @@ func _update_player(player: Dictionary, human: int) -> void:
 	for child in _stats.get_children():
 		_stats.remove_child(child)
 		child.queue_free()
+	_stat_values.clear()
 	var assets: Dictionary = player["assets"]
 	var orders := str(int(player["orders_in_hand"]))
 	var deferred := (player["event_deck_orders"] as Array).size()
@@ -183,6 +209,7 @@ func _update_player(player: Dictionary, human: int) -> void:
 	]
 	for row: Array in rows:
 		_add_stat(tr(String(row[0])), String(row[1]), tr(String(row[2])) if not String(row[2]).is_empty() else "")
+		_stat_values[String(row[0])] = _stats.get_child(_stats.get_child_count() - 1)
 	var upgrades: Array = player.get("order_upgrades", [])
 	if not upgrades.is_empty():
 		var lines: Array[String] = []
@@ -193,6 +220,7 @@ func _update_player(player: Dictionary, human: int) -> void:
 				fresh += 1
 			lines.append(("✓ " if used else "▲ ") + names.order_upgrade(String(owned["upgrade"])))
 		_add_stat(tr("ui.upgrades_short"), "%d/%d" % [fresh, upgrades.size()], "\n".join(lines))
+		_stat_values["ui.upgrades_short"] = _stats.get_child(_stats.get_child_count() - 1)
 	for child in _scheme_slot.get_children():
 		_scheme_slot.remove_child(child)
 		child.queue_free()
@@ -262,6 +290,7 @@ func _update_players(human: int) -> void:
 		if player.get("scheme") != null:
 			text += " ◆"
 		button.text = text
+		button.icon = FactionMark.texture(faction, 16)
 		var tip := names.seat(seat)
 		if seat == first:
 			tip += "\n" + tr("ui.first_player_mark")
@@ -475,45 +504,97 @@ func set_thinking(active: bool) -> void:
 	%ThinkingLabel.visible = active
 
 
-## Итог партии: победа, поражение или общая победа, причина и показатели всех мест.
+## Итог партии: знак и имя победителя крупно, победа, поражение или общая победа, причина;
+## таблица мест (цели, миры, отряды, выигранные бои, потери) и число сыгранных раундов.
 func show_game_over(result: Dictionary, with_names: Names) -> void:
 	names = with_names
-	var winners: Array = result.get("winners", [])
+	var winners: Array = result.get("winners", []).map(func(seat: Variant) -> int: return int(seat))
 	var human := names.human
 	if winners.size() > 1:
 		_result_title.text = tr("ui.shared_victory")
-	elif winners.has(float(human)) or winners.has(human):
+	elif winners.has(human):
 		_result_title.text = tr("ui.you_won")
 	else:
 		_result_title.text = tr("ui.you_lost")
-	var winner_names: Array[String] = []
-	for seat in winners:
-		winner_names.append(names.seat(int(seat)))
-	_result_text.text = "%s\n%s" % [Texts.fmt("ui.winners", {"who": ", ".join(winner_names)}),
-		tr("end_reason." + String(result.get("reason", "")))]
+	_result_title.modulate = Color(1.0, 0.88, 0.55) if winners.has(human) else Color(0.85, 0.6, 0.55)
+	var emblem: HBoxContainer = %ResultEmblem
+	for child in emblem.get_children():
+		emblem.remove_child(child)
+		child.queue_free()
+	for seat: int in winners:
+		var faction := _faction_id(seat)
+		var box := VBoxContainer.new()
+		box.alignment = BoxContainer.ALIGNMENT_CENTER
+		var mark := FactionMark.make(faction, 72.0)
+		mark.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		box.add_child(mark)
+		var label := Label.new()
+		label.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+		label.text = names.seat(seat)
+		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		label.add_theme_font_size_override("font_size", 20)
+		label.add_theme_color_override("font_color", SectorMap.FACTION_COLORS.get(faction, Color.WHITE).lightened(0.45))
+		box.add_child(label)
+		emblem.add_child(box)
+	_result_text.text = "%s · %s" % [tr("end_reason." + String(result.get("reason", ""))),
+		Texts.fmt("ui.results_summary", {"rounds": int(view.get("round", 0))})]
 	for child in _standings.get_children():
 		_standings.remove_child(child)
 		child.queue_free()
-	for key: String in ["ui.col_faction", "ui.objectives", "ui.worlds", "ui.col_units", ""]:
-		_standing_cell(tr(key) if not key.is_empty() else "", Color(0.66, 0.7, 0.78))
+	for key: String in ["ui.col_place", "", "ui.col_faction", "ui.objectives", "ui.worlds", "ui.col_units",
+			"ui.col_won", "ui.col_lost"]:
+		_standing_cell(tr(key) if not key.is_empty() else "", Color(0.6, 0.65, 0.74), 13)
+	var place := 0
 	for standing: Dictionary in result.get("standings", []):
+		place += 1
 		var seat := int(standing["seat"])
-		var color: Color = CardTile.CHOSEN_COLOR if winners.has(float(seat)) or winners.has(seat) \
-			else Color(0.9, 0.92, 0.96)
-		var faction_color: Color = SectorMap.FACTION_COLORS.get(names.factions[seat] if seat < names.factions.size() else "", Color.WHITE)
-		_standing_cell(names.seat(seat), color if color == CardTile.CHOSEN_COLOR else faction_color.lightened(0.5))
+		var faction := _faction_id(seat)
+		var winner := winners.has(seat)
+		var color := CardTile.CHOSEN_COLOR if winner else Color(0.9, 0.92, 0.96)
+		var stats: Dictionary = _stats_by_seat.get(seat, {})
+		_standing_cell(str(place), color)
+		var holder := CenterContainer.new()
+		holder.add_child(FactionMark.make(faction, 20.0))
+		_standings.add_child(holder)
+		var title := names.seat(seat)
+		if standing.get("eliminated", false):
+			title += " (%s)" % tr("ui.eliminated")
+		_standing_cell(title, SectorMap.FACTION_COLORS.get(faction, Color.WHITE).lightened(0.5))
 		_standing_cell(str(int(standing["objectives"])), color)
 		_standing_cell(str(int(standing["worlds"])), color)
 		_standing_cell(str(int(standing["units"])), color)
-		_standing_cell(tr("ui.eliminated") if standing.get("eliminated", false) else "", Color(1, 0.5, 0.4))
+		_standing_cell(str(int(stats.get("won", 0))), color)
+		_standing_cell(str(int(stats.get("lost", 0))), color)
 	_game_over.visible = true
+	_game_over.reset_size()
 
 
-func _standing_cell(text: String, color: Color) -> void:
+func _faction_id(seat: int) -> String:
+	return String(names.factions[seat]) if seat >= 0 and seat < names.factions.size() else ""
+
+
+## Краткая статистика партии по показанным событиям: выигранные бои и потерянные отряды.
+## Только счёт для итогового экрана, правил здесь нет.
+func track_stats(event: Dictionary) -> void:
+	match String(event.get("event", "")):
+		"combat_decided":
+			_bump(int(event["winner"]), "won")
+		"unit_destroyed":
+			_bump(int(event["owner"]), "lost")
+
+
+func _bump(seat: int, key: String) -> void:
+	if not _stats_by_seat.has(seat):
+		_stats_by_seat[seat] = {}
+	_stats_by_seat[seat][key] = int(_stats_by_seat[seat].get(key, 0)) + 1
+
+
+func _standing_cell(text: String, color: Color, font_size := 16) -> void:
 	var label := Label.new()
 	label.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	label.text = text
 	label.add_theme_color_override("font_color", color)
+	label.add_theme_font_size_override("font_size", font_size)
 	_standings.add_child(label)
 
 
@@ -527,3 +608,289 @@ func _process(delta: float) -> void:
 		_cue.modulate.a = clampf(_cue_time / 0.4, 0.0, 1.0)
 		if _cue_time <= 0.0:
 			_cue.visible = false
+
+
+# --- Анимации поверх интерфейса ------------------------------------------------------------
+
+## Куда в интерфейсе летит то, что получил игрок: строка своей панели (`materiel`,
+## `objectives`, `orders`, `forge`, `cache`, `reinforcement`, `upgrades`, `decks`,
+## `scheme`) или, для соперника и когда своей панели не видно, его кнопка в полосе игроков.
+func fly_target(what: String, seat: int) -> Vector2:
+	var human := names.human if names != null else -1
+	if seat == human and _player_panel.visible:
+		var rows := {"materiel": "ui.materiel_short", "objectives": "ui.objectives_short",
+			"orders": "ui.orders_short", "forge": "asset.forge", "cache": "asset.cache",
+			"reinforcement": "ui.reinforcement_short", "upgrades": "ui.upgrades_short"}
+		var target: Control = null
+		if rows.has(what):
+			target = _stat_values.get(rows[what])
+		elif what == "decks":
+			target = %DecksButton
+		elif what == "scheme" and _scheme_slot.visible:
+			target = _scheme_slot
+		if target == null or not is_instance_valid(target):
+			target = _player_panel
+		return target.get_global_rect().get_center()
+	var button := _players.get_node_or_null("Seat_%d" % seat) as Control
+	if button != null:
+		return button.get_global_rect().get_center()
+	return Vector2(get_viewport().get_visible_rect().size.x / 2.0, 30.0)
+
+
+## Кнопка места в полосе игроков: центр (для перелёта знака первого игрока).
+func seat_point(seat: int) -> Vector2:
+	var button := _players.get_node_or_null("Seat_%d" % seat) as Control
+	return button.get_global_rect().get_center() if button != null else Vector2.ZERO
+
+
+## Откуда кладёт приказ игрок: свой лоток (полоса режима) или кнопка соперника.
+func tray_point(seat: int) -> Vector2:
+	var human := names.human if names != null else -1
+	if seat == human and mode_bar.visible:
+		return mode_bar.get_global_rect().get_center()
+	return fly_target("orders", seat)
+
+
+func fly_layer() -> Control:
+	return _fly_layer
+
+
+## Фишка с надписью летит из точки `from` в точку `to` по дуге и тает у цели.
+func fly_chip(from: Vector2, to: Vector2, text: String, color: Color, duration: float,
+		faction := "") -> Control:
+	var chip := PanelContainer.new()
+	chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(color.darkened(0.55), 0.92)
+	style.border_color = color.lightened(0.3)
+	style.set_border_width_all(2)
+	style.set_corner_radius_all(10)
+	style.content_margin_left = 8
+	style.content_margin_right = 8
+	style.content_margin_top = 2
+	style.content_margin_bottom = 2
+	chip.add_theme_stylebox_override("panel", style)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 4)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	chip.add_child(row)
+	if not faction.is_empty():
+		row.add_child(FactionMark.make(faction, 14.0))
+	var label := Label.new()
+	label.text = text
+	label.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	label.add_theme_font_size_override("font_size", 15)
+	label.add_theme_color_override("font_color", color.lightened(0.6))
+	row.add_child(label)
+	_fly_layer.add_child(chip)
+	chip.reset_size()
+	var half := chip.get_combined_minimum_size() / 2.0
+	chip.position = from - half
+	chip.scale = Vector2.ONE * 0.6
+	chip.pivot_offset = half
+	var lift := Vector2(0, -minf(120.0, from.distance_to(to) * 0.35))
+	var tween := chip.create_tween()
+	tween.tween_property(chip, "scale", Vector2.ONE, duration * 0.2).set_trans(Tween.TRANS_BACK)
+	tween.parallel().tween_method(func(t: float) -> void:
+		var a := from.lerp(from + lift, t)
+		var b := (from + lift).lerp(to, t)
+		chip.position = a.lerp(b, t) - half, 0.0, 1.0, duration * 0.85) \
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	tween.tween_property(chip, "modulate:a", 0.0, duration * 0.15)
+	tween.tween_callback(chip.queue_free)
+	return chip
+
+
+## Крупная надпись по центру: новый раунд. Появляется, держится и тает.
+func banner(title: String, subtitle: String, duration: float) -> void:
+	if _banner != null and is_instance_valid(_banner):
+		_banner.queue_free()
+	var box := VBoxContainer.new()
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_theme_constant_override("separation", 2)
+	var line_top := ColorRect.new()
+	line_top.color = Color(0.92, 0.82, 0.55, 0.7)
+	line_top.custom_minimum_size = Vector2(420, 2)
+	line_top.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	box.add_child(line_top)
+	var label := Label.new()
+	label.text = title
+	label.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.add_theme_font_size_override("font_size", 46)
+	label.add_theme_color_override("font_color", Color(0.96, 0.9, 0.74))
+	label.add_theme_constant_override("outline_size", 10)
+	label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.7))
+	box.add_child(label)
+	if not subtitle.is_empty():
+		var sub := Label.new()
+		sub.text = subtitle
+		sub.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+		sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		sub.add_theme_font_size_override("font_size", 18)
+		sub.add_theme_color_override("font_color", Color(0.72, 0.78, 0.9))
+		sub.add_theme_constant_override("outline_size", 6)
+		sub.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.7))
+		box.add_child(sub)
+	var line_bottom := line_top.duplicate() as ColorRect
+	box.add_child(line_bottom)
+	_fly_layer.add_child(box)
+	box.set_anchors_preset(Control.PRESET_CENTER)
+	box.reset_size()
+	var screen := get_viewport().get_visible_rect().size
+	box.position = Vector2(screen.x / 2.0, screen.y * 0.36) - box.get_combined_minimum_size() / 2.0
+	box.pivot_offset = box.get_combined_minimum_size() / 2.0
+	box.modulate.a = 0.0
+	box.scale = Vector2(1.15, 1.15)
+	_banner = box
+	var tween := box.create_tween()
+	tween.tween_property(box, "modulate:a", 1.0, duration * 0.18)
+	tween.parallel().tween_property(box, "scale", Vector2.ONE, duration * 0.25).set_trans(Tween.TRANS_CUBIC) \
+		.set_ease(Tween.EASE_OUT)
+	tween.tween_interval(duration * 0.55)
+	tween.tween_property(box, "modulate:a", 0.0, duration * 0.27)
+	tween.tween_callback(box.queue_free)
+
+
+## Карта крупно по центру (событие, замысел, улучшение): держится и улетает к игроку.
+func show_card(title: String, text: String, color: Color, duration: float, to: Vector2) -> Control:
+	var card := PanelContainer.new()
+	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.07, 0.08, 0.12, 0.97)
+	style.border_color = color.lightened(0.2)
+	style.set_border_width_all(2)
+	style.set_corner_radius_all(6)
+	style.set_content_margin_all(12)
+	card.add_theme_stylebox_override("panel", style)
+	card.custom_minimum_size = Vector2(240, 0)
+	var column := VBoxContainer.new()
+	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card.add_child(column)
+	var head := Label.new()
+	head.text = title
+	head.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	head.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	head.custom_minimum_size.x = 216
+	head.add_theme_font_size_override("font_size", 18)
+	head.add_theme_color_override("font_color", color.lightened(0.55))
+	column.add_child(head)
+	if not text.is_empty():
+		var body := Label.new()
+		body.text = text
+		body.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+		body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		body.custom_minimum_size.x = 216
+		body.add_theme_font_size_override("font_size", 13)
+		body.add_theme_color_override("font_color", Color(0.78, 0.8, 0.86))
+		column.add_child(body)
+	_fly_layer.add_child(card)
+	card.reset_size()
+	var screen := get_viewport().get_visible_rect().size
+	var size_now := card.get_combined_minimum_size()
+	var centre := Vector2(screen.x / 2.0, screen.y * 0.42)
+	card.position = centre - size_now / 2.0 + Vector2(0, 40)
+	card.pivot_offset = size_now / 2.0
+	card.modulate.a = 0.0
+	var tween := card.create_tween()
+	tween.tween_property(card, "modulate:a", 1.0, duration * 0.15)
+	tween.parallel().tween_property(card, "position:y", card.position.y - 40.0, duration * 0.2) \
+		.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tween.tween_interval(duration * 0.45)
+	tween.tween_property(card, "position", to - size_now / 2.0, duration * 0.3) \
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+	tween.parallel().tween_property(card, "scale", Vector2.ONE * 0.2, duration * 0.3)
+	tween.parallel().tween_property(card, "modulate:a", 0.0, duration * 0.3).set_delay(duration * 0.1)
+	tween.tween_callback(card.queue_free)
+	return card
+
+
+## Значение строки своей панели плавно растёт от `from` до `to` (снабжение в доход).
+func tick_stat(what: String, from: int, to: int, duration: float) -> void:
+	var rows := {"materiel": "ui.materiel_short", "objectives": "ui.objectives_short"}
+	var label: Label = _stat_values.get(rows.get(what, what))
+	if label == null or not is_instance_valid(label):
+		return
+	var tween := label.create_tween()
+	tween.tween_method(func(value: float) -> void:
+		if is_instance_valid(label):
+			label.text = str(int(round(value))), float(from), float(to), duration)
+	var flash := label.create_tween()
+	flash.tween_property(label, "modulate", Color(1.4, 1.3, 0.7), duration * 0.3)
+	flash.tween_property(label, "modulate", Color.WHITE, duration * 0.7)
+
+
+## Убрать всё, что сейчас летит (пропуск показа).
+func clear_flights() -> void:
+	for child in _fly_layer.get_children():
+		child.queue_free()
+	_banner = null
+
+
+# --- Меню партии, настройки, справочник ----------------------------------------------------
+
+func _build_game_menu() -> void:
+	_game_menu = PanelContainer.new()
+	_game_menu.name = "GameMenu"
+	_game_menu.visible = false
+	_game_menu.add_theme_stylebox_override("panel", FactionPanel.opaque_style())
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 8)
+	_game_menu.add_child(column)
+	var title := Label.new()
+	title.text = "ui.pause_title"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 22)
+	column.add_child(title)
+	for item: Array in [["ResumeButton", "ui.resume"], ["SettingsButton", "ui.settings"],
+			["RulesButton", "ui.rules"], ["MainMenuButton", "ui.main_menu"]]:
+		var button := Button.new()
+		button.name = String(item[0])
+		button.text = String(item[1])
+		button.custom_minimum_size = Vector2(260, 44)
+		column.add_child(button)
+	column.get_node("ResumeButton").pressed.connect(func() -> void: _game_menu.visible = false)
+	column.get_node("SettingsButton").pressed.connect(func() -> void:
+		_game_menu.visible = false
+		open_settings())
+	column.get_node("RulesButton").pressed.connect(func() -> void:
+		_game_menu.visible = false
+		open_rules())
+	column.get_node("MainMenuButton").pressed.connect(func() -> void: menu_pressed.emit())
+	$Root.add_child(_game_menu)
+
+
+func toggle_game_menu() -> void:
+	_game_menu.visible = not _game_menu.visible
+	if _game_menu.visible:
+		_game_menu.reset_size()
+		var screen := get_viewport().get_visible_rect().size
+		_game_menu.position = ((screen - _game_menu.get_combined_minimum_size()) / 2.0).round()
+
+
+func game_menu() -> Control:
+	return _game_menu
+
+
+func open_settings() -> void:
+	settings_panel.open()
+
+
+func open_rules(section := "") -> void:
+	rules_reference.open(content, section)
+
+
+## Закрыть верхнее окно (Esc). Возвращает `true`, если что-то закрылось.
+func close_top() -> bool:
+	for panel: Control in [settings_panel, rules_reference, faction_panel, _game_menu]:
+		if panel != null and panel.visible:
+			panel.visible = false
+			if panel == settings_panel:
+				settings_closed.emit()
+			return true
+	var sheet := $Root.get_node_or_null("FactionSheet") as Control
+	if sheet != null and sheet.visible:
+		sheet.visible = false
+		return true
+	return false

@@ -82,7 +82,47 @@ func open(stage_kind: String, stage_area: int, stage_seats: Array, attacker_seat
 	for index in 2:
 		_clear(_sides[index])
 		(_sides[index] as Control).visible = seats[index] >= 0
+		# Пока очередь показа не дошла до вида партии с боем, панели не пустые: сторона,
+		# её роль и знак — из события начала боя.
+		if seats[index] >= 0 and kind == "combat":
+			_build_preview(index)
 	_clear(_hand)
+
+
+func _build_preview(index: int) -> void:
+	var panel: PanelContainer = _sides[index]
+	var seat := int(seats[index])
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 6)
+	panel.add_child(column)
+	column.add_child(_side_header(seat, "attacker" if seat == attacker else "defender"))
+	var totals := HBoxContainer.new()
+	totals.add_theme_constant_override("separation", 14)
+	for face: String in FACES:
+		var chip := HBoxContainer.new()
+		chip.add_theme_constant_override("separation", 4)
+		chip.add_child(FaceIcon.make(face, 18.0))
+		var dash := _label("·", 18)
+		dash.modulate = DIM
+		chip.add_child(dash)
+		totals.add_child(chip)
+	column.add_child(totals)
+	panel.reset_size.call_deferred()
+
+
+## Заголовок стороны: знак фракции, имя цветом фракции, роль.
+func _side_header(seat: int, role: String) -> HBoxContainer:
+	var header := HBoxContainer.new()
+	header.add_theme_constant_override("separation", 6)
+	header.add_child(FactionMark.make(_faction(seat), 18.0))
+	var name_label := _label(names.faction(seat), 17)
+	name_label.modulate = SectorMap.FACTION_COLORS.get(_faction(seat), Color.WHITE).lightened(0.4)
+	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(name_label)
+	var role_label := _label(tr("ui.role_" + role), 13)
+	role_label.modulate = DIM
+	header.add_child(role_label)
+	return header
 
 
 func close() -> void:
@@ -126,15 +166,7 @@ func _build_side(index: int, side: Dictionary, role: String) -> void:
 	column.add_theme_constant_override("separation", 6)
 	panel.add_child(column)
 	var seat := int(side["seat"])
-	var header := HBoxContainer.new()
-	var name_label := _label(names.faction(seat), 17)
-	name_label.modulate = SectorMap.FACTION_COLORS.get(_faction(seat), Color.WHITE).lightened(0.4)
-	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	header.add_child(name_label)
-	var role_label := _label(tr("ui.role_" + role), 13)
-	role_label.modulate = DIM
-	header.add_child(role_label)
-	column.add_child(header)
+	column.add_child(_side_header(seat, role))
 
 	var totals := HBoxContainer.new()
 	totals.add_theme_constant_override("separation", 14)

@@ -27,6 +27,11 @@ var handled := {}
 var restarts := 0
 ## Пробовать «Начать заново» (по разу за партию).
 var try_restart := true
+## Пропускать показ на каждом кадре (1.0) или изредка, с такой вероятностью на кадр: тогда
+## анимации идут в темпе очереди, а пропуск приходится на случайные моменты.
+var skip_chance := 1.0
+## Вызывается сразу после каждого пропуска (проверка, что картина совпадает с видом партии).
+var after_skip := Callable()
 ## Остановиться на первом запросе этого вида и сохранить партию в [member saved].
 var save_at := ""
 var saved := ""
@@ -49,9 +54,15 @@ func play(tree: SceneTree, game: Node, rng_seed: int, until := Callable()) -> in
 	var restart_pending := ""
 	var last_request := {}
 	var restarted := false
+	var skip_rng := RandomNumberGenerator.new()
+	skip_rng.seed = rng_seed + 1
 	for frame in MAX_FRAMES:
 		await tree.process_frame
-		client.queue.skip()
+		if skip_chance >= 1.0 or skip_rng.randf() < skip_chance:
+			var busy := client.queue.is_busy()
+			client.queue.skip()
+			if busy and after_skip.is_valid():
+				after_skip.call()
 		if game_over.visible:
 			break
 		if until.is_valid() and until.call():
