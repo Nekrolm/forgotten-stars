@@ -1,15 +1,21 @@
-//! Данные игры из `content/`: системы, фракции, готовые раскладки, карты событий.
+//! Данные игры из `content/`: системы, фракции, готовые раскладки, карты событий, боевые карты.
 //!
 //! Каждый файл разбирается и проверяется сам по себе, затем [`Content`] проверяет связи
 //! между ними: раскладка ссылается на существующие системы, фракции и отряды. Тексты для
 //! игрока ядру не нужны, их наличие проверяет тест содержимого `tests/content.rs`.
 
+mod combat;
 mod events;
 mod faction;
 mod preset;
 
 use std::fmt;
 
+pub use combat::{
+    BASTION_REQUISITE, COMBAT_DECK_SIZE, COMBAT_HAND_SIZE, CardDuration, CardEffect, CardTrigger,
+    CombatCardCatalog, CombatCardDef, Condition, DieGain, Payment, PlaceAt, Target, TokenFace,
+    UnitAbility,
+};
 pub use events::{
     EVENT_DECK_SIZE, EventCardDef, EventCardId, EventCardKind, EventCatalog, EventEffect,
     FreeUnitsChoice, PlacementWorld,
@@ -20,6 +26,7 @@ pub use faction::{
 };
 pub use preset::{AreaRef, ForcesDef, ObjectiveDef, SetupDef, StormDef, SystemPlacementDef};
 
+use crate::combat::CombatCardId;
 use crate::system::{CatalogError, SystemCatalog};
 
 /// Тексты файлов из `content/`, встроенные в ядро при сборке.
@@ -28,6 +35,7 @@ pub mod builtin {
     pub const FACTIONS: &str = include_str!("../../../../content/factions.toml");
     pub const SETUPS: &str = include_str!("../../../../content/setups.toml");
     pub const EVENTS: &str = include_str!("../../../../content/events.toml");
+    pub const COMBAT_CARDS: &str = include_str!("../../../../content/combat.toml");
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -37,6 +45,7 @@ pub enum ContentError {
     Faction { faction: String, reason: String },
     Setup { setup: String, reason: String },
     Event { card: String, reason: String },
+    CombatCard { card: String, reason: String },
 }
 
 impl fmt::Display for ContentError {
@@ -51,6 +60,9 @@ impl fmt::Display for ContentError {
             }
             ContentError::Setup { setup, reason } => write!(f, "setup `{setup}`: {reason}"),
             ContentError::Event { card, reason } => write!(f, "event card `{card}`: {reason}"),
+            ContentError::CombatCard { card, reason } => {
+                write!(f, "combat card `{card}`: {reason}")
+            }
         }
     }
 }
@@ -64,6 +76,7 @@ pub struct Content {
     factions: FactionCatalog,
     setups: Vec<SetupDef>,
     events: EventCatalog,
+    combat_cards: CombatCardCatalog,
 }
 
 impl Content {
@@ -73,6 +86,7 @@ impl Content {
         factions: &str,
         setups: &str,
         events: &str,
+        combat_cards: &str,
     ) -> Result<Self, ContentError> {
         let systems = SystemCatalog::from_toml(systems).map_err(ContentError::Systems)?;
         let factions = FactionCatalog::from_toml(factions)?;
@@ -90,11 +104,14 @@ impl Content {
         }
         let events = EventCatalog::from_toml(events)?;
         events.validate(&factions)?;
+        let combat_cards = CombatCardCatalog::from_toml(combat_cards)?;
+        combat_cards.validate(&factions)?;
         Ok(Self {
             systems,
             factions,
             setups,
             events,
+            combat_cards,
         })
     }
 
@@ -105,6 +122,7 @@ impl Content {
             builtin::FACTIONS,
             builtin::SETUPS,
             builtin::EVENTS,
+            builtin::COMBAT_CARDS,
         )
     }
 
@@ -140,5 +158,19 @@ impl Content {
         self.events
             .card(id)
             .unwrap_or_else(|| panic!("unknown event card {id:?}"))
+    }
+
+    pub fn combat_cards(&self) -> &CombatCardCatalog {
+        &self.combat_cards
+    }
+
+    /// Боевая карта по идентификатору.
+    ///
+    /// # Panics
+    /// Если такой карты нет: идентификаторы в состоянии берутся только из этих данных.
+    pub fn combat_card(&self, id: &CombatCardId) -> &CombatCardDef {
+        self.combat_cards
+            .card(id)
+            .unwrap_or_else(|| panic!("unknown combat card {id:?}"))
     }
 }

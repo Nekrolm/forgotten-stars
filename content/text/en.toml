@@ -167,3 +167,30 @@ crimson_sermon = "Tactic. Storm movement only."
 ash_hymn = "Tactic. Storm movement only."
 void_hum = "Tactic. Storm movement only."
 cracked_mask = "Tactic. Storm movement only."
+
+# Combat cards: names and texts. Text: the general ability, then after " / " the unit
+# ability with the unit kinds it needs.
+
+[combat_card]
+undying_lantern = "Undying Lantern"
+enamel_bulwark = "Enamel Bulwark"
+blinding_beam = "Blinding Beam"
+silent_snare = "Silent Snare"
+far_watch = "Far Watch"
+call_to_the_choir = "Call to the Choir"
+cutting_note = "Cutting Note"
+throng_masks = "Masks of the Throng"
+spreading_chant = "Spreading Chant"
+frenzied_hymn = "Frenzied Hymn"
+
+[combat_card_text]
+undying_lantern = "Take a die and roll it. / Watchers, Plated Guard or Lantern Frigate: rally one of your units, or take a die showing morale."
+enamel_bulwark = "Take 2 defence tokens. / Bastion, Plated Guard or Lantern Frigate: turn up to two of your dice to defence."
+blinding_beam = "Your opponent rerolls one of their defence dice, then you may reroll one of yours. / Plated Guard or Lantern Frigate: your opponent loses, as you choose, a defence die or 2 defence tokens."
+silent_snare = "Take 2 offence tokens. / Watchers or Lantern Frigate: until the end of the round, each enemy unit that routs is destroyed unless your opponent spends a morale die."
+far_watch = "If you are attacking, look at your opponent's face-down card. Take 2 offence tokens or 2 defence tokens. / Watchers or Lantern Frigate: you may spend a morale die to have one of your units retreat from the combat."
+call_to_the_choir = "Your opponent may rout one of their units and take a rolled die; if they do not, you may place Novices or a Herald Corvette into the combat area for free. / Novices or Herald Corvette: take 2 offence tokens or 2 defence tokens."
+cutting_note = "You may spend an offence die to take 3 offence tokens. / Blade Cantors or Herald Corvette: your opponent routs one of their units unless they spend a defence die."
+throng_masks = "Take a die and roll it. / Novices or Herald Corvette: if your opponent has a routed unit, take a defence token for each of your unrouted Novices or Herald Corvettes."
+spreading_chant = "Take a die showing morale. / Novices or Herald Corvette: if you have more morale dice, you may place free Novices on another friendly or uncontrolled world in this system."
+frenzied_hymn = "If you have more morale dice, rally one of your units. / Novices or Herald Corvette: take an offence token for each of your unrouted Novices or Herald Corvettes, unless your opponent routs one of their units."

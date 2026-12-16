@@ -1,0 +1,210 @@
+# Боевые карты. Формат описан в docs/factions.md, раздел «Боевые карты».
+#
+# У каждой фракции боевая колода из десяти карт: пять базовых карт в двух копиях.
+# Боевые улучшения появятся на этапе M3. Названия и тексты карт лежат в text/ru.toml
+# и text/en.toml под ключами [combat_card] и [combat_card_text].
+#
+# Карта: постоянные значки (icons), общая способность (general) и способность отряда
+# (unit: requires — виды отрядов, из которых хотя бы один недрогнувший нужен в бою,
+# bastion тоже подходит; abilities — абзацы). Каждый абзац — одно выражение effect:
+#
+#   gain_dice             — получить кубики: die = rolled (с броском) или грань;
+#   gain_tokens           — получить боевые жетоны: token = offence или defence;
+#   gain_tokens_per_unit  — жетон за каждый свой недрогнувший отряд из units;
+#   lose_dice, lose_tokens — противник теряет кубики или жетоны;
+#   spend_dice            — потратить свои кубики, чтобы разыграть then;
+#   convert_dice          — перевернуть до up_to своих кубиков на грань to;
+#   reroll_dice           — перебросить кубики с гранью face, свои (own) или противника;
+#   rally                 — вернуть в строй один свой отряд;
+#   retreat_unit          — отступить из боя одним своим отрядом;
+#   peek_card             — посмотреть карту противника, лежащую лицом вниз;
+#   place_unit            — поставить бесплатный отряд: в область боя (combat_area)
+#                           или на другой свой или ничей мир системы (other_world_in_system);
+#   opponent_routs_unit   — противник приводит в дрожь свой отряд по своему выбору;
+#   destroy_routed_unit   — уничтожить отряд, на который сработал триггер;
+#   trigger               — до конца раунда исполнения или боя: когда случится on, разыграть then;
+#   if                    — разыграть then при условии when;
+#   choose                — разыгрывающий выбирает один из options;
+#   may                   — необязательная часть, от неё можно отказаться;
+#   unless_opponent_pays  — противник может заплатить одно из pay и предотвратить otherwise,
+#                           заплативший получает reward.
+#
+# Отказ ядро предлагает только у частей, обёрнутых в may, и у выбора «до N»: от чистой
+# выгоды без цены отказываться незачем, см. docs/rules-model.md, «Боевые карты».
+
+# ---------------------------------------------------------------- Конклав Стражей
+
+[[card]]
+id = "undying_lantern"
+faction = "wardens"
+copies = 2
+icons = { morale = 1 }
+general = [
+    { effect = "gain_dice", die = "rolled", count = 1 },
+]
+unit.requires = ["watcher", "plated_guard", "lantern_frigate"]
+unit.abilities = [
+    { effect = "choose", options = [
+        { effect = "rally" },
+        { effect = "gain_dice", die = "morale", count = 1 },
+    ] },
+]
+
+[[card]]
+id = "enamel_bulwark"
+faction = "wardens"
+copies = 2
+icons = { defence = 1 }
+general = [
+    { effect = "gain_tokens", token = "defence", count = 2 },
+]
+unit.requires = ["bastion", "plated_guard", "lantern_frigate"]
+unit.abilities = [
+    { effect = "convert_dice", to = "defence", up_to = 2 },
+]
+
+[[card]]
+id = "blinding_beam"
+faction = "wardens"
+copies = 2
+icons = { offence = 1 }
+general = [
+    { effect = "reroll_dice", target = "opponent", face = "defence", count = 1 },
+    { effect = "may", then = { effect = "reroll_dice", target = "own", face = "defence", count = 1 } },
+]
+unit.requires = ["plated_guard", "lantern_frigate"]
+unit.abilities = [
+    { effect = "choose", options = [
+        { effect = "lose_dice", face = "defence", count = 1 },
+        { effect = "lose_tokens", token = "defence", count = 2 },
+    ] },
+]
+
+[[card]]
+id = "silent_snare"
+faction = "wardens"
+copies = 2
+icons = { offence = 1 }
+general = [
+    { effect = "gain_tokens", token = "offence", count = 2 },
+]
+unit.requires = ["watcher", "lantern_frigate"]
+unit.abilities = [
+    { effect = "trigger", on = "opponent_unit_routed", until = "execution_round", then = {
+        effect = "unless_opponent_pays",
+        pay = [{ cost = "spend_die", face = "morale" }],
+        otherwise = { effect = "destroy_routed_unit" },
+    } },
+]
+
+[[card]]
+id = "far_watch"
+faction = "wardens"
+copies = 2
+icons = { defence = 1 }
+general = [
+    { effect = "if", when = { is = "attacking" }, then = { effect = "peek_card" } },
+    { effect = "choose", options = [
+        { effect = "gain_tokens", token = "offence", count = 2 },
+        { effect = "gain_tokens", token = "defence", count = 2 },
+    ] },
+]
+unit.requires = ["watcher", "lantern_frigate"]
+unit.abilities = [
+    { effect = "may", then = {
+        effect = "spend_dice", face = "morale", count = 1, then = { effect = "retreat_unit" },
+    } },
+]
+
+# ---------------------------------------------------------------- Багровый Хор
+
+[[card]]
+id = "call_to_the_choir"
+faction = "choir"
+copies = 2
+icons = { morale = 1 }
+general = [
+    { effect = "unless_opponent_pays",
+      pay = [{ cost = "rout_unit" }],
+      reward = { effect = "gain_dice", die = "rolled", count = 1 },
+      otherwise = { effect = "may", then = {
+          effect = "place_unit", units = ["novice", "herald_corvette"], at = "combat_area",
+      } },
+    },
+]
+unit.requires = ["novice", "herald_corvette"]
+unit.abilities = [
+    { effect = "choose", options = [
+        { effect = "gain_tokens", token = "offence", count = 2 },
+        { effect = "gain_tokens", token = "defence", count = 2 },
+    ] },
+]
+
+[[card]]
+id = "cutting_note"
+faction = "choir"
+copies = 2
+icons = { offence = 1 }
+general = [
+    { effect = "may", then = {
+        effect = "spend_dice", face = "offence", count = 1,
+        then = { effect = "gain_tokens", token = "offence", count = 3 },
+    } },
+]
+unit.requires = ["blade_cantor", "herald_corvette"]
+unit.abilities = [
+    { effect = "unless_opponent_pays",
+      pay = [{ cost = "spend_die", face = "defence" }],
+      otherwise = { effect = "opponent_routs_unit" },
+    },
+]
+
+[[card]]
+id = "throng_masks"
+faction = "choir"
+copies = 2
+icons = { defence = 1 }
+general = [
+    { effect = "gain_dice", die = "rolled", count = 1 },
+]
+unit.requires = ["novice", "herald_corvette"]
+unit.abilities = [
+    { effect = "if", when = { is = "opponent_has_routed" }, then = {
+        effect = "gain_tokens_per_unit", token = "defence", units = ["novice", "herald_corvette"],
+    } },
+]
+
+[[card]]
+id = "spreading_chant"
+faction = "choir"
+copies = 2
+icons = { morale = 1 }
+general = [
+    { effect = "gain_dice", die = "morale", count = 1 },
+]
+unit.requires = ["novice", "herald_corvette"]
+unit.abilities = [
+    { effect = "if", when = { is = "more_dice", face = "morale" }, then = {
+        effect = "may", then = {
+            effect = "place_unit", units = ["novice"], at = "other_world_in_system",
+        },
+    } },
+]
+
+[[card]]
+id = "frenzied_hymn"
+faction = "choir"
+copies = 2
+icons = { offence = 1, defence = 1 }
+general = [
+    { effect = "if", when = { is = "more_dice", face = "morale" }, then = { effect = "rally" } },
+]
+unit.requires = ["novice", "herald_corvette"]
+unit.abilities = [
+    { effect = "unless_opponent_pays",
+      pay = [{ cost = "rout_unit" }],
+      otherwise = {
+          effect = "gain_tokens_per_unit", token = "offence", units = ["novice", "herald_corvette"],
+      },
+    },
+]

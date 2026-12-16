@@ -290,3 +290,37 @@ fn starter_factions_have_an_ability_and_a_reduced_event_deck() {
         );
     }
 }
+
+#[test]
+fn combat_cards_are_named_and_described_in_both_languages() {
+    let content = Content::builtin().unwrap();
+    let cards: BTreeSet<String> = content
+        .combat_cards()
+        .cards()
+        .iter()
+        .map(|card| card.id.0.clone())
+        .collect();
+    for text in [TEXT_EN, TEXT_RU] {
+        assert_eq!(names(text, "combat_card"), cards, "названия боевых карт");
+        assert_eq!(names(text, "combat_card_text"), cards, "тексты боевых карт");
+    }
+}
+
+#[test]
+fn starter_factions_have_five_basic_combat_cards_in_two_copies() {
+    let content = Content::builtin().unwrap();
+    for faction in content.factions() {
+        let cards: Vec<_> = content
+            .combat_cards()
+            .cards()
+            .iter()
+            .filter(|card| card.faction == faction.id)
+            .collect();
+        assert_eq!(cards.len(), 5, "базовых карт у {}", faction.id);
+        assert!(cards.iter().all(|card| card.copies == 2));
+        assert_eq!(
+            content.combat_cards().deck_of(&faction.id).len(),
+            stars_core::content::COMBAT_DECK_SIZE
+        );
+    }
+}
