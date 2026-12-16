@@ -26,7 +26,7 @@ static func make(faction: String, color: Color, size_px := 96.0) -> EmblemView:
 	var camera := Camera3D.new()
 	camera.name = "Camera"
 	camera.fov = 30.0
-	camera.position = Vector3(0, 0, 6.5)
+	camera.position = Vector3(0, 0, 4.9)
 	viewport.add_child(camera)
 	var key := DirectionalLight3D.new()
 	key.rotation_degrees = Vector3(-30, 25, 0)
