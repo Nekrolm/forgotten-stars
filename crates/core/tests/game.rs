@@ -56,9 +56,18 @@ fn choose(chooser: &mut Rng, options: &[Command], aggressive: bool) -> usize {
 fn play(
     seed: u64,
     aggressive: bool,
+    check: impl FnMut(&Game),
+) -> (Vec<(Seat, Command)>, Vec<Event>) {
+    play_with(&config(seed), aggressive, check)
+}
+
+fn play_with(
+    config: &GameConfig,
+    aggressive: bool,
     mut check: impl FnMut(&Game),
 ) -> (Vec<(Seat, Command)>, Vec<Event>) {
-    let (mut game, mut events) = Game::start(content(), &config(seed)).expect("game starts");
+    let seed = config.seed;
+    let (mut game, mut events) = Game::start(content(), config).expect("game starts");
     let mut chooser = Rng::from_seed(seed ^ 0x5eed);
     let mut log = Vec::new();
     for _ in 0..20_000 {
@@ -139,6 +148,36 @@ fn aggressive_random_games_fight_finish_and_keep_invariants() {
         combats > 0 && strikes > 0,
         "{combats} combats, {strikes} strikes"
     );
+}
+
+const FACTIONS: [&str; 4] = ["wardens", "choir", "remnant", "clans"];
+
+/// Любая пара из четырёх фракций играет по раскладке дуэли в любом порядке мест.
+#[test]
+fn every_pair_of_factions_plays_the_duel_to_the_end() {
+    for (i, first) in FACTIONS.iter().enumerate() {
+        for (j, second) in FACTIONS.iter().enumerate() {
+            if i == j {
+                continue;
+            }
+            for seed in 0..2 {
+                let config = GameConfig::new(seed, "duel", &[first, second]);
+                let (game, _) = Game::start(content(), &config).expect("pair starts");
+                let view = game.view(Seat(0));
+                assert_eq!(view.players[0].faction, *first);
+                assert_eq!(view.players[1].faction, *second);
+                invariants(&game);
+                let (_, events) = play_with(&config, true, invariants);
+                assert_ends_once(&events, seed);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_faction_cannot_sit_twice() {
+    let config = GameConfig::new(1, "duel", &["clans", "clans"]);
+    assert!(Game::start(content(), &config).is_err());
 }
 
 #[test]

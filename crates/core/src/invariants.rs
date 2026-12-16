@@ -261,6 +261,16 @@ fn pieces(content: &Content, state: &GameState, errors: &mut Vec<String>) {
             errors.push(format!("{:?} has a foreign kind {}", unit.id, unit.kind));
         }
     }
+    // Улучшение «две постройки на мире» оставляет вторую постройку и после приказа,
+    // а захват передаёт обе. Если улучшение есть у кого-то в партии, на мире может стоять
+    // на одну постройку больше.
+    let shared = state.players.iter().any(|player| {
+        player.order_upgrades.iter().any(|id| {
+            content.order_upgrades().upgrade(id).is_some_and(|def| {
+                matches!(def.effect, crate::content::OrderUpgradeEffect::ShareWorld)
+            })
+        })
+    });
     for area in board.areas() {
         let structures: Vec<_> = state.pieces().structures_in(area.id).collect();
         if structures.is_empty() {
@@ -277,7 +287,9 @@ fn pieces(content: &Content, state: &GameState, errors: &mut Vec<String>) {
             .iter()
             .filter(|s| s.kind == StructureKind::Bastion)
             .count();
-        let limit = usize::from(modifiers::structures_per_world(state, owner)) + bastions.min(1);
+        let base = usize::from(modifiers::structures_per_world(state, owner));
+        let limit = base.max(usize::from(modifiers::STRUCTURES_PER_WORLD) + usize::from(shared))
+            + bastions.min(1);
         if structures.len() > limit || bastions > 1 {
             errors.push(format!("{} structures on {:?}", structures.len(), area.id));
         }
@@ -412,9 +424,9 @@ fn stack(state: &GameState, errors: &mut Vec<String>) {
             }
             Frame::EventStep(_) => matches!(parent, Some(Frame::Refresh(_))),
             Frame::Order(_) => matches!(parent, Some(Frame::Operations(_))),
-            Frame::Deploy(_) | Frame::Dominate(_) | Frame::Advance(_) => {
-                matches!(parent, Some(Frame::Order(_)))
-            }
+            Frame::Deploy(_) | Frame::Dominate(_) => matches!(parent, Some(Frame::Order(_))),
+            // Наступление без приказа кладёт замысел налёта.
+            Frame::Advance(_) => matches!(parent, Some(Frame::Order(_) | Frame::Window(_))),
             Frame::FactionAbility(_) => matches!(parent, Some(Frame::Dominate(_))),
             Frame::Damage(_) => matches!(parent, Some(Frame::Combat(_) | Frame::Orbital(_))),
             // Отступление посреди боя кладёт розыгрыш карты.
@@ -430,17 +442,21 @@ fn stack(state: &GameState, errors: &mut Vec<String>) {
             Frame::Combat(_) | Frame::Orbital(_) | Frame::Capacity(_) => parent.is_some(),
             // Лавку открывает приказ стратегии или способность карты события.
             Frame::Shop(_) => matches!(parent, Some(Frame::Order(_) | Frame::EventStep(_))),
-            // Окно замыслов открывают бой, удар, наступление, фаза операций и шаг события.
-            Frame::Window(_) => matches!(
-                parent,
-                Some(
-                    Frame::Combat(_)
-                        | Frame::Orbital(_)
-                        | Frame::Advance(_)
-                        | Frame::Operations(_)
-                        | Frame::EventStep(_)
-                )
-            ),
+            // Окно замыслов открывают бой, удар, наступление, фазы планирования и операций
+            // и шаг события; реакция на дрогнувший отряд — любой шаг идущего боя.
+            Frame::Window(_) => {
+                matches!(
+                    parent,
+                    Some(
+                        Frame::Combat(_)
+                            | Frame::Orbital(_)
+                            | Frame::Advance(_)
+                            | Frame::Planning(_)
+                            | Frame::Operations(_)
+                            | Frame::EventStep(_)
+                    )
+                ) || (parent.is_some() && state.combat().is_some())
+            }
             // Улучшения приказов спрашивает приказ, развёртывание, наступление и удар.
             Frame::Upgrade(_) => matches!(
                 parent,

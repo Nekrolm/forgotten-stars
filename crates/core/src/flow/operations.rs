@@ -4,10 +4,12 @@ use serde::{Deserialize, Serialize};
 
 use crate::abilities::{self, WindowFrame};
 use crate::board::SystemId;
+use crate::combat;
 use crate::content::{Content, EventCardId};
 use crate::decision::{Command, DecisionKind, DecisionRequest};
 use crate::engine::frame::{Ctx, Flow, Frame, FrameResult, Step};
 use crate::event::EventKind;
+use crate::flow::capacity::CapacityFrame;
 use crate::ops::order::OrderFrame;
 use crate::orders::OrderKind;
 use crate::player::Seat;
@@ -24,6 +26,13 @@ enum Stage {
     Resolving,
     /// Игрок сбрасывает замысел вместо раскрытия приказа.
     Scheme { card: EventCardId },
+    /// Замысел вместо раскрытия разыгрывается дочерним шагом.
+    SchemeResolving,
+    /// Замысел разыгран: бои, отложенные его наступлением, и проверка вместимости, как
+    /// после приказа.
+    AfterScheme,
+    /// Идёт проверка вместимости после замысла.
+    SchemeCapacity,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -50,10 +59,19 @@ impl Step for OperationsFrame {
         let mut skipped = 0;
         loop {
             match self.stage.clone() {
-                Stage::Resolving => unreachable!("an order step is on top while it resolves"),
+                Stage::Resolving | Stage::SchemeResolving | Stage::SchemeCapacity => {
+                    unreachable!("a child step is on top while it resolves")
+                }
                 Stage::Scheme { card } => {
-                    self.stage = Stage::Resolving;
+                    self.stage = Stage::SchemeResolving;
                     return Flow::Push(WindowFrame::instead_of_reveal(self.current, card));
+                }
+                Stage::AfterScheme => {
+                    if let Some(frame) = combat::next_deferred(ctx.state) {
+                        return Flow::Push(Frame::Combat(frame));
+                    }
+                    self.stage = Stage::SchemeCapacity;
+                    return Flow::Push(Frame::Capacity(CapacityFrame::after_order()));
                 }
                 Stage::Revealed { system, kind } => {
                     self.stage = Stage::Resolving;
@@ -129,6 +147,10 @@ impl Step for OperationsFrame {
     }
 
     fn resume(&mut self, ctx: &mut Ctx<'_>, _result: FrameResult) {
+        if matches!(self.stage, Stage::SchemeResolving | Stage::AfterScheme) {
+            self.stage = Stage::AfterScheme;
+            return;
+        }
         self.current = next_seat(ctx.state, self.current);
         self.stage = Stage::Choose;
     }
