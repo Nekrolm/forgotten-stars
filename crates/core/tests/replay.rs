@@ -7,6 +7,11 @@
 //! намеренно и партия расходится, эталон перезаписывается командой
 //! `cargo run -p stars-cli -- play --seed 40 --bots aggressive --quiet --save crates/core/tests/data/golden-duel.json`
 //! и изменение объясняется в описании pull request.
+//!
+//! Второй эталон, `tests/data/golden-remnant-clans.json`, — партия Наследия против кланов
+//! (бои с картами, переброс и потеря кубиков, жертва отряда, удары, замыслы, в том числе
+//! перекладка приказа и налёт). Перезапись:
+//! `cargo run -p stars-cli -- play --seed 85 --bots aggressive --factions remnant,clans --quiet --save crates/core/tests/data/golden-remnant-clans.json`
 
 use std::sync::Arc;
 
@@ -19,6 +24,7 @@ use stars_core::victory::EndReason;
 use stars_core::{Command, GameConfig, Pending};
 
 const GOLDEN: &str = include_str!("data/golden-duel.json");
+const GOLDEN_NEW_FACTIONS: &str = include_str!("data/golden-remnant-clans.json");
 
 fn content() -> Arc<Content> {
     Arc::new(Content::builtin().expect("builtin content"))
@@ -32,6 +38,17 @@ fn golden() -> SaveGame {
 fn golden_replay_reaches_the_recorded_state() {
     let save = golden();
     assert_eq!(save.format, SAVE_FORMAT);
+    let game = replay(content(), &save).unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(game.pending(), Pending::GameOver);
+    let result = game.result().expect("the recorded game is over");
+    assert_eq!(result.winners, [Seat(1)]);
+    assert_eq!(result.reason, EndReason::RoundLimit);
+}
+
+#[test]
+fn golden_replay_of_the_new_factions_reaches_the_recorded_state() {
+    let save: SaveGame = serde_json::from_str(GOLDEN_NEW_FACTIONS).expect("golden save parses");
+    assert_eq!(save.config.factions, ["remnant", "clans"]);
     let game = replay(content(), &save).unwrap_or_else(|error| panic!("{error}"));
     assert_eq!(game.pending(), Pending::GameOver);
     let result = game.result().expect("the recorded game is over");
