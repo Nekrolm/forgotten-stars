@@ -53,6 +53,10 @@ pub enum TriggerEvent {
     CombatTokenGained {
         whose: Whose,
     },
+    /// Игрок передвинул шторм в фазе обновления.
+    StormMoved {
+        whose: Whose,
+    },
 }
 
 impl TriggerEvent {
@@ -71,7 +75,10 @@ impl TriggerEvent {
             | (
                 TriggerEvent::CombatTokenGained { whose },
                 EventKind::CombatTokenGained { seat: subject, .. },
-            ) => whose.accepts(owner, *subject),
+            )
+            | (TriggerEvent::StormMoved { whose }, EventKind::StormMoved { seat: subject, .. }) => {
+                whose.accepts(owner, *subject)
+            }
             (
                 TriggerEvent::AreaContestedByEffect,
                 EventKind::AreaContested {
@@ -191,6 +198,28 @@ mod tests {
         };
         assert!(triggers.matching(&contested(true)).is_empty());
         assert_eq!(triggers.matching(&contested(false)).len(), 1);
+    }
+
+    #[test]
+    fn storm_trigger_fires_when_another_player_moves_a_storm() {
+        let mut triggers = Triggers::default();
+        triggers.add(trigger(
+            TriggerEvent::StormMoved {
+                whose: Whose::Opponent,
+            },
+            Duration::Permanent,
+        ));
+        let moved = |seat| Event {
+            visibility: Visibility::Public,
+            kind: EventKind::StormMoved {
+                seat: Seat(seat),
+                from: crate::board::Border::Vertical { x: 1, y: 0 },
+                to: crate::board::Border::Vertical { x: 2, y: 0 },
+                direction: crate::storm::Direction::East,
+            },
+        };
+        assert_eq!(triggers.matching(&moved(1)).len(), 1);
+        assert!(triggers.matching(&moved(0)).is_empty());
     }
 
     #[test]
