@@ -1,0 +1,134 @@
+//! Массовые прогоны: случайные боты доигрывают тысячи партий.
+//!
+//! После каждой команды проверяются инварианты ядра (`stars_core::invariants`). Каждая
+//! партия обязана закончиться итогом с победителем не позже восьмого раунда.
+//!
+//! По умолчанию каждый из трёх составов ботов играет 1000 партий; ядро и в отладочной
+//! сборке собирается с оптимизацией, поэтому прогон занимает секунды. Число партий задаёт переменная `STARS_MASS_GAMES`; тяжёлый прогон на десятки
+//! тысяч партий запускается отдельно: `cargo test -p stars-ai --release -- --ignored`.
+
+use std::sync::Arc;
+
+use stars_ai::BotKind;
+use stars_core::content::Content;
+use stars_core::event::EventKind;
+use stars_core::invariants;
+use stars_core::session::{Controller, Progress, Session};
+use stars_core::victory::{EndReason, GameResult};
+use stars_core::{GameConfig, Pending};
+
+/// Партий на вид ботов в обычном прогоне, если переменная не задана.
+const DEFAULT_GAMES: u64 = 1000;
+/// Партий на вид ботов в тяжёлом прогоне.
+const HEAVY_GAMES: u64 = 20_000;
+/// Предохранитель: столько команд в одной партии не бывает.
+const COMMAND_LIMIT: usize = 50_000;
+
+#[derive(Debug, Default)]
+struct Totals {
+    games: u64,
+    combats: usize,
+    strikes: usize,
+    eliminations: usize,
+    by_reason: [usize; 4],
+}
+
+fn play(content: &Arc<Content>, seed: u64, bots: [BotKind; 2], totals: &mut Totals) -> GameResult {
+    let config = GameConfig::new(seed, "duel", &["wardens", "choir"]);
+    let controllers = (0..2u8)
+        .map(|seat| Controller::Agent(bots[usize::from(seat)].create(seed, seat)))
+        .collect();
+    let mut session = Session::start(content.clone(), config, controllers).expect("duel starts");
+    let mut commands = 0;
+    loop {
+        if let Err(errors) = invariants::check(session.game()) {
+            panic!("seed {seed}, bots {bots:?}, after {commands} commands: {errors:#?}");
+        }
+        match session.step() {
+            Ok(Progress::Applied { events, .. }) => {
+                for event in &events {
+                    match event.kind {
+                        EventKind::CombatStarted { .. } => totals.combats += 1,
+                        EventKind::OrbitalStrikeEnded { .. } => totals.strikes += 1,
+                        EventKind::PlayerEliminated { .. } => totals.eliminations += 1,
+                        _ => {}
+                    }
+                }
+            }
+            Ok(Progress::GameOver) => break,
+            Ok(Progress::WaitingForExternal(seats)) => panic!("only bots play, asked {seats:?}"),
+            Err(error) => panic!("seed {seed}: {error}"),
+        }
+        commands += 1;
+        assert!(
+            commands < COMMAND_LIMIT,
+            "seed {seed}: the game does not end"
+        );
+    }
+    assert_eq!(session.game().pending(), Pending::GameOver);
+    let result = session
+        .result()
+        .expect("finished game has a result")
+        .clone();
+    assert!(!result.winners.is_empty(), "seed {seed}");
+    assert!(result.round <= 8, "seed {seed}");
+    totals.games += 1;
+    totals.by_reason[match result.reason {
+        EndReason::Objectives => 0,
+        EndReason::LastStanding => 1,
+        EndReason::Elimination => 2,
+        EndReason::RoundLimit => 3,
+    }] += 1;
+    result
+}
+
+fn games() -> u64 {
+    std::env::var("STARS_MASS_GAMES")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(DEFAULT_GAMES)
+}
+
+fn run(bots: [BotKind; 2], seeds: std::ops::Range<u64>) -> Totals {
+    let content = Arc::new(Content::builtin().expect("builtin content"));
+    let mut totals = Totals::default();
+    for seed in seeds {
+        play(&content, seed, bots, &mut totals);
+    }
+    totals
+}
+
+#[test]
+fn random_bots_finish_every_game_and_keep_invariants() {
+    let totals = run([BotKind::Random, BotKind::Random], 0..games());
+    assert_eq!(totals.games, games());
+}
+
+#[test]
+fn aggressive_bots_fight_finish_and_keep_invariants() {
+    let totals = run([BotKind::Aggressive, BotKind::Aggressive], 0..games());
+    // Агрессивные боты действительно проходят через бой, удар и выбывание.
+    assert!(totals.combats > totals.games as usize, "{totals:?}");
+    assert!(totals.strikes > 0, "{totals:?}");
+    assert!(totals.eliminations > 0, "{totals:?}");
+}
+
+#[test]
+fn mixed_bots_finish_every_game_and_keep_invariants() {
+    let totals = run([BotKind::Aggressive, BotKind::Random], 0..games() / 2);
+    let other = run([BotKind::Random, BotKind::Aggressive], 0..games() / 2);
+    assert_eq!(totals.games + other.games, games() / 2 * 2);
+}
+
+#[test]
+#[ignore = "тяжёлый прогон: cargo test -p stars-ai --release -- --ignored"]
+fn heavy_mass_run() {
+    for bots in [
+        [BotKind::Random, BotKind::Random],
+        [BotKind::Aggressive, BotKind::Aggressive],
+        [BotKind::Aggressive, BotKind::Random],
+    ] {
+        let totals = run(bots, 1_000_000..1_000_000 + HEAVY_GAMES);
+        eprintln!("{bots:?}: {totals:?}");
+    }
+}
