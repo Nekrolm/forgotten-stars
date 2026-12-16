@@ -18,22 +18,26 @@ use crate::testkit::{CHOIR, Scenario, WARDENS, kinds};
 
 const EAST_STORM: Border = Border::Vertical { x: 2, y: 0 };
 
-fn card(id: &str) -> EventCardId {
+pub(super) fn card(id: &str) -> EventCardId {
     EventCardId(id.into())
 }
 
 /// Довести фазу обновления до решения о способности карты `id` у игрока `seat`, как
 /// в `events.rs`: один жетон на колоде событий, карта сверху, остальное первыми вариантами.
-fn to_ability(scenario: &mut Scenario, seat: Seat, id: &str) -> Vec<Command> {
+pub(super) fn to_ability(scenario: &mut Scenario, seat: Seat, id: &str) -> Vec<Command> {
     to_ability_with(scenario, seat, &[id])
 }
 
-fn to_ability_with(scenario: &mut Scenario, seat: Seat, top_last: &[&str]) -> Vec<Command> {
+pub(super) fn to_ability_with(
+    scenario: &mut Scenario,
+    seat: Seat,
+    top_last: &[&str],
+) -> Vec<Command> {
     to_ability_prepared(scenario, seat, top_last, |_| {})
 }
 
 /// То же, но после раскладки колоды позицию можно поправить.
-fn to_ability_prepared(
+pub(super) fn to_ability_prepared(
     scenario: &mut Scenario,
     seat: Seat,
     top_last: &[&str],
@@ -59,13 +63,16 @@ fn to_ability_prepared(
 }
 
 /// Положить замысел игроку в игру, вынув карту из его колоды событий.
-fn give_scheme(scenario: &mut Scenario, seat: Seat, id: &str) {
+pub(super) fn give_scheme(scenario: &mut Scenario, seat: Seat, id: &str) {
     let player = scenario.state_mut().player_mut(seat);
     player.event_deck.retain(|c| c.0 != id);
     player.scheme = Some(card(id));
 }
 
-fn scheme_request(scenario: &Scenario, seat: Seat) -> Option<(EventCardId, Vec<Command>)> {
+pub(super) fn scheme_request(
+    scenario: &Scenario,
+    seat: Seat,
+) -> Option<(EventCardId, Vec<Command>)> {
     let request = scenario.pending().for_seat(seat).cloned()?;
     match request.kind {
         DecisionKind::UseScheme { card } => Some((card, request.options)),
@@ -73,7 +80,7 @@ fn scheme_request(scenario: &Scenario, seat: Seat) -> Option<(EventCardId, Vec<C
     }
 }
 
-fn deck_errors(scenario: &Scenario) -> Vec<String> {
+pub(super) fn deck_errors(scenario: &Scenario) -> Vec<String> {
     crate::invariants::check(&scenario.game)
         .err()
         .unwrap_or_default()

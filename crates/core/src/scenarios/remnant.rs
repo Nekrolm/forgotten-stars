@@ -1129,3 +1129,490 @@ fn twin_foundations_is_not_offered_without_a_built_world() {
         Command::BuyStructure { area, .. } if *area == thessin
     )));
 }
+
+// ------------------------------------------------------------------ события
+
+use super::schemes::{give_scheme, scheme_request, to_ability};
+use crate::economy::AssetKind;
+use crate::event::PlacementSource;
+
+fn event_card(id: &str) -> crate::content::EventCardId {
+    crate::content::EventCardId(id.into())
+}
+
+fn pair() -> Scenario {
+    Scenario::pair("remnant", "clans")
+}
+
+/// «Безмолвная флотилия»: скиф из запаса в ничью пустоту или свой скиф туда же.
+#[test]
+fn silent_flotilla_drifts_a_skiff_into_a_free_void() {
+    let mut scenario = pair();
+    let options = to_ability(&mut scenario, REMNANT, "silent_flotilla");
+    assert!(
+        options
+            .iter()
+            .any(|o| matches!(o, Command::MoveUnit { .. }))
+    );
+    let place = options
+        .iter()
+        .find(|o| matches!(o, Command::PlaceUnits { .. }))
+        .cloned()
+        .expect("a new skiff");
+    let Command::PlaceUnits { area, .. } = place else {
+        unreachable!()
+    };
+    assert!(scenario.state().board.area(area).is_void());
+    let events = kinds(&scenario.play(REMNANT, place));
+    assert!(has(&events, |e| matches!(
+        e,
+        EventKind::UnitPlaced { seat: REMNANT, kind, area: at, source: PlacementSource::EventCard(c), .. }
+            if kind == "shard_skiff" && *at == area && *c == event_card("silent_flotilla")
+    )));
+}
+
+#[test]
+fn silent_flotilla_without_free_figures_only_moves_a_skiff() {
+    let mut scenario = pair();
+    let home_void = scenario
+        .state()
+        .pieces()
+        .units()
+        .find(|u| u.kind == "shard_skiff")
+        .unwrap()
+        .area;
+    scenario.units(REMNANT, "shard_skiff", home_void, 4);
+    let options = to_ability(&mut scenario, REMNANT, "silent_flotilla");
+    assert!(
+        !options
+            .iter()
+            .any(|o| matches!(o, Command::PlaceUnits { .. }))
+    );
+    let moves: Vec<_> = options
+        .iter()
+        .filter(|o| matches!(o, Command::MoveUnit { .. }))
+        .collect();
+    assert!(!moves.is_empty());
+}
+
+/// «Обмен реликвиями»: боевое улучшение дешевле на 1 за каждый свой мир с городом.
+#[test]
+fn relic_exchange_buys_a_combat_upgrade_cheaper_per_city() {
+    let mut scenario = pair();
+    let ghalmet = scenario.world("ghalmet");
+    scenario.structure(REMNANT, StructureKind::City, ghalmet);
+    to_ability(&mut scenario, REMNANT, "relic_exchange");
+    scenario.set_materiel(REMNANT, 1);
+    assert_eq!(scenario.options(REMNANT), [Command::Execute, Command::Done]);
+    scenario.play(REMNANT, Command::Execute);
+    let request = scenario.request(REMNANT);
+    let DecisionKind::BuyUpgrades {
+        card: Some(by),
+        combat,
+        orders,
+        ..
+    } = request.kind
+    else {
+        panic!("not an event shop: {:?}", request.kind);
+    };
+    assert_eq!(by, event_card("relic_exchange"));
+    assert!(orders.iter().all(|o| o.unavailable.is_some()));
+    let ward = combat.iter().find(|o| o.id == "pale_ward").unwrap();
+    assert_eq!((ward.cost, ward.unavailable), (1, None));
+}
+
+#[test]
+fn relic_exchange_is_not_offered_without_a_city_or_materiel() {
+    let mut scenario = pair();
+    to_ability(&mut scenario, REMNANT, "relic_exchange");
+    scenario.set_materiel(REMNANT, 1);
+    assert_eq!(scenario.options(REMNANT), [Command::Done]);
+}
+
+/// «Стеклянные кузни»: два жетона кузни.
+#[test]
+fn glass_forges_gives_two_forges() {
+    let mut scenario = pair();
+    to_ability(&mut scenario, REMNANT, "glass_forges");
+    let before = scenario
+        .state()
+        .player(REMNANT)
+        .assets
+        .count(AssetKind::Forge);
+    scenario.play(REMNANT, Command::Execute);
+    assert_eq!(
+        scenario
+            .state()
+            .player(REMNANT)
+            .assets
+            .count(AssetKind::Forge),
+        before + 2
+    );
+}
+
+#[test]
+fn glass_forges_stops_at_three_forges() {
+    let mut scenario = pair();
+    to_ability(&mut scenario, REMNANT, "glass_forges");
+    let have = scenario
+        .state()
+        .player(REMNANT)
+        .assets
+        .count(AssetKind::Forge);
+    scenario.give(REMNANT, AssetKind::Forge, 3 - have);
+    let events = kinds(&scenario.play(REMNANT, Command::Execute));
+    let at_limit = events
+        .iter()
+        .filter(|e| matches!(e, EventKind::AssetAtLimit { seat: REMNANT, .. }))
+        .count();
+    assert_eq!(at_limit, 2);
+}
+
+/// «Город из света»: город за 1 снабжение на свой или ничей мир без построек.
+#[test]
+fn lightborne_city_builds_a_city_for_one_materiel() {
+    let mut scenario = pair();
+    let (cyndra, ghalmet) = (scenario.world("cyndra"), scenario.world("ghalmet"));
+    to_ability(&mut scenario, REMNANT, "lightborne_city");
+    scenario.set_materiel(REMNANT, 3);
+    let options = scenario.options(REMNANT);
+    let city = |area| Command::BuyStructure {
+        structure: StructureKind::City,
+        area,
+        cache: false,
+    };
+    assert!(options.contains(&city(ghalmet)));
+    // На Киндре уже стоит фабрика.
+    assert!(!options.contains(&city(cyndra)));
+    let events = kinds(&scenario.play(REMNANT, city(ghalmet)));
+    assert!(has(&events, |e| matches!(
+        e,
+        EventKind::StructurePurchased { seat: REMNANT, kind: StructureKind::City, materiel: 1, area, .. }
+            if *area == ghalmet
+    )));
+    assert_eq!(scenario.state().player(REMNANT).materiel.amount(), 2);
+}
+
+#[test]
+fn lightborne_city_needs_materiel() {
+    let mut scenario = pair();
+    to_ability(&mut scenario, REMNANT, "lightborne_city");
+    scenario.set_materiel(REMNANT, 0);
+    assert_eq!(scenario.options(REMNANT), [Command::Done]);
+}
+
+/// «Исчезающий свет»: в начале шага урона все свои отряды уходят из боя в соседнюю свою
+/// область и в этом раунде урона не получают.
+#[test]
+fn vanishing_light_withdraws_every_unit_to_a_friendly_neighbour() {
+    let mut a = arena(&[], &[]);
+    give_scheme(&mut a.scenario, REMNANT, "vanishing_light");
+    let husks = a.scenario.units(REMNANT, "glass_husk", a.urquen, 2);
+    a.scenario.unit(REMNANT, "lightbearer", a.thessin);
+    let scrapper = a.scenario.unit(CLANS, "scrapper", a.xerith);
+    a.scenario.script_dice("oo");
+    a.scenario.script_dice("dddd");
+    clans_attack(&mut a, &[scrapper]);
+    let (asked, options) = scheme_request(&a.scenario, REMNANT).expect("scheme offered");
+    assert_eq!(asked, event_card("vanishing_light"));
+    let thessin = a.thessin;
+    assert_eq!(
+        options,
+        [Command::ChooseArea { area: thessin }, Command::Done]
+    );
+    let events = kinds(
+        &a.scenario
+            .play(REMNANT, Command::ChooseArea { area: thessin }),
+    );
+    assert!(events.contains(&EventKind::UnitsWithdrawn {
+        seat: REMNANT,
+        units: husks.clone(),
+        from: a.urquen,
+        to: thessin
+    }));
+    assert!(!has(&events, |e| matches!(
+        e,
+        EventKind::UnitDestroyed { owner: REMNANT, .. }
+    )));
+    for husk in husks {
+        assert_eq!(
+            a.scenario.state().pieces().unit(husk).unwrap().area,
+            thessin
+        );
+    }
+}
+
+#[test]
+fn vanishing_light_needs_a_friendly_neighbour() {
+    let mut a = arena(&[], &[]);
+    give_scheme(&mut a.scenario, REMNANT, "vanishing_light");
+    a.scenario.unit(REMNANT, "glass_husk", a.urquen);
+    let scrapper = a.scenario.unit(CLANS, "scrapper", a.xerith);
+    a.scenario.script_dice("oo");
+    a.scenario.script_dice("dd");
+    clans_attack(&mut a, &[scrapper]);
+    assert!(scheme_request(&a.scenario, REMNANT).is_none());
+    assert_eq!(
+        a.scenario.state().player(REMNANT).scheme,
+        Some(event_card("vanishing_light"))
+    );
+}
+
+/// «Предвиденный путь»: в конце планирования свой жетон в стопке перекладывается наверх
+/// или вниз.
+fn plan_with_scheme(scenario: &mut Scenario) {
+    give_scheme(scenario, REMNANT, "foreseen_path");
+    while scenario
+        .pending()
+        .requests()
+        .first()
+        .is_some_and(|r| matches!(r.kind, DecisionKind::PlaceOrder { .. }))
+    {
+        let request = scenario.pending().requests()[0].clone();
+        scenario.play(request.seat, request.options[0].clone());
+    }
+}
+
+#[test]
+fn foreseen_path_moves_an_own_order_to_the_top_of_its_stack() {
+    let mut scenario = pair();
+    plan_with_scheme(&mut scenario);
+    let (_, options) = scheme_request(&scenario, REMNANT).expect("scheme at the end of planning");
+    let shift = options
+        .iter()
+        .find(|o| matches!(o, Command::ShiftOrder { top: true, .. }))
+        .cloned()
+        .expect("a token below the top");
+    let Command::ShiftOrder { system, index, .. } = shift else {
+        unreachable!()
+    };
+    let moved = scenario
+        .state()
+        .orders()
+        .stack(system)
+        .get(usize::from(index))
+        .copied()
+        .unwrap();
+    let events = kinds(&scenario.play(REMNANT, shift));
+    assert!(events.contains(&EventKind::OrderShifted {
+        seat: REMNANT,
+        system,
+        top: true
+    }));
+    assert_eq!(
+        scenario.state().orders().stack(system).last().copied(),
+        Some(moved)
+    );
+    assert_eq!(scenario.state().player(REMNANT).scheme, None);
+}
+
+#[test]
+fn foreseen_path_may_be_kept_for_another_round() {
+    let mut scenario = pair();
+    plan_with_scheme(&mut scenario);
+    scheme_request(&scenario, REMNANT).expect("scheme at the end of planning");
+    let events = kinds(&scenario.play(REMNANT, Command::Done));
+    assert!(!has(&events, |e| matches!(
+        e,
+        EventKind::OrderShifted { .. }
+    )));
+    assert_eq!(
+        scenario.state().player(REMNANT).scheme,
+        Some(event_card("foreseen_path"))
+    );
+}
+
+/// «Сотканный переход»: вместо раскрытия приказа отряды одной области переносятся в одну
+/// свою или ничью область того же вида в любом месте поля.
+fn woven(scenario: &mut Scenario) -> Vec<UnitId> {
+    give_scheme(scenario, REMNANT, "woven_passage");
+    let xerith = scenario.world("xerith");
+    let husks = scenario.units(REMNANT, "glass_husk", xerith, 2);
+    let home = scenario.system("home-remnant");
+    let clans_home = scenario.system("home-clans");
+    scenario.start_operations(
+        REMNANT,
+        &[
+            (REMNANT, home, OrderKind::Dominate),
+            (CLANS, clans_home, OrderKind::Dominate),
+        ],
+    );
+    let scheme = Command::UseScheme {
+        card: event_card("woven_passage"),
+    };
+    assert!(scenario.options(REMNANT).contains(&scheme));
+    scenario.play(REMNANT, scheme);
+    husks
+}
+
+#[test]
+fn woven_passage_carries_a_group_anywhere_instead_of_a_reveal() {
+    let mut a = arena(&[], &[]);
+    let husks = woven(&mut a.scenario);
+    let thessin = a.thessin;
+    let (_, options) = scheme_request(&a.scenario, REMNANT).unwrap();
+    let first = Command::MoveUnit {
+        unit: husks[0],
+        to: thessin,
+    };
+    assert!(options.contains(&first));
+    a.scenario.play(REMNANT, first);
+    // Дальше только из той же области в ту же.
+    let (_, options) = scheme_request(&a.scenario, REMNANT).unwrap();
+    let second = Command::MoveUnit {
+        unit: husks[1],
+        to: thessin,
+    };
+    assert_eq!(options, [second.clone(), Command::Done]);
+    a.scenario.play(REMNANT, second);
+    for husk in husks {
+        assert_eq!(
+            a.scenario.state().pieces().unit(husk).unwrap().area,
+            thessin
+        );
+    }
+    // Ход перешёл к кланам, приказ Наследия остался.
+    assert!(
+        a.scenario
+            .awaits(CLANS, |k| matches!(k, DecisionKind::RevealOrder))
+    );
+}
+
+#[test]
+fn woven_passage_may_leave_part_of_the_group() {
+    let mut a = arena(&[], &[]);
+    let husks = woven(&mut a.scenario);
+    let thessin = a.thessin;
+    a.scenario.play(
+        REMNANT,
+        Command::MoveUnit {
+            unit: husks[0],
+            to: thessin,
+        },
+    );
+    a.scenario.play(REMNANT, Command::Done);
+    assert_eq!(
+        a.scenario.state().pieces().unit(husks[1]).unwrap().area,
+        a.xerith
+    );
+}
+
+/// «Небесная линза»: после броска удара кубики перебрасываются по одному, затем
+/// добавляется кубик с любой гранью.
+#[test]
+fn sky_lens_rerolls_strike_dice_and_adds_one() {
+    let mut s = strike_field(REMNANT, "distant_counsel", "shard_skiff", &["welder"]);
+    give_scheme(&mut s.scenario, REMNANT, "sky_lens");
+    s.scenario.script_dice("ddm");
+    s.strike(REMNANT);
+    let (_, options) = scheme_request(&s.scenario, REMNANT).expect("lens offered");
+    assert_eq!(options, [Command::Execute, Command::Done]);
+    s.scenario.play(REMNANT, Command::Execute);
+    let reroll = |face| Command::RerollDie { face };
+    let (_, options) = scheme_request(&s.scenario, REMNANT).unwrap();
+    assert_eq!(
+        options,
+        [reroll(Face::Defence), reroll(Face::Morale), Command::Done]
+    );
+    s.scenario.script_dice("o");
+    let events = kinds(&s.scenario.play(REMNANT, reroll(Face::Defence)));
+    assert!(events.contains(&EventKind::DieRerolled {
+        seat: REMNANT,
+        from: Face::Defence,
+        to: Face::Offence
+    }));
+    // Переброшенный кубик второй раз не перебрасывается: защиты осталась одна попытка.
+    let (_, options) = scheme_request(&s.scenario, REMNANT).unwrap();
+    assert_eq!(
+        options,
+        [reroll(Face::Defence), reroll(Face::Morale), Command::Done]
+    );
+    s.scenario.script_dice("d");
+    s.scenario.play(REMNANT, reroll(Face::Defence));
+    let (_, options) = scheme_request(&s.scenario, REMNANT).unwrap();
+    assert_eq!(options, [reroll(Face::Morale), Command::Done]);
+    s.scenario.play(REMNANT, Command::Done);
+    let (_, options) = scheme_request(&s.scenario, REMNANT).unwrap();
+    let gain = Command::GainDie {
+        face: Face::Offence,
+    };
+    assert!(options.contains(&gain));
+    let events = kinds(&s.scenario.play(REMNANT, gain));
+    assert!(has(&events, |e| matches!(
+        e,
+        EventKind::OrbitalStrikeEnded { damage: 2, .. }
+    )));
+}
+
+#[test]
+fn sky_lens_is_not_offered_in_the_opponents_strike() {
+    let mut s = strike_field(CLANS, "skim_raid", "hulk_raft", &["glass_husk"]);
+    give_scheme(&mut s.scenario, REMNANT, "sky_lens");
+    s.scenario.script_dice("d");
+    s.strike(CLANS);
+    assert!(scheme_request(&s.scenario, REMNANT).is_none());
+}
+
+// ------------------------------------------------------------------ способность фракции
+
+/// Перенос сквозь свет: на господстве свой отряд с мира активной системы переносится на
+/// любой свой мир поля, штормы не мешают.
+#[test]
+fn passage_through_light_moves_a_unit_to_any_friendly_world() {
+    let mut scenario = pair();
+    let jurmund = scenario.world("jurmund");
+    scenario.unit(REMNANT, "glass_husk", jurmund);
+    let cyndra = scenario.world("cyndra");
+    let home = scenario.system("home-remnant");
+    scenario.reveal(REMNANT, home, OrderKind::Dominate);
+    scenario.play(REMNANT, Command::Execute);
+    let request = scenario.request(REMNANT);
+    assert_eq!(request.kind, DecisionKind::FactionAbility { system: home });
+    let bearer = scenario
+        .state()
+        .pieces()
+        .units_in(cyndra)
+        .find(|u| u.kind == "lightbearer")
+        .unwrap()
+        .id;
+    let transfer = Command::MoveUnit {
+        unit: bearer,
+        to: jurmund,
+    };
+    assert!(request.options.contains(&transfer));
+    assert_eq!(request.options.last(), Some(&Command::Done));
+    let events = kinds(&scenario.play(REMNANT, transfer));
+    assert!(events.contains(&EventKind::UnitMoved {
+        unit: bearer,
+        from: cyndra,
+        to: jurmund
+    }));
+}
+
+#[test]
+fn passage_through_light_needs_another_friendly_world() {
+    let mut a = arena(&[], &[]);
+    let husk = a.scenario.unit(REMNANT, "glass_husk", a.xerith);
+    let system = a.scenario.state().board.area(a.xerith).system;
+    a.scenario.reveal(REMNANT, system, OrderKind::Dominate);
+    a.scenario.play(REMNANT, Command::Execute);
+    // Ксерит даёт ресурс на выбор; переносить отряд некуда, способность не спрашивается.
+    let events = kinds(&a.scenario.play(
+        REMNANT,
+        Command::ChooseAsset {
+            kind: AssetKind::Forge,
+        },
+    ));
+    assert!(!a.scenario.awaits(REMNANT, |k| matches!(
+        k,
+        DecisionKind::FactionAbility { .. }
+    )));
+    assert!(has(&events, |e| matches!(
+        e,
+        EventKind::OrderResolved { .. }
+    )));
+    assert_eq!(
+        a.scenario.state().pieces().unit(husk).unwrap().area,
+        a.xerith
+    );
+}
