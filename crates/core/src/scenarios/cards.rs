@@ -594,7 +594,7 @@ fn silent_snare_is_paid_off_with_a_morale_die_and_ends_with_the_round() {
 /// «Дальний дозор»: атакующий подсматривает карту противника; два жетона атаки или
 /// защиты; отряд — потратить кубик духа и отступить одним отрядом.
 #[test]
-fn far_watch_peeks_at_the_hidden_card_and_retreats_a_scout() {
+fn far_watch_peeks_at_the_hidden_card_and_retreats_a_watcher() {
     let Field {
         mut scenario,
         osselun,
