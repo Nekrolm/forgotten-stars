@@ -6,6 +6,11 @@ extends Node
 ## кладёт их в очередь показа ([EventQueue]), продвигает ботов по одному ходу с короткой
 ## паузой и, когда очередь пуста и ход за человеком, отдаёт запрос решения интерфейсу.
 ## Ответ человека — номер варианта из этого запроса ([method choose]).
+##
+## Сессия бывает двух видов с одними и теми же методами: `StarsSession` (партия в этом
+## процессе, боты ходят по одному с паузой) и `StarsNetClient` (партия на сервере, см.
+## [method attach_remote]). У сетевой события приходят пачками с видом партии после них:
+## клиент каждый кадр опрашивает сеть и кладёт пачки в ту же очередь показа.
 
 ## Вид партии, до которого дошла очередь показа. Карта и интерфейс рисуют по нему.
 signal view_changed(view: Dictionary)
@@ -21,6 +26,12 @@ signal bot_thinking(active: bool)
 signal game_over(result: Dictionary)
 ## Мост отклонил ответ или не смог начать партию.
 signal failed(message: String)
+## Сетевая партия: короткое сообщение о людях за столом и о связи (`kind`, `seat`, `name`).
+signal net_notice(notice: Dictionary)
+## Сетевая партия: кто за местами сейчас (`[{"seat", "name", "human", "connected", "bot"}]`).
+signal presence_changed(presence: Array)
+## Сетевая партия: связь `lost` (идёт переподключение), `back` или `closed` (с причиной).
+signal connection_changed(state: String, reason: String)
 
 const AUTOSAVE_PATH := "user://autosave.json"
 
@@ -29,7 +40,13 @@ const AUTOSAVE_PATH := "user://autosave.json"
 ## Записывать сохранение после каждого ответа человека.
 @export var autosave := true
 
-var session: StarsSession
+## `StarsSession` или `StarsNetClient`: методы у них общие.
+var session: RefCounted
+## Партия идёт на сервере ([method attach_remote]).
+var remote := false
+## Сетевая партия: кто за местами и часы хода.
+var presence: Array = []
+var timers: Array = []
 var names := Names.new()
 var labels := Labels.new(names)
 ## Последний вид партии от моста. Карта показывает `shown_view`, до которого дошла очередь.
@@ -42,6 +59,8 @@ var can_restart_order := false
 var queue: EventQueue
 
 var _content: Dictionary = {}
+## Номер запроса, показанного человеку (сетевая партия): запрос с другим номером — новый.
+var _request_serial := -1
 var _bot_wait := 0.0
 var _game_over_sent := false
 var _thinking := false
@@ -66,6 +85,26 @@ func start_new(config: Dictionary) -> String:
 func resume(save_text: String) -> String:
 	session = StarsSession.new()
 	return _after_start(session.resume(save_text))
+
+
+## Играть партию на сервере через клиента сети, уже прошедшего лобби. События и виды
+## партии приходят пачками из [method _poll_remote].
+func attach_remote(net: StarsNetClient) -> String:
+	session = net
+	remote = true
+	autosave = false
+	_game_over_sent = false
+	request = {}
+	_poll_remote()
+	var current: Variant = JSON.parse_string(net.view())
+	if current is Dictionary and shown_view.is_empty():
+		view = current
+		names.update(view)
+		shown_view = view
+		view_changed.emit(shown_view)
+	presence = JSON.parse_string(net.presence())
+	presence_changed.emit(presence)
+	return ""
 
 
 func _after_start(answer_text: String) -> String:
@@ -113,6 +152,9 @@ func choose(index: int) -> bool:
 		return false
 	request = {}
 	decision_closed.emit()
+	# В сетевой партии события ответа придут пачкой с сервера.
+	if remote:
+		return true
 	_refresh_view()
 	queue.push(answer["events"], view)
 	if autosave:
@@ -131,6 +173,8 @@ func restart_order() -> bool:
 	request = {}
 	can_restart_order = false
 	decision_closed.emit()
+	if remote:
+		return true
 	_refresh_view()
 	queue.push(answer["events"], view)
 	if autosave:
@@ -154,6 +198,9 @@ func status() -> Dictionary:
 
 
 func save_to(path: String) -> bool:
+	# Сетевую партию сохраняет сервер.
+	if remote:
+		return false
 	var file := FileAccess.open(path, FileAccess.WRITE)
 	if file == null:
 		return false
@@ -162,6 +209,8 @@ func save_to(path: String) -> bool:
 
 
 func _process(delta: float) -> void:
+	if remote and session != null:
+		_poll_remote()
 	if not is_running() or queue.is_busy() or not request.is_empty():
 		return
 	var state := status()
@@ -179,13 +228,48 @@ func _process(delta: float) -> void:
 		_bot_wait = 0.0
 		step_bot()
 		return
-	_set_thinking(false)
+	_set_thinking(remote and bool(state.get("others_to_move", false)))
 	if state.get("human_to_move", false):
 		var pending: Variant = JSON.parse_string(session.request())
 		if pending is Dictionary:
 			request = pending
+			_request_serial = int(state.get("serial", -1))
 			can_restart_order = bool(state.get("can_restart_order", false))
 			decision_requested.emit(request)
+
+
+## Сетевая партия: прочитать сеть, разослать сообщения о людях и связи, положить пачки
+## событий в очередь показа. Открытый запрос, который сервер уже закрыл (ответил бот,
+## когда вышло время, или запрос сменился), снимается.
+func _poll_remote() -> void:
+	var polled: Variant = JSON.parse_string(session.poll())
+	if not polled is Dictionary:
+		return
+	for notice: Dictionary in polled.get("notices", []):
+		match String(notice.get("kind", "")):
+			"connection_lost":
+				connection_changed.emit("lost", "")
+			"reconnected":
+				connection_changed.emit("back", "")
+			"closed":
+				connection_changed.emit("closed", String(notice.get("reason", "")))
+			_:
+				net_notice.emit(notice)
+	if polled.get("presence_changed", false):
+		presence = JSON.parse_string(session.presence())
+		presence_changed.emit(presence)
+	if polled.get("timers_changed", false) or not timers.is_empty():
+		timers = JSON.parse_string(session.timers())
+	var updates: Array = JSON.parse_string(session.take_updates())
+	for update: Dictionary in updates:
+		view = update["view"]
+		names.update(view)
+		queue.push(update["events"], view)
+	if not request.is_empty():
+		var state := status()
+		if not state.get("human_to_move", false) or int(state.get("serial", -1)) != _request_serial:
+			request = {}
+			decision_closed.emit()
 
 
 func _set_thinking(active: bool) -> void:

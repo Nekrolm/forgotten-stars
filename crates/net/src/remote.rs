@@ -119,6 +119,8 @@ impl RemoteSession {
                 }
                 ClientEvent::Reconnected => self.notices.push(json!({"kind": "reconnected"})),
                 ClientEvent::Closed { reason, message } => {
+                    // Причина пустой строкой, если её нет (связь просто пропала).
+                    let reason = reason.map(|r| r.to_string()).unwrap_or_default();
                     closed = json!({"reason": reason, "message": message});
                     self.notices
                         .push(json!({"kind": "closed", "reason": reason, "message": message}));

@@ -242,7 +242,7 @@ func _check_rare_modes(game: Node, client: GameClient) -> void:
 	var upgrade := String(client.content()["order_upgrades"][0]["id"])
 	var requests := [
 		{"decision": "choose_player", "seat": human, "options": others},
-		{"decision": "lose_asset", "seat": human, "by": others[0]["seat"], "options": assets},
+		{"decision": "lose_asset", "seat": human, "by": others[0]["player"], "options": assets},
 		{"decision": "destroy_for_upgrade", "seat": human, "upgrade": upgrade, "area": area,
 			"options": own},
 	]

@@ -12,6 +12,7 @@ crate-type = ["cdylib"]
 [dependencies]
 stars-core.workspace = true
 stars-ai.workspace = true
+stars-net.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 toml = "1.2.3"

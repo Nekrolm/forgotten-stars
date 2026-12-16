@@ -126,7 +126,7 @@ mod tests {
         let unused: Vec<&String> = en
             .keys()
             .filter(|key| {
-                ["ui.", "rules.", "settings.", "action."]
+                ["ui.", "rules.", "settings.", "action.", "net."]
                     .iter()
                     .any(|table| key.starts_with(table))
             })
@@ -151,7 +151,7 @@ mod tests {
         let missing: Vec<String> = source_literals()
             .into_iter()
             .filter(|literal| {
-                ["ui.", "rules.", "settings."]
+                ["ui.", "rules.", "settings.", "net."]
                     .iter()
                     .any(|table| literal.starts_with(table))
                     && !literal.ends_with('_')
