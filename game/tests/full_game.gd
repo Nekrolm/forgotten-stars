@@ -46,6 +46,10 @@ func _initialize() -> void:
 	_play({"seed": 3, "seats": ["random", "human", "aggressive"]}, 13)
 	_play({"seed": 8, "mode": "full", "seats": ["aggressive", "random", "human", "aggressive"],
 		"factions": ["clans", "wardens", "remnant", "choir"]}, 17)
+	# По партии против каждого уровня сложности.
+	_play({"seed": 2, "seats": ["human", "easy"]}, 19)
+	_play({"seed": 6, "seats": ["normal", "human"]}, 23)
+	_play({"seed": 10, "seats": ["human", "hard"], "factions": ["choir", "wardens"]}, 29)
 	for kind in COVERED:
 		if not decisions.has(kind):
 			failures.append("no %s decision reached the human: pick other seeds" % kind)

@@ -64,7 +64,7 @@ fn play_config(
     let controllers = (0..bots.len())
         .map(|seat| {
             let seat = u8::try_from(seat).expect("few seats");
-            Controller::Agent(bots[usize::from(seat)].create(seed, seat))
+            Controller::Agent(bots[usize::from(seat)].create(content, seed, seat))
         })
         .collect();
     let mut session = Session::start(content.clone(), config, controllers).expect("game starts");

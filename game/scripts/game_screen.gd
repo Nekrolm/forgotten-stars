@@ -82,7 +82,7 @@ func _start() -> void:
 	else:
 		var config := Launch.config
 		if config.is_empty():
-			config = {"seed": randi(), "seats": ["human", "random"]}
+			config = {"seed": randi(), "seats": ["human", "normal"]}
 		error = client.start_new(config)
 	if not error.is_empty():
 		hud.toast(error)
@@ -287,7 +287,7 @@ func _on_new_game() -> void:
 		var human := client.human_seat()
 		var factions: Array = []
 		for player: Dictionary in client.view.get("players", []):
-			seats.append("human" if int(player["seat"]) == human else "random")
+			seats.append("human" if int(player["seat"]) == human else "normal")
 			factions.append(player["faction"])
 		settings["seats"] = seats
 		settings["factions"] = factions

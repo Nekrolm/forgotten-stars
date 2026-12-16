@@ -15,14 +15,18 @@ signal start_requested(config: Dictionary)
 ## Открыть справочник фракции.
 signal reference_requested(faction: String)
 
-const BOTS := ["aggressive", "random"]
+## Уровни сложности соперника. Тестовые боты («random», «aggressive») в меню не
+## показываются, их можно задать прямо в настройках партии.
+const BOTS := ["easy", "normal", "hard"]
+## Уровень по умолчанию — «обычный».
+const DEFAULT_BOT := 1
 const MODES := ["preset", "full"]
 const MAX_OPPONENTS := 3
 const RANDOM := ""
 
 var factions: Array = []
 ## Соперники: `{"faction": id или "", "bot": индекс в BOTS}`.
-var opponents: Array = [{"faction": RANDOM, "bot": 0}]
+var opponents: Array = [{"faction": RANDOM, "bot": DEFAULT_BOT}]
 
 @onready var _faction: OptionButton = %FactionOption
 @onready var _blurb: Label = %Blurb
@@ -82,14 +86,14 @@ func _refresh_advanced() -> void:
 func set_opponent_count(count: int) -> void:
 	count = clampi(count, 1, mini(MAX_OPPONENTS, factions.size() - 1))
 	while opponents.size() < count:
-		opponents.append({"faction": RANDOM, "bot": 0})
+		opponents.append({"faction": RANDOM, "bot": DEFAULT_BOT})
 	while opponents.size() > count:
 		opponents.pop_back()
 	_refresh()
 
 
-## Выбрать фракцию соперника (`""` — случайная) и вид бота. Для тестов и снимков.
-func set_opponent(index: int, faction: String, bot := 0) -> void:
+## Выбрать фракцию соперника (`""` — случайная) и уровень бота. Для тестов и снимков.
+func set_opponent(index: int, faction: String, bot := DEFAULT_BOT) -> void:
 	if index < 0 or index >= opponents.size():
 		return
 	opponents[index] = {"faction": faction, "bot": bot}

@@ -2,6 +2,7 @@
 //! сохранения повтором. Правил здесь нет: всё решает ядро, консоль только печатает.
 
 mod format;
+mod tournament;
 
 use std::collections::BTreeMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -28,9 +29,16 @@ usage:
   stars batch [--games N] [--seed N] [--players N] [--bots A,B,..] [--factions A,B,..]
               [--setup preset|full] [--check]
   stars replay FILE
+  stars tournament [--seeds N] [--seed N] [--players N] [--bots A,B,..] [--factions A,B,..]
+                   [--setup preset|full|both] [--csv FILE] [--json FILE] [--check] [--quiet]
 
 players: 2 to 4 (default 2, or as many as --factions names)
-bots: random (default) or aggressive, one name for every seat or one per seat
+bots: easy, normal, hard (difficulty levels of the heuristic bot) or the test bots random
+(default for play and batch) and aggressive, one name for every seat or one per seat
+tournament: every pair of the --bots kinds (default easy,normal,hard) plays --seeds seeds
+(default 2) from both seats; with 3 or 4 players the bot list is shifted round the seats.
+Factions rotate through every ordered set of the --factions pool (default all four).
+The table goes to stdout, one CSV row per game and seat to --csv, a JSON summary to --json
 factions: different names out of wardens, choir, remnant, clans by seats from 0; by default
 the first N of them in this order
 setup: preset (a ready-made layout, default) or full (players build the board)";
@@ -49,6 +57,7 @@ fn main() -> ExitCode {
         Some((&"play", rest)) => Options::parse(rest).and_then(|o| play(&o)),
         Some((&"batch", rest)) => Options::parse(rest).and_then(|o| batch(&o)),
         Some((&"replay", [file])) => replay_file(file),
+        Some((&"tournament", rest)) => run_tournament(rest),
         _ => Err(String::new()),
     };
     match result {
@@ -189,7 +198,7 @@ fn session(content: &Arc<Content>, seed: u64, options: &Options) -> Result<Sessi
         .iter()
         .enumerate()
         .map(|(seat, bot)| {
-            Controller::Agent(bot.create(seed, u8::try_from(seat).expect("few seats")))
+            Controller::Agent(bot.create(content, seed, u8::try_from(seat).expect("few seats")))
         })
         .collect();
     Session::start(content.clone(), config, controllers).map_err(|error| error.to_string())
@@ -431,4 +440,104 @@ fn replay_file(path: &str) -> Result<(), String> {
         None => println!("the game is still in progress"),
     }
     Ok(())
+}
+
+fn run_tournament(args: &[&str]) -> Result<(), String> {
+    let mut config = tournament::Tournament {
+        seed: 1,
+        seeds: 2,
+        players: 2,
+        bots: BotKind::LEVELS.to_vec(),
+        factions: FACTIONS.iter().map(|&f| f.to_owned()).collect(),
+        modes: vec![SetupMode::Preset],
+        check: false,
+    };
+    let mut csv_path = None;
+    let mut json_path = None;
+    let mut quiet = false;
+    let mut rest = args.iter();
+    while let Some(&flag) = rest.next() {
+        let mut value = || {
+            rest.next()
+                .copied()
+                .ok_or_else(|| format!("{flag} needs a value"))
+        };
+        match flag {
+            "--seed" => config.seed = value()?.parse().map_err(|_| "bad --seed")?,
+            "--seeds" => config.seeds = value()?.parse().map_err(|_| "bad --seeds")?,
+            "--players" => config.players = value()?.parse().map_err(|_| "bad --players")?,
+            "--bots" => {
+                config.bots = value()?
+                    .split(',')
+                    .map(str::parse)
+                    .collect::<Result<_, _>>()?;
+            }
+            "--factions" => {
+                config.factions = value()?.split(',').map(str::to_owned).collect();
+            }
+            "--setup" => {
+                config.modes = match value()? {
+                    "preset" => vec![SetupMode::Preset],
+                    "full" => vec![SetupMode::Full],
+                    "both" => vec![SetupMode::Preset, SetupMode::Full],
+                    other => return Err(format!("unknown setup {other}")),
+                };
+            }
+            "--csv" => csv_path = Some(value()?.to_owned()),
+            "--json" => json_path = Some(value()?.to_owned()),
+            "--check" => config.check = true,
+            "--quiet" => quiet = true,
+            other => return Err(format!("unknown option {other}")),
+        }
+    }
+    if !(2..=4).contains(&config.players) {
+        return Err("--players takes 2 to 4".into());
+    }
+    if config.factions.len() < config.players {
+        return Err("--factions names fewer factions than players".into());
+    }
+    if config.bots.is_empty() {
+        return Err("--bots names no bots".into());
+    }
+    let content = content()?;
+    let total = config.games();
+    eprintln!("tournament: {total} games");
+    let mut done = 0;
+    let records = config.run(&content, |record| {
+        done += 1;
+        if !quiet {
+            let line = match &record.outcome {
+                Ok(o) => {
+                    let winners: Vec<String> = o
+                        .winners
+                        .iter()
+                        .map(|s| {
+                            format!(
+                                "{} ({})",
+                                record.bots[s.index()],
+                                record.factions[s.index()]
+                            )
+                        })
+                        .collect();
+                    format!("won by {} in round {}", winners.join(" and "), o.round)
+                }
+                Err(error) => format!("FAILED: {error}"),
+            };
+            eprintln!("[{done}/{total}] seed {}: {line}", record.seed);
+        }
+    });
+    let summary = tournament::Summary::new(&records);
+    print!("{}", summary.text());
+    if let Some(path) = csv_path {
+        std::fs::write(&path, tournament::csv(&records)).map_err(|e| format!("{path}: {e}"))?;
+    }
+    if let Some(path) = json_path {
+        let text = serde_json::to_string_pretty(&summary.json()).expect("summary serializes");
+        std::fs::write(&path, text + "\n").map_err(|e| format!("{path}: {e}"))?;
+    }
+    if summary.failures() == 0 {
+        Ok(())
+    } else {
+        Err(format!("{} games failed", summary.failures()))
+    }
 }
