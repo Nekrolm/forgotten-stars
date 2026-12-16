@@ -3,12 +3,13 @@ extends SceneTree
 ## (поле на четверых и на двоих, наибольшее отдаление, средний план), окошко мира с
 ## войсками и постройками и окошко пустоты с кораблями, своя панель, панель фракции
 ## (сводка и таблица отрядов), витрина развёртывания, шторм вблизи, наземный бой и бой
-## в пустоте (с какой петлёй музыки). В проверки не входит: нужна графика.
+## в пустоте (с какой петлёй музыки); карты лицом в лавке, у замысла и у хода шторма,
+## шторм между двумя системами вблизи. В проверки не входит: нужна графика.
 ##
 ##   xvfb-run -a -s "-screen 0 1600x900x24" godot --path game --rendering-driver opengl3 \
 ##     --resolution 1600x900 --script res://tests/polish_shots.gd -- /tmp/polish-shots
 ##
-## `SHOT_PARTS` (через запятую: `map`, `panels`, `deploy`, `combat`) ограничивает снимки,
+## `SHOT_PARTS` (через запятую: `map`, `panels`, `deploy`, `combat`, `cards`) ограничивает снимки,
 ## `SHOT_LOCALE` задаёт язык (к имени снимка добавляется `_<язык>`).
 
 const MAP_GAME := {"seed": 5, "seats": ["aggressive", "human", "aggressive", "random"],
@@ -22,7 +23,7 @@ const COMBAT_GAMES := [
 ]
 
 var out_dir := "/tmp/polish-shots"
-var parts: Array = ["map", "panels", "deploy", "combat"]
+var parts: Array = ["map", "panels", "deploy", "combat", "cards"]
 var taken := {}
 var suffix := ""
 
@@ -54,6 +55,8 @@ func _initialize() -> void:
 			await _combat_shots(spec)
 			if taken.has("40_combat_ground") and taken.has("41_combat_void"):
 				break
+	if parts.has("cards"):
+		await _card_shots()
 	print("shots: ", taken.keys())
 	quit(0)
 
@@ -275,3 +278,111 @@ func _busiest(view: Dictionary, world: bool) -> int:
 			best = id
 			best_score = score
 	return best
+
+
+## Карты лицом: лавка (колода и улучшения картами, выбранное улучшение подсвечивает карты
+## на замену), замысел на руках (своя панель, наведение, панель фракции, окно применения),
+## ход шторма рядом с взятой картой события и шторм между двумя системами вблизи. Партии
+## идут щелчками через режимы ([ScenePlayer]); «игрок» останавливается, когда пора снимать.
+const CARD_GAMES := [
+	{"config": {"seed": 3, "seats": ["random", "human", "aggressive"]}, "rng": 5},
+	{"config": {"seed": 4, "seats": ["aggressive", "human", "aggressive"],
+		"factions": ["wardens", "choir", "remnant"]}, "rng": 13},
+	{"config": {"seed": 2, "seats": ["human", "aggressive"]}, "rng": 3},
+	{"config": {"seed": 5, "seats": ["aggressive", "human", "aggressive", "random"],
+		"factions": ["choir", "remnant", "clans", "wardens"]}, "rng": 16},
+]
+const CARD_SHOTS := {"buy_upgrades": "50_upgrade_deck_cards", "use_scheme": "51_held_scheme_prompt",
+	"move_storm": "52_storm_decision_event_card"}
+
+
+func _card_shots_done() -> bool:
+	return CARD_SHOTS.values().all(func(name: String) -> bool: return taken.has(name)) \
+		and taken.has("51_held_scheme_panel") and taken.has("53_storm_between_systems")
+
+
+func _card_shots() -> void:
+	for spec: Dictionary in CARD_GAMES:
+		var game: Node = await _start(spec["config"])
+		var client: GameClient = game.get_node("GameClient")
+		var hud: Hud = game.get_node("Hud")
+		var game_over := hud.get_node("%GameOver") as Control
+		var player := ScenePlayer.new()
+		player.try_restart = false
+		var due := func() -> bool:
+			if client.request.is_empty():
+				return false
+			var kind := String(client.request["decision"])
+			if CARD_SHOTS.has(kind) and not taken.has(CARD_SHOTS[kind]):
+				return true
+			var own: Dictionary = client.view["players"][client.human_seat()]
+			return own.get("scheme") != null and not taken.has("51_held_scheme_panel")
+		for round_trip in 200:
+			await player.play(self, game, int(spec["rng"]) + round_trip, due)
+			if game_over.visible or _card_shots_done():
+				break
+			await _card_shot(game, client, hud)
+		game.queue_free()
+		await _frames(2)
+		if _card_shots_done():
+			return
+
+
+func _card_shot(game: Node, client: GameClient, hud: Hud) -> void:
+	var map: SectorMap = game.get_node("SectorMap")
+	var mode: InteractionMode = game.current_mode
+	var kind := String(client.request["decision"])
+	await _frames(15)
+	if CARD_SHOTS.has(kind) and not taken.has(CARD_SHOTS[kind]):
+		if kind == "move_storm":
+			map.rig.overview(true)
+			await _frames(20)
+		await _shot(CARD_SHOTS[kind])
+		if kind == "buy_upgrades" and mode != null:
+			# Выбрать боевое улучшение: карты колоды на замену в золотой рамке.
+			for target: Dictionary in mode.targets():
+				var button := target.get("button") as Button
+				if button != null and button.toggle_mode and not button.disabled:
+					button.pressed.emit()
+					break
+			await _frames(10)
+			await _shot("50_upgrade_deck_cards_selected")
+		if kind == "move_storm" and not taken.has("53_storm_between_systems"):
+			await _storm_close(map, client)
+		return
+	var own: Dictionary = client.view["players"][client.human_seat()]
+	if own.get("scheme") == null or taken.has("51_held_scheme_panel"):
+		return
+	await _shot("51_held_scheme_panel")
+	var slot: Control = hud.find_child("SchemeSlot", true, false)
+	if slot != null and slot.get_child_count() > 0:
+		Input.warp_mouse((slot.get_child(0) as Control).get_global_rect().get_center())
+		await _frames(50)
+		await _shot("51_held_scheme_hover")
+	Input.warp_mouse(Vector2(800, 120))
+	await _frames(10)
+	hud.open_faction(client.human_seat(), FactionPanel.TAB_OVERVIEW)
+	await _frames(10)
+	await _shot("51_held_scheme_faction_panel")
+	hud.faction_panel.visible = false
+	await _frames(2)
+
+
+## Шторм вблизи между двумя системами: модель, своё движение и место на границе.
+func _storm_close(map: SectorMap, client: GameClient) -> void:
+	var storms: Array = client.shown_view["board"].get("storms", [])
+	for storm: Dictionary in storms:
+		# Шторм между двумя системами, а не на краю поля.
+		var x := int(storm["x"])
+		var y := int(storm["y"])
+		var before := Vector2i(x - 1, y) if String(storm["line"]) == "vertical" else Vector2i(x, y - 1)
+		if client.names.system_at(before.x, before.y) < 0 or client.names.system_at(x, y) < 0:
+			continue
+		var center := map.border_center(storm)
+		var line := String(storm["line"])
+		# Метки выбора шторма закрыли бы саму модель.
+		map.clear_markers()
+		map.rig.frame(center + Vector3(0, 1.0, 0), 20.0, 25.0 if line == "vertical" else 65.0, 28.0, true)
+		await _frames(40)
+		await _shot("53_storm_between_systems")
+		return

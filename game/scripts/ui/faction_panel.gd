@@ -163,15 +163,18 @@ func _overview(player: Dictionary, own: bool) -> Control:
 		grid.add_child(_cell(tr("ui.eliminated"), Color(1, 0.5, 0.4)))
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 10)
-	column.add_child(grid)
-	# Замысел и улучшения приказов открыты всем.
+	# Замысел и улучшения приказов открыты всем. Замысел — картой справа от сводки.
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 28)
+	top.add_child(grid)
 	var scheme: Variant = player.get("scheme")
 	if scheme != null:
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 8)
-		row.add_child(_cell(tr("ui.scheme_title"), DIM))
-		row.add_child(SchemeChip.make(String(scheme), _names))
-		column.add_child(row)
+		var holder := VBoxContainer.new()
+		holder.add_theme_constant_override("separation", 4)
+		holder.add_child(_cell(tr("ui.scheme_title"), DIM))
+		holder.add_child(SchemeChip.make(String(scheme), _names))
+		top.add_child(holder)
+	column.add_child(top)
 	var upgrades: Array = player.get("order_upgrades", [])
 	if not upgrades.is_empty():
 		column.add_child(_cell(tr("ui.order_upgrades_title"), DIM))
@@ -202,6 +205,11 @@ func _decks(player: Dictionary, own: bool) -> Control:
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	note.custom_minimum_size.x = 520
 	column.add_child(note)
+	# Замысел в игре открыт всем: картой, наведение — крупно.
+	var scheme: Variant = player.get("scheme")
+	if scheme != null:
+		column.add_child(_heading(tr("ui.scheme_title")))
+		column.add_child(SchemeChip.make(String(scheme), _names))
 	column.add_child(_heading(Texts.fmt("ui.event_deck_info", {"count": int(player["event_deck_size"])})))
 	var orders: Array = player["event_deck_orders"]
 	if own and not orders.is_empty():
@@ -233,6 +241,27 @@ func _reference(faction: String) -> Control:
 		var head := _cell(tr(key), DIM)
 		head.tooltip_text = tr(key + "_tip") if Texts.has(key + "_tip") else ""
 		head.mouse_filter = Control.MOUSE_FILTER_PASS
+		# Сила, здоровье и дух — значком перед словом.
+		var icon: Control = null
+		match key:
+			"ui.col_strength":
+				icon = Icons.resource("strength", 16.0, Glyph.COLORS["strength"])
+			"ui.col_health":
+				icon = Icons.resource("health", 16.0, Glyph.COLORS["health"])
+			"ui.col_morale":
+				icon = Icons.face("morale", 16.0)
+		if icon != null:
+			var cell := HBoxContainer.new()
+			cell.name = "Head_" + key.trim_prefix("ui.col_")
+			cell.add_theme_constant_override("separation", 3)
+			cell.tooltip_text = head.tooltip_text
+			cell.mouse_filter = Control.MOUSE_FILTER_PASS
+			head.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			icon.name = "Icon"
+			cell.add_child(icon)
+			cell.add_child(head)
+			grid.add_child(cell)
+			continue
 		grid.add_child(head)
 	var units: Array = data.get("unit", []).duplicate()
 	units.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:

@@ -598,6 +598,67 @@ mod tests {
         assert_eq!(status["human_to_move"], true);
     }
 
+    /// Пока человек решает, куда двинуть шторм, запрос называет взятую карту события
+    /// (`card`): клиент показывает её лицом, потому что её способность влияет на выбор.
+    /// Это карта его фракции, и если он выбирал из нескольких взятых, то выбранная.
+    #[test]
+    fn the_storm_request_names_the_drawn_event_card() {
+        let content_value: Value = serde_json::from_str(&content_json(&content())).unwrap();
+        let faction_of = |card: &str| -> String {
+            content_value["event_cards"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|item| item["id"] == card)
+                .map(|item| item["faction"].as_str().unwrap().to_string())
+                .unwrap_or_else(|| panic!("{card} is not an event card"))
+        };
+        let mut storms = 0;
+        for seed in [3_u64, 4, 5] {
+            let mut host = host(seed);
+            let view: Value = serde_json::from_str(&host.view()).unwrap();
+            let faction = view["players"][host.human().index()]["faction"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            let mut chosen: Option<String> = None;
+            for _ in 0..20_000 {
+                let status: Value = serde_json::from_str(&host.status()).unwrap();
+                if status["finished"] == true {
+                    break;
+                }
+                if status["bot_to_move"] == true {
+                    host.step_bot();
+                    continue;
+                }
+                let request: Value = serde_json::from_str(&host.request()).unwrap();
+                let options = request["options"].as_array().unwrap();
+                let pick = options.len() - 1;
+                match request["decision"].as_str().unwrap() {
+                    "choose_event_card" => {
+                        chosen = Some(options[pick]["card"].as_str().unwrap().to_string());
+                    }
+                    "move_storm" => {
+                        let card = request["card"]
+                            .as_str()
+                            .expect("the storm request names its card");
+                        assert_eq!(faction_of(card), faction, "seed {seed}: {request}");
+                        if let Some(chosen) = chosen.take() {
+                            assert_eq!(card, chosen, "seed {seed}");
+                        }
+                        storms += 1;
+                    }
+                    // Шторм двигать было некуда: дальше уже способность карты.
+                    "resolve_event" => chosen = None,
+                    _ => {}
+                }
+                let answer: Value = serde_json::from_str(&host.submit_option(pick)).unwrap();
+                assert_eq!(answer["ok"], true, "{answer}");
+            }
+        }
+        assert!(storms > 0, "no storm decision came to the human");
+    }
+
     #[test]
     fn content_lists_factions_cards_and_setups() {
         let content: Value = serde_json::from_str(&content_json(&self::content())).unwrap();

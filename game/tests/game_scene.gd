@@ -71,6 +71,8 @@ var human_factions := {}
 var player_counts := {}
 ## Петли боя, которые включались при открытии постановки боя (наземный бой, бой в пустоте).
 var combat_music := {}
+## Где карты лицом проверены ([member ScenePlayer.card_views]).
+var card_views := {}
 
 
 func _initialize() -> void:
@@ -107,6 +109,9 @@ func _initialize() -> void:
 			failures.append("no game for %d players" % count)
 	if restarts == 0:
 		failures.append("the order restart was never tried")
+	for where: String in ["buy_upgrades", "move_storm", "use_scheme", "held_scheme"]:
+		if not card_views.has(where):
+			failures.append("card faces were never checked in %s: pick other seeds" % where)
 	for track: String in [Sound.COMBAT_GROUND, Sound.COMBAT_VOID]:
 		if not combat_music.has(track):
 			failures.append("no combat played %s: pick other seeds" % track)
@@ -187,6 +192,8 @@ func _collect(player: ScenePlayer) -> void:
 				kinds[kind].append(seat)
 	for shape: String in player.ability_shapes:
 		shapes[shape] = true
+	for where: String in player.card_views:
+		card_views[where] = true
 
 
 ## Сохранить партию на выборе боевой карты, продолжить её из сохранения и доиграть.
