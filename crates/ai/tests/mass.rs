@@ -202,7 +202,7 @@ fn three_and_four_player_games_finish() {
                 };
                 let bots: Vec<BotKind> = (0..factions.len())
                     .map(|seat| {
-                        if (seat + seed as usize) % 2 == 0 {
+                        if (seat + seed as usize).is_multiple_of(2) {
                             BotKind::Aggressive
                         } else {
                             BotKind::Random
