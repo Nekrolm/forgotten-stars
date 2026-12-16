@@ -440,10 +440,7 @@ func show_connection(state: String, reason := "") -> void:
 			_net_overlay.visible = true
 		_:
 			_net_overlay.visible = false
-	if _net_overlay.visible:
-		_net_overlay.reset_size()
-		var screen := get_viewport().get_visible_rect().size
-		_net_overlay.position = ((screen - _net_overlay.get_combined_minimum_size()) / 2.0).round()
+	_place_net_overlay()
 
 
 func net_overlay() -> Control:
@@ -464,9 +461,21 @@ func show_error(text: String) -> void:
 	spinner.custom_minimum_size = Vector2(420, 0)
 	spinner.visible = true
 	_net_overlay.visible = true
+	_place_net_overlay()
+
+
+## Окно по центру экрана. Высота строк с переносом известна только после раскладки
+## контейнера, поэтому размер пересчитывается ещё раз на следующем кадре: иначе окно
+## остаётся растянутым по первой (неверной) оценке.
+func _place_net_overlay(again := true) -> void:
+	if not _net_overlay.visible:
+		return
+	_net_overlay.size = Vector2.ZERO
 	_net_overlay.reset_size()
 	var screen := get_viewport().get_visible_rect().size
-	_net_overlay.position = ((screen - _net_overlay.get_combined_minimum_size()) / 2.0).round()
+	_net_overlay.position = ((screen - _net_overlay.size) / 2.0).round()
+	if again:
+		get_tree().process_frame.connect(_place_net_overlay.bind(false), CONNECT_ONE_SHOT)
 
 
 func is_error_shown() -> bool:

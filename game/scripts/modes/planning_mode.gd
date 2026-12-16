@@ -37,6 +37,8 @@ func show() -> void:
 		button.set_meta("disabled_by_mode", not usable)
 		button.tooltip_text = tr("order_text." + kind) if usable else tr("ui.no_tokens_left")
 		button.pressed.connect(func() -> void: select_kind(kind))
+		# По виду приказа обучение находит кнопку совета.
+		button.set_meta("order_kind", kind)
 		ctx.bar.content().add_child(button)
 		_buttons[kind] = button
 	if not available.has(_kind):

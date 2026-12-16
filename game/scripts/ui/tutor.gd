@@ -13,21 +13,22 @@ extends Control
 ##
 ## Подсказка о решении уходит, когда на решение ответили; подсказка о событии — по кнопке
 ## или через [constant EVENT_SECONDS]. Новая подсказка не сменяет прежнюю раньше
-## [member min_show] секунд, чтобы её успели прочесть.
+## [member min_show] секунд, чтобы её успели прочесть; «Понятно» показывает следующую сразу.
 
 signal finished
 ## Обучение пропущено кнопкой.
 signal skipped
 
-const EVENT_SECONDS := 9.0
+const EVENT_SECONDS := 12.0
 const WIDTH := 380.0
 const MARGIN := 12.0
 const PULSE := Color(0.45, 1.0, 0.62)
 
 ## `tutorial` (обучающая партия), `hints` (подсказки первой партии) или пусто (выключен).
 var scope := ""
-## Сколько подсказка держится, прежде чем её сменит следующая. Тесты ставят 0.
-var min_show := 2.5
+## Сколько секунд подсказка держится, прежде чем её сменит следующая (если её не убрали
+## раньше кнопкой). Тесты ставят 0.
+var min_show := 7.0
 ## Показанные подсказки по порядку (для тестов).
 var history: Array[String] = []
 ## Номер варианта текущего запроса, который советует ядро, или -1.
@@ -181,6 +182,7 @@ func _trigger(trigger: Variant) -> void:
 		var entry := Tutorial.hint(id).duplicate()
 		# Чем вызвана: подсказка о решении уходит с ответом, о событии — по времени.
 		entry["via"] = via
+		entry["queued_at"] = _time
 		_queue.append(entry)
 	_advance()
 
@@ -202,6 +204,9 @@ func _drop_stale() -> void:
 
 
 func _advance() -> void:
+	# Подсказка о событии, которая прождала в очереди дольше своего показа, устарела.
+	_queue = _queue.filter(func(entry: Dictionary) -> bool:
+		return entry["via"] == "decision" or _time - float(entry.get("queued_at", _time)) < EVENT_SECONDS)
 	if _queue.is_empty():
 		return
 	if not _current.is_empty() and _current_time < min_show:
@@ -239,8 +244,11 @@ func _refresh_suggestion_line() -> void:
 	if scope == "tutorial" and suggested >= 0 and not _client.request.is_empty() \
 			and not _current.is_empty() and _current.get("via") == "decision":
 		var option: Dictionary = _client.request["options"][suggested]
-		text = Texts.fmt("tutorial.suggestion",
-			{"option": _client.labels.option_label(option, _client.request, _client.view)})
+		var label := _client.labels.option_label(option, _client.request, _client.view)
+		# Приказ выбирается на лотке, а система на карте: совет называет и то и другое.
+		if option.has("kind") and String(option.get("command", "")) == "place_order":
+			label = "%s → %s" % [_client.names.order(String(option["kind"])), label]
+		text = Texts.fmt("tutorial.suggestion", {"option": label})
 	_hint_line.text = text
 	_hint_line.visible = not text.is_empty()
 	if _bubble.visible:
@@ -254,8 +262,7 @@ func dismiss() -> void:
 	_has_marker = false
 	queue_redraw()
 	_current_time = min_show
-	if not _queue.is_empty():
-		_show(_queue.pop_front())
+	_advance()
 
 
 ## Пропустить обучение (или выключить подсказки первой партии): больше не показывать.
@@ -309,7 +316,8 @@ func _find_pulse_targets(option: Dictionary) -> void:
 	if suggested < 0:
 		return
 	for button in _hud.mode_bar.find_children("*", "BaseButton", true, false):
-		if int(button.get_meta("option", -1)) == suggested:
+		if int(button.get_meta("option", -1)) == suggested \
+				or String(button.get_meta("order_kind", "-")) == String(option.get("kind", "")):
 			_pulsing.append(button)
 	if String(option.get("command", "")) == "play_combat_card":
 		for tile: CardFace in _hud.combat_hud.hand_buttons():
@@ -332,11 +340,11 @@ func _process(delta: float) -> void:
 	_time += delta
 	if not _current.is_empty():
 		_current_time += delta
-		if _current.get("via") != "decision" and _current.get("id") != "done" \
-				and _current_time > EVENT_SECONDS:
+		var expired: bool = _current.get("via") != "decision" and _current.get("id") != "done" \
+			and _current_time > EVENT_SECONDS
+		if expired or (not _queue.is_empty() and _current_time >= min_show):
 			dismiss()
-		elif not _queue.is_empty() and _current_time >= min_show:
-			_show(_queue.pop_front())
+	if not _current.is_empty():
 		# Справочник и настройки поверх: подсказка ждёт, пока их закроют.
 		var covered := _hud.rules_reference.visible or _hud.settings_panel.visible
 		_bubble.visible = not covered
@@ -381,7 +389,15 @@ func _place() -> void:
 				point = Vector2(rect.end.x + MARGIN + bubble_size.x / 2.0, rect.position.y)
 				below = true
 		"suggest":
-			point.y -= 40.0
+			# Сбоку от цели, чтобы не закрывать её: справа, а если не помещается — слева.
+			var side := point.x + 48.0
+			if side + bubble_size.x > screen.x - MARGIN:
+				side = point.x - 48.0 - bubble_size.x
+			_bubble.position = Vector2(side, clampf(point.y - bubble_size.y / 2.0, 56.0,
+				maxf(56.0, screen.y - bubble_size.y - MARGIN))).round()
+			_bubble.size = bubble_size
+			queue_redraw()
+			return
 		_:
 			point.y -= bubble_size.y / 2.0
 			below = true
@@ -440,7 +456,7 @@ func _draw() -> void:
 	color.a = 0.5 + 0.4 * wave
 	draw_arc(_anchor_point, 22.0 + 6.0 * wave, 0.0, TAU, 40, color, 3.0, true)
 	var bubble_rect := _bubble.get_rect()
-	var from := Vector2(clampf(_anchor_point.x, bubble_rect.position.x + 12.0, bubble_rect.end.x - 12.0),
-		bubble_rect.end.y)
-	if _anchor_point.y > from.y + 24.0:
+	var from := Vector2(clampf(_anchor_point.x, bubble_rect.position.x, bubble_rect.end.x),
+		clampf(_anchor_point.y, bubble_rect.position.y, bubble_rect.end.y))
+	if from.distance_to(_anchor_point) > 30.0:
 		draw_line(from, _anchor_point - (_anchor_point - from).normalized() * 26.0, color, 2.0, true)
