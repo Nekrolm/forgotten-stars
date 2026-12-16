@@ -14,8 +14,22 @@ cargo test --workspace
 echo "== Сборка расширения для Godot"
 cargo build -p stars-godot
 
-echo "== Godot: импорт и дымовой тест"
+# Тест Godot без графики. Ошибка в скрипте GDScript не всегда меняет код выхода,
+# поэтому вывод проверяется на `SCRIPT ERROR`; зависший тест обрывается по времени.
+godot_test() {
+    local output status=0
+    output=$(timeout 180 "$GODOT" --headless --path game --script "$1" 2>&1) || status=$?
+    grep -v '^$' <<<"$output" | grep -v '^Godot Engine\|^Initialize godot-rust' || true
+    if [[ $status -ne 0 ]] || grep -q 'SCRIPT ERROR' <<<"$output"; then
+        echo "FAILED: $1"
+        return 1
+    fi
+}
+
+echo "== Godot: импорт и тесты без графики"
 tools/godot-import.sh
-"$GODOT" --headless --path game --script res://tests/smoke.gd
+godot_test res://tests/smoke.gd
+godot_test res://tests/full_game.gd
+godot_test res://tests/game_scene.gd
 
 echo "== Всё прошло"

@@ -1,0 +1,259 @@
+class_name Models
+extends RefCounted
+## Модели отрядов и построек: заглушки из примитивов или готовые модели glTF.
+##
+## Соглашение (подробно в `docs/client.md`, «Модели и точки привязки»):
+## - модель вида `kind` ищется в `res://assets/models/units/<kind>.glb` (или `.gltf`, `.tscn`)
+##   и в `res://assets/models/structures/<kind>.glb`; если файла нет, строится заглушка;
+## - начало координат модели — центр основания, ось +Y вверх, нос смотрит в −Z, масштаб
+##   в метрах карты (наземный отряд около 0,6, корабль около 1,2);
+## - поверхности, материал которых называется с `faction`, перекрашиваются в цвет фракции,
+##   `glow` — в светящийся цвет фракции, остальные остаются как есть;
+## - точки привязки `Anchor_Top` (над моделью: подписи, значки) и `Anchor_Center` (центр:
+##   попадания, выделение) можно положить в модель; если их нет, берутся из таблицы ниже.
+##
+## Код карты работает только с обёрткой `Unit_<id>` / `Structure_<id>` и её узлами
+## `Model`, `Anchor_Top`, `Anchor_Center`, `Highlight`, поэтому замена заглушки на модель
+## кода не требует.
+
+const UNIT_DIR := "res://assets/models/units/"
+const STRUCTURE_DIR := "res://assets/models/structures/"
+const EXTENSIONS := ["glb", "gltf", "tscn"]
+
+## Заглушки отрядов: части из примитивов. Каждая часть: форма, размер, положение, поворот
+## в градусах, материал (`faction`, `trim`, `glow`). Высота верхней точки — `top`.
+const UNIT_SHAPES := {
+	# Стражи: высокие, угловатые, с «фонарями».
+	"watcher": {"top": 0.6, "parts": [
+		["capsule", Vector3(0.14, 0.5, 0.14), Vector3(0, 0.25, 0), Vector3.ZERO, "faction"],
+		["sphere", Vector3(0.09, 0.09, 0.09), Vector3(0, 0.52, -0.06), Vector3.ZERO, "glow"],
+	]},
+	"plated_guard": {"top": 0.72, "parts": [
+		["box", Vector3(0.36, 0.55, 0.26), Vector3(0, 0.28, 0), Vector3.ZERO, "faction"],
+		["box", Vector3(0.2, 0.16, 0.2), Vector3(0, 0.63, 0), Vector3.ZERO, "trim"],
+		["sphere", Vector3(0.07, 0.07, 0.07), Vector3(0, 0.63, -0.1), Vector3.ZERO, "glow"],
+	]},
+	"siege_ark": {"top": 0.75, "parts": [
+		["box", Vector3(0.6, 0.35, 0.85), Vector3(0, 0.2, 0), Vector3.ZERO, "faction"],
+		["cylinder", Vector3(0.18, 0.3, 0.18), Vector3(0, 0.52, 0.05), Vector3.ZERO, "trim"],
+		["cylinder", Vector3(0.05, 0.5, 0.05), Vector3(0, 0.55, -0.3), Vector3(90, 0, 0), "trim"],
+	]},
+	"lantern_colossus": {"top": 1.25, "parts": [
+		["cylinder", Vector3(0.22, 0.9, 0.22), Vector3(0, 0.45, 0), Vector3.ZERO, "faction"],
+		["box", Vector3(0.6, 0.14, 0.24), Vector3(0, 0.85, 0), Vector3.ZERO, "trim"],
+		["sphere", Vector3(0.17, 0.17, 0.17), Vector3(0, 1.08, 0), Vector3.ZERO, "glow"],
+	]},
+	"lantern_frigate": {"top": 0.4, "parts": [
+		["prism", Vector3(0.36, 0.9, 0.2), Vector3(0, 0.2, 0), Vector3(-90, 0, 0), "faction"],
+		["sphere", Vector3(0.08, 0.08, 0.08), Vector3(0, 0.32, 0.2), Vector3.ZERO, "glow"],
+	]},
+	"beacon_ship": {"top": 0.9, "parts": [
+		["box", Vector3(0.4, 0.25, 1.4), Vector3(0, 0.18, 0), Vector3.ZERO, "faction"],
+		["cylinder", Vector3(0.1, 0.6, 0.1), Vector3(0, 0.55, 0.3), Vector3.ZERO, "trim"],
+		["sphere", Vector3(0.12, 0.12, 0.12), Vector3(0, 0.88, 0.3), Vector3.ZERO, "glow"],
+	]},
+	# Хор: округлые, «живые» формы, кольца-резонаторы.
+	"novice": {"top": 0.45, "parts": [
+		["cone", Vector3(0.18, 0.38, 0.18), Vector3(0, 0.19, 0), Vector3.ZERO, "faction"],
+		["sphere", Vector3(0.1, 0.1, 0.1), Vector3(0, 0.42, 0), Vector3.ZERO, "trim"],
+	]},
+	"blade_cantor": {"top": 0.75, "parts": [
+		["cone", Vector3(0.2, 0.55, 0.2), Vector3(0, 0.28, 0), Vector3.ZERO, "faction"],
+		["box", Vector3(0.04, 0.5, 0.04), Vector3(0.2, 0.4, 0), Vector3(0, 0, 20), "trim"],
+		["sphere", Vector3(0.11, 0.11, 0.11), Vector3(0, 0.64, 0), Vector3.ZERO, "trim"],
+	]},
+	"bone_reaper": {"top": 0.8, "parts": [
+		["capsule", Vector3(0.22, 0.8, 0.22), Vector3(0, 0.3, 0), Vector3(90, 0, 0), "faction"],
+		["torus", Vector3(0.3, 0.06, 0.3), Vector3(0, 0.55, 0), Vector3(90, 0, 0), "trim"],
+		["cone", Vector3(0.06, 0.3, 0.06), Vector3(0, 0.6, -0.3), Vector3(-60, 0, 0), "trim"],
+	]},
+	"rift_voice": {"top": 1.3, "parts": [
+		["cone", Vector3(0.32, 1.0, 0.32), Vector3(0, 0.5, 0), Vector3.ZERO, "faction"],
+		["torus", Vector3(0.42, 0.07, 0.42), Vector3(0, 0.95, 0), Vector3.ZERO, "glow"],
+		["sphere", Vector3(0.14, 0.14, 0.14), Vector3(0, 1.15, 0), Vector3.ZERO, "trim"],
+	]},
+	"herald_corvette": {"top": 0.45, "parts": [
+		["capsule", Vector3(0.16, 0.8, 0.16), Vector3(0, 0.2, 0), Vector3(90, 0, 0), "faction"],
+		["torus", Vector3(0.2, 0.04, 0.2), Vector3(0, 0.2, 0.25), Vector3(90, 0, 0), "glow"],
+	]},
+	"cathedral_cruiser": {"top": 1.0, "parts": [
+		["box", Vector3(0.5, 0.3, 1.5), Vector3(0, 0.2, 0), Vector3.ZERO, "faction"],
+		["cone", Vector3(0.1, 0.6, 0.1), Vector3(0, 0.6, -0.4), Vector3.ZERO, "trim"],
+		["cone", Vector3(0.12, 0.75, 0.12), Vector3(0, 0.65, 0.05), Vector3.ZERO, "trim"],
+		["cone", Vector3(0.1, 0.6, 0.1), Vector3(0, 0.6, 0.5), Vector3.ZERO, "trim"],
+	]},
+	# Вид без своей заглушки: по классу.
+	"_ground": {"top": 0.55, "parts": [
+		["capsule", Vector3(0.18, 0.5, 0.18), Vector3(0, 0.25, 0), Vector3.ZERO, "faction"],
+	]},
+	"_ship": {"top": 0.4, "parts": [
+		["prism", Vector3(0.4, 1.0, 0.22), Vector3(0, 0.2, 0), Vector3(-90, 0, 0), "faction"],
+	]},
+}
+
+const STRUCTURE_SHAPES := {
+	"bastion": {"top": 0.6, "parts": [
+		["cylinder", Vector3(0.28, 0.45, 0.28), Vector3(0, 0.22, 0), Vector3.ZERO, "trim"],
+		["box", Vector3(0.12, 0.14, 0.12), Vector3(0.18, 0.5, 0), Vector3.ZERO, "faction"],
+		["box", Vector3(0.12, 0.14, 0.12), Vector3(-0.18, 0.5, 0), Vector3.ZERO, "faction"],
+		["box", Vector3(0.12, 0.14, 0.12), Vector3(0, 0.5, 0.18), Vector3.ZERO, "faction"],
+		["box", Vector3(0.12, 0.14, 0.12), Vector3(0, 0.5, -0.18), Vector3.ZERO, "faction"],
+	]},
+	"city": {"top": 0.6, "parts": [
+		["box", Vector3(0.18, 0.5, 0.18), Vector3(0, 0.25, 0), Vector3.ZERO, "faction"],
+		["box", Vector3(0.16, 0.32, 0.16), Vector3(0.2, 0.16, 0.08), Vector3.ZERO, "trim"],
+		["box", Vector3(0.14, 0.24, 0.14), Vector3(-0.16, 0.12, -0.12), Vector3.ZERO, "trim"],
+		["sphere", Vector3(0.05, 0.05, 0.05), Vector3(0, 0.54, 0), Vector3.ZERO, "glow"],
+	]},
+	"factory": {"top": 0.65, "parts": [
+		["box", Vector3(0.45, 0.24, 0.3), Vector3(0, 0.12, 0), Vector3.ZERO, "faction"],
+		["cylinder", Vector3(0.06, 0.45, 0.06), Vector3(0.14, 0.4, 0.05), Vector3.ZERO, "trim"],
+		["cylinder", Vector3(0.06, 0.35, 0.06), Vector3(-0.06, 0.35, 0.05), Vector3.ZERO, "trim"],
+	]},
+}
+
+static var _trim: StandardMaterial3D
+
+
+## Обёртка отряда: `Unit_<id>` с моделью, точками привязки и кольцом выделения.
+static func unit(id: int, kind: String, unit_class: String, color: Color) -> Node3D:
+	var fallback := "_ship" if unit_class == "ship" else "_ground"
+	var spec: Dictionary = UNIT_SHAPES.get(kind, UNIT_SHAPES[fallback])
+	return _wrap("Unit_%d" % id, _load_or_build(UNIT_DIR, kind, spec), spec, color, 0.32)
+
+
+## Обёртка постройки: `Structure_<id>`.
+static func structure(id: int, kind: String, color: Color) -> Node3D:
+	var spec: Dictionary = STRUCTURE_SHAPES.get(kind, STRUCTURE_SHAPES["city"])
+	return _wrap("Structure_%d" % id, _load_or_build(STRUCTURE_DIR, kind, spec), spec, color, 0.3)
+
+
+static func _load_or_build(dir: String, kind: String, spec: Dictionary) -> Node3D:
+	for extension: String in EXTENSIONS:
+		var path := "%s%s.%s" % [dir, kind, extension]
+		if ResourceLoader.exists(path):
+			var scene := load(path) as PackedScene
+			if scene != null:
+				return scene.instantiate() as Node3D
+	return _build(spec)
+
+
+static func _build(spec: Dictionary) -> Node3D:
+	var root := Node3D.new()
+	for part: Array in spec["parts"]:
+		var mesh_instance := MeshInstance3D.new()
+		mesh_instance.mesh = _mesh(String(part[0]), part[1])
+		mesh_instance.position = part[2]
+		mesh_instance.rotation_degrees = part[3]
+		var slot := String(part[4])
+		mesh_instance.set_surface_override_material(0, _material(Color.WHITE, 0.3, 0.5, slot))
+		root.add_child(mesh_instance)
+	return root
+
+
+static func _mesh(shape: String, size: Vector3) -> Mesh:
+	match shape:
+		"box":
+			var box := BoxMesh.new()
+			box.size = size
+			return box
+		"sphere":
+			var sphere := SphereMesh.new()
+			sphere.radius = size.x
+			sphere.height = size.y * 2.0
+			sphere.radial_segments = 16
+			sphere.rings = 8
+			return sphere
+		"capsule":
+			var capsule := CapsuleMesh.new()
+			capsule.radius = size.x
+			capsule.height = maxf(size.y, size.x * 2.0)
+			capsule.radial_segments = 12
+			capsule.rings = 4
+			return capsule
+		"cylinder", "cone":
+			var cylinder := CylinderMesh.new()
+			cylinder.bottom_radius = size.x
+			cylinder.top_radius = 0.0 if shape == "cone" else size.x
+			cylinder.height = size.y
+			cylinder.radial_segments = 12
+			return cylinder
+		"prism":
+			var prism := PrismMesh.new()
+			prism.size = size
+			return prism
+		"torus":
+			var torus := TorusMesh.new()
+			torus.outer_radius = size.x
+			torus.inner_radius = maxf(size.x - size.y, 0.01)
+			torus.rings = 16
+			torus.ring_segments = 8
+			return torus
+	return BoxMesh.new()
+
+
+static func _material(color: Color, metallic: float, roughness: float, slot: String) -> StandardMaterial3D:
+	var material := StandardMaterial3D.new()
+	material.resource_name = slot
+	material.albedo_color = color
+	material.metallic = metallic
+	material.roughness = roughness
+	return material
+
+
+## Перекрасить поверхности модели по соглашению об именах материалов.
+static func paint(root: Node, color: Color) -> void:
+	var faction := _material(color, 0.25, 0.55, "faction")
+	if _trim == null:
+		_trim = _material(Color(0.62, 0.6, 0.56), 0.6, 0.45, "trim")
+	var glow := _material(color.lightened(0.5), 0.0, 0.3, "glow")
+	glow.emission_enabled = true
+	glow.emission = color.lightened(0.4)
+	glow.emission_energy_multiplier = 2.5
+	for node in root.find_children("*", "MeshInstance3D", true, false):
+		var mesh_instance := node as MeshInstance3D
+		if mesh_instance.mesh == null:
+			continue
+		for surface in mesh_instance.mesh.get_surface_count():
+			var material := mesh_instance.get_active_material(surface)
+			var slot := material.resource_name if material != null else ""
+			if slot.begins_with("faction"):
+				mesh_instance.set_surface_override_material(surface, faction)
+			elif slot.begins_with("glow"):
+				mesh_instance.set_surface_override_material(surface, glow)
+			elif slot.begins_with("trim") and material is StandardMaterial3D \
+					and material.albedo_color == Color.WHITE:
+				mesh_instance.set_surface_override_material(surface, _trim)
+
+
+static func _wrap(node_name: String, model: Node3D, spec: Dictionary, color: Color,
+		ring_radius: float) -> Node3D:
+	var wrapper := Node3D.new()
+	wrapper.name = node_name
+	model.name = "Model"
+	wrapper.add_child(model)
+	paint(model, color)
+	var top := float(spec.get("top", 0.6))
+	for anchor_name: String in ["Anchor_Top", "Anchor_Center"]:
+		var anchor := Marker3D.new()
+		anchor.name = anchor_name
+		var inner := model.find_child(anchor_name, true, false) as Node3D
+		if inner != null:
+			anchor.position = inner.position
+		else:
+			anchor.position = Vector3(0, top + 0.15 if anchor_name == "Anchor_Top" else top * 0.5, 0)
+		wrapper.add_child(anchor)
+	var ring := MeshInstance3D.new()
+	ring.name = "Highlight"
+	var torus := TorusMesh.new()
+	torus.outer_radius = ring_radius + 0.06
+	torus.inner_radius = ring_radius
+	ring.mesh = torus
+	ring.position.y = 0.02
+	var ring_material := StandardMaterial3D.new()
+	ring_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	ring_material.albedo_color = Color(1.0, 0.85, 0.3)
+	ring.material_override = ring_material
+	ring.visible = false
+	wrapper.add_child(ring)
+	return wrapper
