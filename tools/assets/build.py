@@ -23,7 +23,7 @@ from materials import MATERIALS  # noqa: E402
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 ASSET_ROOT = os.path.join(ROOT, "game", "assets")
 # Модуль фракции → папка; каждый модуль объявляет словарь UNITS или STRUCTURES.
-MODULES = ["wardens", "choir", "remnant", "clans", "structures", "tabletop", "emblems", "arena"]
+MODULES = ["wardens", "choir", "remnant", "clans", "structures", "faction_structures", "tabletop", "emblems", "arena"]
 
 
 def catalogue() -> dict:
