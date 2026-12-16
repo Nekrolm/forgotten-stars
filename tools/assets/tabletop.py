@@ -9,6 +9,7 @@ import os
 
 import numpy as np
 
+import motion
 import symbols
 from kit import Model, cyl, flat, inflate, lathe, poly_circle, prism, rbox, ring, shard, torus, tube, xf
 
@@ -96,18 +97,89 @@ def objective():
     return m
 
 
+# Шторм собран в размере стороны системы на карте (`SectorMap.TILE`): клиент не растягивает.
+STORM_LENGTH = 12.0
+STORM_HEIGHT = 3.1
+
+
 def storm():
-    """Шторм Разлома на границе систем: гряда рваных осколков вдоль оси X, длина 1."""
+    """Шторм Разлома на границе систем: гряда вихрей вдоль оси X. Длина 12 (сторона системы),
+    высота 3,4, глубина около 1,7; начало координат — середина основания. У каждого вихря
+    два слоя, которые крутятся навстречу (`Vortex_<n>`, `Veil_<n>`), между вихрями бьётся
+    жила света `Core`, над грядой ходят осколки `Drift_A`, `Drift_B`. Анимация одна —
+    зацикленная `idle` на 4 с. Материалы свои (`storm*`), игра их не перекрашивает."""
     m = Model("storm")
     rng = np.random.default_rng(11)
-    m.add(flat([(-0.5, 0.05), (-0.2, 0.09), (0.1, 0.04), (0.5, 0.07), (0.5, -0.06), (0.15, -0.09), (-0.2, -0.04), (-0.5, -0.07)], 0.02), "void")
-    for i in range(9):
-        x = -0.44 + i * 0.11
-        h = 0.22 + 0.3 * rng.random()
-        m.add(shard(0.05 + 0.03 * rng.random(), h, 3, 0.3, phase=rng.random() * 120), "storm",
-              at=(x + 0.02 * rng.standard_normal(), 0.01, 0.03 * rng.standard_normal()), rot=(rng.uniform(-14, 14), 0, rng.uniform(-22, 22)), smooth=0)
-    pts = [(-0.48 + 0.12 * i, 0.16 + 0.1 * ((i * 7) % 3) + 0.05 * (i % 2), 0.03 * ((i * 5) % 3 - 1)) for i in range(9)]
-    m.add(tube(pts, 0.012, 4), "glow")
+    half = STORM_LENGTH / 2
+    # Разрыв на земле: рваная тёмная полоса во всю длину и светлая кромка.
+    top, bottom = [], []
+    for i in range(13):
+        x = -half + STORM_LENGTH * i / 12
+        pinch = 0.25 if i in (0, 12) else 1.0
+        top.append((x, (0.3 + 0.2 * rng.random()) * pinch))
+        bottom.append((x, -(0.3 + 0.2 * rng.random()) * pinch))
+    m.add(flat(top + bottom[::-1], 0.04), "void", smooth=0)
+    count = 5
+    step = STORM_LENGTH / count
+    for n in range(count):
+        cx = -half + step * (n + 0.5)
+        height = STORM_HEIGHT * (0.78 + 0.22 * ((n * 7) % 3) / 2)
+        wide = 0.52 + 0.16 * rng.random()
+        turn = 1 if n % 2 == 0 else -1
+
+        def radius(f, wide=wide):
+            # Воронка: узкая у земли, шире кверху, с перехватом на трети высоты.
+            return wide * (0.3 + 0.7 * f ** 1.4) * (1.0 - 0.18 * math.sin(f * math.pi * 3))
+
+        # Внешний слой: три рукава-спирали из осколков, чем выше, тем крупнее.
+        m.begin(f"Vortex_{n}", (cx, 0.0, 0.0))
+        for arm in range(3):
+            points = []
+            for k in range(15):
+                f = k / 14
+                a = turn * (f * 1.5 * math.pi) + 2 * math.pi * arm / 3
+                points.append((cx + radius(f) * math.cos(a), 0.06 + f * (height - 0.1), radius(f) * math.sin(a)))
+            m.add(tube(points, 0.022, 4), "storm_core")
+            for k in range(1, 15, 2):
+                f = k / 14
+                x, y, z = points[k]
+                size = 0.2 + 0.36 * f
+                m.add(shard(size * 0.42, size * 2.0, 3, 0.35, phase=rng.random() * 120), "storm",
+                      at=(x, y - size * 0.7, z), rot=(rng.uniform(-25, 25), math.degrees(-math.atan2(z, x - cx)), turn * 28), smooth=0)
+        m.end()
+        motion.spin(m, f"Vortex_{n}", 1, turns=turn)
+        # Внутренний слой крутится навстречу вдвое быстрее: тёмный стержень и обрывки колец.
+        m.begin(f"Veil_{n}", (cx, 0.0, 0.0))
+        m.add(lathe([(0.0, 0.0), (0.16, 0.3), (0.1, height * 0.45), (0.24, height * 0.8), (0.0, height * 0.97)], 5), "storm_dark",
+              at=(cx, 0.02, 0), smooth=0)
+        for k, f in enumerate((0.3, 0.58, 0.86)):
+            m.add(torus(radius(f) * 0.72, 0.02, 14, 4, arc=150, start=rng.uniform(0, 360)), "storm_core", at=(cx, f * height, 0),
+                  rot=(rng.uniform(-10, 10), 0, rng.uniform(-10, 10)))
+            m.add(torus(radius(f) * 0.72, 0.022, 10, 4, arc=80, start=rng.uniform(0, 360)), "storm", at=(cx, f * height + 0.1, 0))
+        m.end()
+        motion.spin(m, f"Veil_{n}", 1, period=2.0, turns=-turn)
+    # Жила света: ломаная молния сквозь всю гряду, пульсирует.
+    m.begin("Core", (0.0, STORM_HEIGHT * 0.45, 0.0))
+    vein = [(-half + 0.15 + (STORM_LENGTH - 0.3) * i / 24, STORM_HEIGHT * (0.45 + 0.2 * math.sin(i * 2.4) + 0.1 * rng.standard_normal()),
+             0.12 * rng.standard_normal()) for i in range(25)]
+    m.add(tube(vein, 0.03, 4), "storm_core", smooth=0)
+    for i in range(3, 24, 5):
+        x, y, z = vein[i]
+        fork = [(x, y, z), (x + 0.3, y + 0.35 * (-1) ** i, z + 0.2), (x + 0.4, y + 0.8 * (-1) ** i, z - 0.15)]
+        m.add(tube(fork, 0.02, 4), "storm_core", smooth=0)
+    m.end()
+    m.animate("idle", "Core", "scale", [(t, (1.0, 1.0 + v, 1.0 + v * 2)) for t, v in motion.wave(1.0, 0.22)])
+    # Осколки над грядой: два роя ходят вверх-вниз в противофазе.
+    for name, phase in (("Drift_A", 0.0), ("Drift_B", math.pi)):
+        m.begin(name, (0.0, STORM_HEIGHT * 0.6, 0.0))
+        for _ in range(9):
+            size = 0.16 + 0.22 * rng.random()
+            m.add(shard(size * 0.4, size * 2, 3, 0.4, phase=rng.random() * 120), "storm",
+                  at=(rng.uniform(-half + 0.4, half - 0.4), rng.uniform(0.5, STORM_HEIGHT - 0.75), rng.uniform(-0.6, 0.6)),
+                  rot=tuple(rng.uniform(-40, 40, 3)), smooth=0)
+        m.end()
+        motion.bob(m, name, 0.14, phase=phase)
+        motion.sway(m, name, 0, 5.0, phase=phase)
     return m
 
 
