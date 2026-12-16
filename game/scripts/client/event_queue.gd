@@ -16,6 +16,8 @@ signal event_presented(event: Dictionary, duration: float, instant: bool)
 signal view_synced(view: Dictionary)
 ## Очередь опустела.
 signal drained
+## Показ пропущен ([method skip]): долгие анимации (заставка боя, перелёт) обрываются.
+signal skipped
 
 ## Сколько секунд при скорости 1 занимает показ события. Не указанные события идут сразу.
 const DURATIONS := {
@@ -74,6 +76,7 @@ var speed := 1.0
 var _items: Array[Dictionary] = []
 var _wait := 0.0
 var _had_items := false
+var _hold := 0.0
 
 
 ## Положить пачку событий и вид партии после них.
@@ -90,10 +93,25 @@ func is_busy() -> bool:
 ## Показать всё, что осталось, без анимаций.
 func skip() -> void:
 	_wait = 0.0
+	skipped.emit()
 	while not _items.is_empty():
 		_present(_items.pop_front(), true)
 	_had_items = false
 	drained.emit()
+
+
+## Задержать очередь: показ текущего события (или вида партии) займёт не меньше `seconds`
+## (при скорости 1). Зовётся из обработчика события, пока оно показывается: так заставка
+## боя и перелёт камеры успевают пройти до следующего события и решения.
+func hold(seconds: float) -> void:
+	_hold = maxf(_hold, seconds)
+	_wait = maxf(_wait, seconds)
+
+
+## Отпустить задержку: следующее событие показывается сразу (пропуск заставки щелчком).
+func release() -> void:
+	_wait = 0.0
+	_hold = 0.0
 
 
 func _process(delta: float) -> void:
@@ -114,10 +132,11 @@ func _process(delta: float) -> void:
 
 func _present(item: Dictionary, instant: bool) -> float:
 	_had_items = true
+	_hold = 0.0
 	if item.has("view"):
 		view_synced.emit(item["view"])
-		return 0.0
+		return 0.0 if instant else _hold
 	var event: Dictionary = item["event"]
 	var duration: float = DURATIONS.get(String(event.get("event", "")), 0.0)
 	event_presented.emit(event, duration / maxf(speed, 0.01), instant)
-	return 0.0 if instant else duration
+	return 0.0 if instant else maxf(duration, _hold)

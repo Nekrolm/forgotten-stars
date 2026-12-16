@@ -26,6 +26,7 @@ var _preview_serial := 0
 
 func _ready() -> void:
 	Texts.ensure_loaded()
+	Models.set_levels(client.content())
 	map.names = client.names
 	hud.names = client.names
 	hud.content = client.content()
@@ -68,6 +69,7 @@ func _ready() -> void:
 	stage.map_toggled.connect(func(open: bool) -> void:
 		hud.combat_hud.set_map_open(open)
 		hud.refit_bars())
+	stage.intro_changed.connect(hud.combat_hud.set_intro)
 	map.target_clicked.connect(_on_target_clicked)
 	map.target_hovered.connect(_on_target_hovered)
 	map.rig.right_clicked.connect(_cancel)
@@ -103,7 +105,7 @@ func _on_event_presented(event: Dictionary, line: String, duration: float, insta
 	map.present_event(event, duration, instant)
 	stage.present_event(event, duration, instant)
 	hud.add_log(line, event)
-	_present_combat_event(event)
+	_present_combat_event(event, instant)
 	if not instant:
 		EventCues.present(event, map, client, hud)
 
@@ -112,13 +114,16 @@ func _on_event_presented(event: Dictionary, line: String, duration: float, insta
 var _strike_ships := 0
 
 
-func _present_combat_event(event: Dictionary) -> void:
+func _present_combat_event(event: Dictionary, instant := false) -> void:
 	var combat_hud := hud.combat_hud
 	if not combat_hud.is_open():
 		return
 	match String(event.get("event", "")):
 		"combat_card_revealed":
-			combat_hud.reveal_card(int(event["seat"]), String(event["card"]))
+			combat_hud.reveal_card(int(event["seat"]), String(event["card"]), not instant)
+		"combat_card_discarded":
+			if not instant:
+				combat_hud.discard_card(int(event["seat"]), String(event["card"]))
 		"execution_round_started":
 			combat_hud.set_round(int(event["round"]))
 		"combat_decided":
@@ -133,8 +138,11 @@ func _present_combat_event(event: Dictionary) -> void:
 			combat_hud.show_note(tr("ui.strike_done"),
 				Texts.fmt("ui.strike_damage", {"damage": int(event["damage"])}))
 		"retreat_impossible":
-			map.float_text(map.area_center(int(event["area"])),
-				tr("retreat_blocked." + String(event.get("reason", "no_area"))), Color(1.0, 0.6, 0.5), 2.0)
+			var text := tr("retreat_blocked." + String(event.get("reason", "no_area")))
+			if stage.arena != null and stage.is_arena_shown():
+				stage.arena.fx.float_text(Vector3(0, 4.0, -2.0), text, Color(1.0, 0.6, 0.5), 2.0)
+			else:
+				map.float_text(map.area_center(int(event["area"])), text, Color(1.0, 0.6, 0.5), 2.0)
 
 
 func _on_stage_opened(kind: String) -> void:
