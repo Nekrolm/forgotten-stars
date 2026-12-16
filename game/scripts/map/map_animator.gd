@@ -349,7 +349,7 @@ func _appear_drop(item: Dictionary) -> void:
 	if node == null:
 		return
 	var serial := _hold(node)
-	var tween := _tween()
+	var tween := _tween_on(node)
 	tween.tween_method(func(t: float) -> void:
 		if not is_instance_valid(node):
 			return
@@ -425,7 +425,7 @@ func _anim_token_fly_in(event: Dictionary, duration: float) -> void:
 	token.position = start
 	_fx.add_child(token)
 	var control := start.lerp(land, 0.5) + Vector3(0, FLY_ARC, 0)
-	var tween := _tween()
+	var tween := _tween_on(token)
 	tween.tween_method(func(t: float) -> void:
 		if not is_instance_valid(token):
 			return
@@ -530,7 +530,7 @@ func _glide(node: Node3D, points: Array, duration: float, trail: bool) -> void:
 	node.remove_meta("hover_base")
 	var serial := _hold(node)
 	var basis := node.transform.basis
-	var tween := _tween()
+	var tween := _tween_on(node)
 	var last := [0.0]
 	tween.tween_method(func(t: float) -> void:
 		if not is_instance_valid(node):
@@ -594,7 +594,7 @@ func _appear_grow(item: Dictionary) -> void:
 	if node == null:
 		return
 	var serial := _hold(node)
-	var tween := _tween()
+	var tween := _tween_on(node)
 	tween.tween_method(func(t: float) -> void:
 		if not is_instance_valid(node):
 			return
@@ -629,7 +629,7 @@ func _appear_rise(item: Dictionary) -> void:
 	if node == null:
 		return
 	var serial := _hold(node)
-	var tween := _tween()
+	var tween := _tween_on(node)
 	tween.tween_method(func(t: float) -> void:
 		if not is_instance_valid(node):
 			return
@@ -658,7 +658,7 @@ func _anim_destroy(event: Dictionary, duration: float) -> void:
 	_debris(point, _color(seat), 8, duration * 1.2)
 	var serial := _hold(node)
 	var start := node.transform
-	var tween := _tween()
+	var tween := _tween_on(node)
 	tween.tween_method(func(t: float) -> void:
 		if is_instance_valid(node):
 			node.transform = Transform3D(start.basis.scaled(Vector3.ONE * maxf(1.0 - t, 0.03)), start.origin),

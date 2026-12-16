@@ -537,22 +537,24 @@ func show_game_over(result: Dictionary, with_names: Names) -> void:
 		box.add_child(label)
 		emblem.add_child(box)
 	_result_text.text = "%s · %s" % [tr("end_reason." + String(result.get("reason", ""))),
-		Texts.fmt("ui.results_summary", {"rounds": int(view.get("round", 0))})]
+		Texts.fmt("ui.results_summary", {"rounds": int(result.get("round", view.get("round", 0)))})]
 	for child in _standings.get_children():
 		_standings.remove_child(child)
 		child.queue_free()
-	for key: String in ["ui.col_place", "", "ui.col_faction", "ui.objectives", "ui.worlds", "ui.col_units",
+	for key: String in ["", "ui.col_faction", "ui.objectives", "ui.worlds", "ui.col_units",
 			"ui.col_won", "ui.col_lost"]:
 		_standing_cell(tr(key) if not key.is_empty() else "", Color(0.6, 0.65, 0.74), 13)
-	var place := 0
-	for standing: Dictionary in result.get("standings", []):
-		place += 1
+	# Победители сверху, остальные в порядке мест; кто впереди по очкам, решает ядро
+	# (`winners`), клиент сам места не высчитывает.
+	var all: Array = result.get("standings", [])
+	var rows := all.filter(func(row: Dictionary) -> bool: return winners.has(int(row["seat"])))
+	rows.append_array(all.filter(func(row: Dictionary) -> bool: return not winners.has(int(row["seat"]))))
+	for standing: Dictionary in rows:
 		var seat := int(standing["seat"])
 		var faction := _faction_id(seat)
 		var winner := winners.has(seat)
 		var color := CardTile.CHOSEN_COLOR if winner else Color(0.9, 0.92, 0.96)
 		var stats: Dictionary = _stats_by_seat.get(seat, {})
-		_standing_cell(str(place), color)
 		var holder := CenterContainer.new()
 		holder.add_child(FactionMark.make(faction, 20.0))
 		_standings.add_child(holder)
@@ -566,7 +568,9 @@ func show_game_over(result: Dictionary, with_names: Names) -> void:
 		_standing_cell(str(int(stats.get("won", 0))), color)
 		_standing_cell(str(int(stats.get("lost", 0))), color)
 	_game_over.visible = true
+	# По содержимому и ровно по центру экрана: строк в таблице от двух до четырёх.
 	_game_over.reset_size()
+	_game_over.position = ((get_viewport().get_visible_rect().size - _game_over.size) / 2.0).floor()
 
 
 func _faction_id(seat: int) -> String:

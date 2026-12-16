@@ -452,7 +452,7 @@ jolting_ram = "Враг перебрасывает защиту. Отряд: +1 
 
 [ui]
 col_won = "Побед в боях"
-col_lost = "Потери"
+col_lost = "Потеряно отрядов"
 last_round = "Последний раунд"
 settings = "Настройки"
 rules = "Справочник"
@@ -461,7 +461,6 @@ pause_title = "Пауза"
 results_summary = "Раундов сыграно: {rounds}"
 you_are = "Вы — {faction}"
 watch_map = "Посмотреть карту"
-col_place = "Место"
 title = "FORGOTTEN STARS"
 subtitle = "Борьба за сектор за Разломом"
 core_version = "Ядро правил {version}"
