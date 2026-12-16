@@ -81,6 +81,8 @@ var view: Dictionary = {}
 var names: Names
 
 var _board_key := ""
+## Стопки приказов, по которым построены жетоны (JSON вида партии).
+var _orders_key := ""
 var _areas: Dictionary = {}
 var _systems: Dictionary = {}
 var _units: Dictionary = {}
@@ -306,17 +308,28 @@ func show_view(new_view: Dictionary, instant := true) -> void:
 	if key != _board_key:
 		_board_key = key
 		_build_board()
+	var started := Perf.now()
 	_sync_storms()
+	Perf.add("map.storms", started)
+	started = Perf.now()
 	_sync_areas()
+	Perf.add("map.areas", started)
+	started = Perf.now()
 	_sync_orders()
+	Perf.add("map.orders", started)
+	started = Perf.now()
 	_sync_pieces(instant)
+	Perf.add("map.pieces", started)
+	started = Perf.now()
 	if has_focus():
 		_apply_focus()
+	Perf.add("map.focus", started)
 
 
 func _build_board() -> void:
 	for child in _systems_root.get_children():
 		child.free()
+	_orders_key = ""
 	_areas.clear()
 	_systems.clear()
 	_pulses.clear()
@@ -531,10 +544,19 @@ static func world_color(world_id: String) -> Color:
 	return PlanetLook.flat_color(world_id)
 
 
-func _flat(color: Color) -> StandardMaterial3D:
+static func _flat(color: Color) -> StandardMaterial3D:
 	var material := StandardMaterial3D.new()
 	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	material.albedo_color = color
+	return material
+
+
+## Материал метки на границе (шторм, призрак хода шторма): полупрозрачный, двусторонний.
+## Его же рисует прогрев ([Warmup]).
+static func marker_material(color: Color) -> StandardMaterial3D:
+	var material := _flat(color)
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	material.cull_mode = BaseMaterial3D.CULL_DISABLED
 	return material
 
 
@@ -616,8 +638,6 @@ func _sync_orders() -> void:
 	var active: Variant = view.get("active_order")
 	for id: int in _systems:
 		var system_node: Node3D = _systems[id]
-		for child in system_node.get_node("Orders").get_children():
-			child.free()
 		# Система исполняемого приказа отмечена цветом его владельца.
 		var spot := system_node.get_node("OrderSpot") as MeshInstance3D
 		var color := SPOT_COLOR
@@ -625,6 +645,16 @@ func _sync_orders() -> void:
 			color = faction_color(int(active["seat"])).darkened(0.2)
 		(spot.material_override as StandardMaterial3D).albedo_color = color
 		spot.set_meta("color", color)
+	# Стопки перестраиваются, только когда они изменились: вид партии приходит после каждого
+	# события, а новые жетоны и надписи — это новые узлы и материалы для видеокарты.
+	var key := JSON.stringify([view.get("order_stacks", []), active])
+	if key == _orders_key:
+		_refresh_faces()
+		return
+	_orders_key = key
+	for id: int in _systems:
+		for child in (_systems[id] as Node3D).get_node("Orders").get_children():
+			child.free()
 	for stack: Dictionary in view.get("order_stacks", []):
 		var system_node: Node3D = _systems.get(int(stack["system"]))
 		if system_node == null:
@@ -1097,10 +1127,7 @@ func add_border_marker(key: String, border: Dictionary, color: Color, ghost := t
 		node.position = Vector3(x * PITCH, 1.7, (y - 0.5) * PITCH)
 		half = Vector3(TILE / 2, 0, 0)
 	node.mesh = box
-	var material := _flat(Color(color, 0.35 if ghost else 0.6))
-	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	material.cull_mode = BaseMaterial3D.CULL_DISABLED
-	node.material_override = material
+	node.material_override = marker_material(Color(color, 0.35 if ghost else 0.6))
 	add_child(node)
 	_markers[key] = {"node": node, "a": node.position - half, "b": node.position + half}
 

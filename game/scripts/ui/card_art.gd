@@ -18,6 +18,12 @@ var card := ""
 var faction := ""
 var _seed := 0
 
+## Загруженные картинки карт по пути файла: картинка декодируется один раз за партию, а не
+## при каждой новой карточке (рука боя и лавка перестраиваются часто).
+static var _textures: Dictionary = {}
+## Пути, которые грузятся в фоне ([method preload_cards]).
+static var _loading: Dictionary = {}
+
 
 ## Картинка карты: файл художника или узор-заглушка.
 static func make(card_id: String, faction_id: String, art_size: Vector2) -> Control:
@@ -43,7 +49,45 @@ static func make(card_id: String, faction_id: String, art_size: Vector2) -> Cont
 
 ## Файл картинки карты или `null`.
 static func texture_for(card_id: String) -> Texture2D:
-	return Assets.texture("cards/" + card_id)
+	var path := Assets.find("cards/" + card_id, Assets.IMAGE_EXTENSIONS)
+	# Вне проекта (корни тестов) картинки не импортированы и не запоминаются.
+	if not path.begins_with("res://"):
+		return Assets.texture("cards/" + card_id)
+	if _textures.has(path):
+		return _textures[path]
+	var texture: Texture2D
+	if _loading.has(path):
+		# Фоновая загрузка ещё идёт — дождаться её (обычно она уже закончилась).
+		texture = ResourceLoader.load_threaded_get(path) as Texture2D
+		_loading.erase(path)
+	else:
+		texture = load(path) as Texture2D
+	_textures[path] = texture
+	return texture
+
+
+## Начать фоновую загрузку картинок этих карт (в начале партии): к первому показу карты
+## картинка уже готова.
+static func preload_cards(card_ids: Array) -> void:
+	for card_id: String in card_ids:
+		var path := Assets.find("cards/" + card_id, Assets.IMAGE_EXTENSIONS)
+		if not path.begins_with("res://") or _textures.has(path) or _loading.has(path):
+			continue
+		if ResourceLoader.load_threaded_request(path, "Texture2D") == OK:
+			_loading[path] = true
+
+
+## Сколько картинок карт уже в памяти (для тестов).
+static func cached_count() -> int:
+	return _textures.size()
+
+
+## Готова ли картинка карты без ожидания: в памяти или загружена в фоне.
+static func is_ready(card_id: String) -> bool:
+	var path := Assets.find("cards/" + card_id, Assets.IMAGE_EXTENSIONS)
+	if _textures.has(path):
+		return true
+	return _loading.has(path) and ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_LOADED
 
 
 func _draw() -> void:

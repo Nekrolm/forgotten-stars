@@ -27,6 +27,8 @@ var tutor: Tutor
 var _hud_speed := 1.0
 ## Режим, который показывает текущий или последний запрос, или `null`.
 var current_mode: InteractionMode
+## Прогрев отрисовки и картинок карт ([Warmup]).
+var warmup: Warmup
 ## Кто показал запросы каждого вида: имя режима или `panel`. Для тестов.
 var handled: Dictionary = {}
 
@@ -134,6 +136,8 @@ func _start() -> void:
 	if not error.is_empty():
 		hud.show_error(error)
 		return
+	# Шейдеры редких эффектов и картинки карт — до первого боя, а не посреди него.
+	warmup = Warmup.start(map.rig.camera, client.view, client.content())
 	tutor.on_start()
 
 
@@ -185,15 +189,29 @@ func _on_view_changed(view: Dictionary) -> void:
 	# Самый первый вид (в том числе продолжение посреди боя) сначала строит поле.
 	var first := map.view.is_empty()
 	var instant := first or client.queue.instant_now
+	var started := Perf.now()
 	if first:
 		map.show_view(view, true)
 	stage.show_view(view, instant)
+	Perf.add("view.stage", started)
+	started = Perf.now()
 	map.show_view(view, instant)
+	Perf.add("view.map", started)
+	started = Perf.now()
 	animator.after_view(instant)
+	Perf.add("view.animator", started)
+	started = Perf.now()
 	hud.update_view(view, client.names)
+	Perf.add("view.hud", started)
 
 
 func _on_event_presented(event: Dictionary, line: String, duration: float, instant: bool) -> void:
+	var started := Perf.now()
+	_present_event(event, line, duration, instant)
+	Perf.add("event." + String(event.get("event", "")), started)
+
+
+func _present_event(event: Dictionary, line: String, duration: float, instant: bool) -> void:
 	map.present_event(event, duration, instant)
 	stage.present_event(event, duration, instant)
 	animator.present(event, duration, instant)
@@ -261,6 +279,12 @@ func _on_stage_closed() -> void:
 
 
 func _on_decision_requested(request: Dictionary) -> void:
+	var started := Perf.now()
+	_show_decision(request)
+	Perf.add("decision." + String(request.get("decision", "")), started)
+
+
+func _show_decision(request: Dictionary) -> void:
 	hud.update_view(client.view, client.names)
 	var kind := String(request.get("decision", ""))
 	var mode := modes.mode_for(kind)
