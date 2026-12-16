@@ -37,6 +37,8 @@ var view: Dictionary = {}
 var shown_view: Dictionary = {}
 ## Текущий запрос к человеку или пустой словарь.
 var request: Dictionary = {}
+## Можно ли сейчас начать текущий приказ человека заново ([method restart_order]).
+var can_restart_order := false
 var queue: EventQueue
 
 var _bot_wait := 0.0
@@ -110,6 +112,24 @@ func choose(index: int) -> bool:
 	return true
 
 
+## Начать текущий приказ человека заново: ядро отменяет его перемещения и покупки.
+func restart_order() -> bool:
+	if request.is_empty() or not can_restart_order:
+		return false
+	var answer: Dictionary = JSON.parse_string(session.restart_order())
+	if not answer.get("ok", false):
+		failed.emit(Texts.fmt("ui.rejected", {"message": answer.get("error", {}).get("message", "")}))
+		return false
+	request = {}
+	can_restart_order = false
+	decision_closed.emit()
+	_refresh_view()
+	queue.push(answer["events"], view)
+	if autosave:
+		save_to(AUTOSAVE_PATH)
+	return true
+
+
 ## Сделать один ход бота. Возвращает ответ моста как словарь.
 func step_bot() -> Dictionary:
 	var answer: Dictionary = JSON.parse_string(session.step_bot())
@@ -156,6 +176,7 @@ func _process(delta: float) -> void:
 		var pending: Variant = JSON.parse_string(session.request())
 		if pending is Dictionary:
 			request = pending
+			can_restart_order = bool(state.get("can_restart_order", false))
 			decision_requested.emit(request)
 
 

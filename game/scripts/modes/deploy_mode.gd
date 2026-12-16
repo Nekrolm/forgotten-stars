@@ -1,0 +1,196 @@
+extends InteractionMode
+## Развёртывание: покупка отрядов (`deploy_units`), затем постройки (`deploy_structure`).
+##
+## Витрина показывает всё, что ядро перечислило в запросе: отряды или постройки с ценой.
+## Недоступный товар серый, подсказка коротко говорит почему (причину называет ядро).
+## Выбор товара подсвечивает области, куда его можно поставить; щелчок по области
+## покупает. Переключатель тайника виден, только если тайник можно потратить. Остаток
+## предела развёртывания и запасы видны, пока открыта витрина.
+
+var _item := ""
+var _use_cache := false
+var _buttons: Dictionary = {}
+
+
+func mode_name() -> String:
+	return "deploy"
+
+
+func reset() -> void:
+	_item = ""
+	_use_cache = false
+	_buttons.clear()
+
+
+func _structures() -> bool:
+	return String(request.get("decision", "")) == "deploy_structure"
+
+
+func _item_of(option: Dictionary) -> String:
+	match String(option.get("command", "")):
+		"buy_unit":
+			return String(option["unit"])
+		"buy_structure":
+			return String(option["structure"])
+	return ""
+
+
+func _item_name(item: String) -> String:
+	return tr("structure." + item) if _structures() else ctx.names.unit_kind(item)
+
+
+func show() -> void:
+	open_bar()
+	ctx.map.ensure_visible(ctx.map.system_center(int(request["system"])))
+	var player := own_player()
+	var assets: Dictionary = player["assets"]
+	ctx.bar.set_info(Texts.fmt("ui.deploy_info", {
+		"materiel": int(player["materiel"]),
+		"cache": int(assets["cache"]),
+		"forge": int(assets["forge"]),
+	}))
+	var any_cache := options().any(func(option: Dictionary) -> bool: return option.get("cache", false))
+	if not any_cache:
+		_use_cache = false
+	else:
+		var toggle := CheckButton.new()
+		toggle.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+		toggle.text = tr("ui.use_cache")
+		toggle.tooltip_text = tr("ui.use_cache_tip")
+		toggle.button_pressed = _use_cache
+		toggle.pressed.connect(func() -> void: set_cache(not _use_cache))
+		ctx.bar.content().add_child(toggle)
+	_buttons.clear()
+	for offer: Dictionary in request.get("offers", []):
+		var item := String(offer["structure"] if _structures() else offer["unit"])
+		var button := Button.new()
+		button.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+		ModeBar.style_toggle(button)
+		button.custom_minimum_size = Vector2(118, 48)
+		var available := offer.get("unavailable") == null
+		button.disabled = not available
+		button.set_meta("disabled_by_mode", not available)
+		button.set_meta("offer", offer)
+		button.tooltip_text = _offer_tooltip(item, offer)
+		button.pressed.connect(func() -> void: select_item(item))
+		ctx.bar.content().add_child(button)
+		_buttons[item] = button
+	if not _available_items().has(_item):
+		_item = ""
+	var done := command_index("done")
+	if done >= 0:
+		if _structures():
+			add_option_action(done, tr("ui.no_structure"), "")
+		else:
+			add_option_action(done, tr("ui.deploy_done"), tr("ui.deploy_done_tip"))
+	add_restart_action()
+	_refresh()
+
+
+func _offer_tooltip(item: String, offer: Dictionary) -> String:
+	var lines: Array[String] = [_item_name(item)]
+	if not _structures():
+		var needs := Texts.fmt("ui.offer_level", {"level": int(offer["command"])})
+		if offer.get("forge", false):
+			needs += ", " + tr("ui.offer_forge")
+		lines.append(needs)
+	if offer.get("unavailable") != null:
+		lines.append(tr("unavailable." + String(offer["unavailable"])))
+	return "\n".join(lines)
+
+
+func _available_items() -> Array:
+	var result := []
+	for option: Dictionary in options():
+		var item := _item_of(option)
+		if not item.is_empty() and not result.has(item):
+			result.append(item)
+	return result
+
+
+## Варианты покупки выбранного товара с учётом тайника: если с выбранным способом
+## оплаты вариантов нет, годится любой.
+func _item_options(item: String) -> Array:
+	var all := options().filter(func(option: Dictionary) -> bool: return _item_of(option) == item)
+	var preferred := all.filter(func(option: Dictionary) -> bool:
+		return bool(option.get("cache", false)) == _use_cache)
+	return preferred if not preferred.is_empty() else all
+
+
+func _price_text(offer: Dictionary) -> String:
+	var cost := int(offer["cost"])
+	if _use_cache and offer.get("cache_cost") != null:
+		return "%d → %d" % [cost, int(offer["cache_cost"])]
+	return str(cost)
+
+
+func select_item(item: String) -> void:
+	if not is_ready() or not _available_items().has(item):
+		return
+	_item = item
+	_refresh()
+
+
+func set_cache(enabled: bool) -> void:
+	if not is_ready():
+		return
+	_use_cache = enabled
+	_refresh()
+
+
+func _refresh() -> void:
+	for item: String in _buttons:
+		var button := _buttons[item] as Button
+		button.set_pressed_no_signal(item == _item)
+		button.text = "%s\n%s" % [_item_name(item), Texts.fmt("ui.price", {"cost": _price_text(button.get_meta("offer"))})]
+	ctx.map.clear_highlight()
+	if _item.is_empty():
+		return
+	var areas := []
+	for option: Dictionary in _item_options(_item):
+		if not areas.has(int(option["area"])):
+			areas.append(int(option["area"]))
+	ctx.map.highlight({"areas": areas})
+
+
+func pick_area(area: int) -> void:
+	if _item.is_empty():
+		var items := []
+		for option: Dictionary in options():
+			if option.has("area") and int(option["area"]) == area and not items.has(_item_of(option)):
+				items.append(_item_of(option))
+		if items.size() == 1:
+			_item = items[0]
+		else:
+			ctx.bar.set_info(tr("ui.pick_item_first"))
+			return
+	for option: Dictionary in _item_options(_item):
+		if int(option["area"]) == area:
+			submit(find_option(option))
+			return
+
+
+func cancel() -> bool:
+	if _item.is_empty():
+		return false
+	_item = ""
+	_refresh()
+	return true
+
+
+func hover_text(target: Dictionary) -> String:
+	if _item.is_empty() or target.is_empty():
+		return ""
+	var area := int(target.get("area", -1))
+	for option: Dictionary in _item_options(_item):
+		if int(option["area"]) == area:
+			return Texts.fmt("ui.buy_here", {"item": _item_name(_item), "area": ctx.names.area(area)})
+	return ""
+
+
+func targets() -> Array:
+	var result := button_targets()
+	if not _item.is_empty():
+		for option: Dictionary in _item_options(_item):
+			result.append({"type": "area", "id": int(option["area"])})
+	return result

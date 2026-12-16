@@ -13,6 +13,8 @@ extends Node3D
 
 ## Расстояние камеры изменилось: карта прячет или показывает подписи по масштабу.
 signal zoom_changed(distance: float)
+## Щелчок правой кнопкой без поворота камеры: интерфейс отменяет текущий выбор.
+signal right_clicked
 
 @export var min_distance := 3.0
 @export var max_distance := 90.0
@@ -40,6 +42,7 @@ var _dragging_rotate := false
 var _dragging_pan := false
 var _left_down := false
 var _left_moved := 0.0
+var _right_moved := 0.0
 var _last_distance := -1.0
 
 @onready var camera: Camera3D = $Camera
@@ -99,6 +102,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		match button.button_index:
 			MOUSE_BUTTON_RIGHT:
 				_dragging_rotate = button.pressed
+				if button.pressed:
+					_right_moved = 0.0
+				elif _right_moved <= 6.0:
+					right_clicked.emit()
 			MOUSE_BUTTON_MIDDLE:
 				_dragging_pan = button.pressed
 			MOUSE_BUTTON_LEFT:
@@ -114,6 +121,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventMouseMotion:
 		var motion := event as InputEventMouseMotion
 		if _dragging_rotate:
+			_right_moved += motion.relative.length()
 			_yaw -= motion.relative.x * rotate_speed
 			_pitch = clampf(_pitch + motion.relative.y * rotate_speed, min_pitch, max_pitch)
 		elif _dragging_pan or (_left_down and _left_moved > 6.0):

@@ -16,6 +16,7 @@ const MAX_LOG_LINES := 400
 const ROUNDS := 8
 
 @onready var decision_panel: DecisionPanel = %DecisionPanel
+@onready var mode_bar: ModeBar = %ModeBar
 @onready var _round: Label = %RoundLabel
 @onready var _phase: Label = %PhaseLabel
 @onready var _turn: Label = %TurnLabel
@@ -46,7 +47,9 @@ func _ready() -> void:
 		button.pressed.connect(func() -> void: speed_changed.emit(speed))
 		_speeds.add_child(button)
 	%SkipButton.pressed.connect(func() -> void: skip_pressed.emit())
-	%LogButton.pressed.connect(func() -> void: _log_panel.visible = not _log_panel.visible)
+	%LogButton.pressed.connect(func() -> void:
+		_log_panel.visible = not _log_panel.visible
+		_reserve_bar_space())
 	%OverviewButton.pressed.connect(func() -> void: overview_pressed.emit())
 	%MenuButton.pressed.connect(func() -> void: menu_pressed.emit())
 	%ResultMenuButton.pressed.connect(func() -> void: menu_pressed.emit())
@@ -54,6 +57,17 @@ func _ready() -> void:
 	_game_over.visible = false
 	_toast.visible = false
 	_info.text = tr("ui.camera_hint")
+	_reserve_bar_space.call_deferred()
+	get_viewport().size_changed.connect(_reserve_bar_space)
+
+
+## Полоса режима встаёт между своей панелью и журналом.
+func _reserve_bar_space() -> void:
+	var player_panel := %PlayerPanel as Control
+	mode_bar.reserve_left = player_panel.get_rect().end.x + 12.0
+	var screen := get_viewport().get_visible_rect().size.x
+	mode_bar.reserve_right = screen - _log_panel.get_rect().position.x + 12.0 if _log_panel.visible else 12.0
+	mode_bar.refit()
 
 
 ## Обновить по виду партии.
@@ -78,11 +92,11 @@ func update_view(view: Dictionary, names: Names) -> void:
 		_turn.text = tr("ui.your_move")
 	else:
 		_turn.text = Texts.fmt("ui.waiting_for", {"who": ", ".join(waiting)})
-	_update_player(view["players"][human], names, human, String(view["phase"]) == "planning")
+	_update_player(view["players"][human], names, human)
 
 
-## Свои запасы. Приказы по видам нужны только в планировании; в другое время хватает числа.
-func _update_player(player: Dictionary, names: Names, human: int, planning: bool) -> void:
+## Свои запасы. Приказы по видам показывает лоток приказов в планировании, здесь только число.
+func _update_player(player: Dictionary, names: Names, human: int) -> void:
 	_faction.text = names.faction(human)
 	_faction.modulate = SectorMap.FACTION_COLORS.get(String(player["faction"]), Color.WHITE).lightened(0.35)
 	for child in _stats.get_children():
@@ -100,10 +114,6 @@ func _update_player(player: Dictionary, names: Names, human: int, planning: bool
 	for row: Array in rows:
 		_add_stat(String(row[0]), str(row[1]))
 	_add_stat(tr("ui.orders_in_hand"), str(int(player["orders_in_hand"])))
-	var orders: Variant = player.get("own_orders_in_hand")
-	if planning and orders is Dictionary:
-		for kind: String in orders:
-			_add_stat("    " + tr("order." + kind), str(int(orders[kind])))
 
 
 func _add_stat(title: String, value: String) -> void:

@@ -18,6 +18,11 @@ extends Node3D
 signal area_hovered(area: int)
 ## Щелчок по области.
 signal area_clicked(area: int)
+## Щелчок по тому, что под мышью: `{"type": "unit"|"stack"|"marker"|"area", "id", "area"}`.
+## `area` — область под мышью или -1. Режимы взаимодействия слушают этот сигнал.
+signal target_clicked(target: Dictionary)
+## Мышь навелась на другой объект (пустой словарь — ни на что).
+signal target_hovered(target: Dictionary)
 
 ## Сторона системы и зазор между системами, метры карты.
 const TILE := 12.0
@@ -38,6 +43,19 @@ const NEUTRAL_COLOR := Color(0.6, 0.6, 0.6)
 const PIECE_SCALE := 2.0
 const HIGHLIGHT_COLOR := Color(1.0, 0.85, 0.3)
 const PULSE_COLOR := Color(1.0, 0.35, 0.2)
+## Стили подсветки: доступный выбор, выбранное, опасность (станет спорной, цель удара),
+## источник (откуда).
+const STYLE_COLORS := {
+	"option": Color(1.0, 0.85, 0.3),
+	"selected": Color(0.35, 0.95, 1.0),
+	"danger": Color(1.0, 0.32, 0.25),
+	"source": Color(0.55, 0.75, 1.0),
+}
+## Насколько далеко от фигуры, стопки или метки (в пикселях) щелчок ещё попадает в неё.
+const PICK_RADIUS_UNIT := 18.0
+const PICK_RADIUS_STACK := 22.0
+const PICK_RADIUS_MARKER := 14.0
+const SPOT_COLOR := Color(0.25, 0.27, 0.33)
 
 var view: Dictionary = {}
 var names: Names
@@ -48,7 +66,14 @@ var _systems: Dictionary = {}
 var _units: Dictionary = {}
 var _structures: Dictionary = {}
 var _highlighted: Array = []
+var _glows: Array = []
 var _pulses: Array = []
+## Системы, где лицо своего верхнего приказа показано постоянно (иначе — при наведении).
+var _face_systems: Array = []
+var _hover: Dictionary = {}
+## Метки режимов: ключ → `{"node", "a", "b"}`, отрезок для попадания мышью.
+var _markers: Dictionary = {}
+var _arrows: Array = []
 var _storm_material: StandardMaterial3D
 var _time := 0.0
 
@@ -189,8 +214,18 @@ func _build_centre(system_node: Node3D) -> void:
 	mesh.height = 0.06
 	disc.mesh = mesh
 	disc.position.y = 0.04
-	disc.material_override = _flat(Color(0.25, 0.27, 0.33))
+	disc.material_override = _flat(SPOT_COLOR)
 	system_node.add_child(disc)
+	var ring := MeshInstance3D.new()
+	ring.name = "StackRing"
+	var torus := TorusMesh.new()
+	torus.inner_radius = 1.0
+	torus.outer_radius = 1.2
+	ring.mesh = torus
+	ring.position.y = 0.1
+	ring.material_override = _flat(HIGHLIGHT_COLOR)
+	ring.visible = false
+	system_node.add_child(ring)
 	var orders := Node3D.new()
 	orders.name = "Orders"
 	system_node.add_child(orders)
@@ -241,9 +276,8 @@ func _build_area(area: Dictionary) -> void:
 	shape.shape = box
 	shape.position.y = 1.2
 	pick.add_child(shape)
-	pick.input_event.connect(_on_area_input.bind(id))
-	pick.mouse_entered.connect(func() -> void: area_hovered.emit(id))
-	pick.mouse_exited.connect(func() -> void: area_hovered.emit(-1))
+	pick.set_meta("area", id)
+	pick.input_ray_pickable = false
 	node.add_child(pick)
 
 	if world:
@@ -396,9 +430,18 @@ func _sync_areas() -> void:
 
 
 func _sync_orders() -> void:
-	for system_node: Node3D in _systems.values():
+	var active: Variant = view.get("active_order")
+	for id: int in _systems:
+		var system_node: Node3D = _systems[id]
 		for child in system_node.get_node("Orders").get_children():
 			child.free()
+		# Система исполняемого приказа отмечена цветом его владельца.
+		var spot := system_node.get_node("OrderSpot") as MeshInstance3D
+		var color := SPOT_COLOR
+		if active is Dictionary and int(active["system"]) == id:
+			color = faction_color(int(active["seat"])).darkened(0.2)
+		(spot.material_override as StandardMaterial3D).albedo_color = color
+		spot.set_meta("color", color)
 	for stack: Dictionary in view.get("order_stacks", []):
 		var system_node: Node3D = _systems.get(int(stack["system"]))
 		if system_node == null:
@@ -427,10 +470,13 @@ func _sync_orders() -> void:
 				label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 				label.fixed_size = true
 				label.pixel_size = 0.00045
-				label.font_size = 30
-				label.outline_size = 10
+				label.font_size = 28
+				label.outline_size = 12
+				label.modulate = HIGHLIGHT_COLOR
 				label.no_depth_test = true
-				label.position.y = 0.5
+				label.position.y = 0.7
+				label.visible = _face_systems.has(int(stack["system"])) \
+					or (_hover.get("type") == "stack" and int(_hover["id"]) == int(stack["system"]))
 				disc.add_child(label)
 
 
@@ -538,21 +584,38 @@ func system_node(id: int) -> Node3D:
 	return _systems.get(id)
 
 
-# --- Подсветка и показ событий -------------------------------------------------------------
+# --- Подсветка, метки и показ событий ------------------------------------------------------
 
-## Подсветить системы, области и отряды: `{"systems": [], "areas": [], "units": []}`.
-func highlight(refs: Dictionary) -> void:
+## Подсветить системы, области, отряды и стопки приказов, сняв прежнюю подсветку:
+## `{"systems": [], "areas": [], "units": [], "stacks": []}`. Стиль — ключ `STYLE_COLORS`.
+func highlight(refs: Dictionary, style := "option") -> void:
 	clear_highlight()
+	add_highlight(refs, style)
+
+
+## Добавить подсветку к уже показанной. Область, подсвеченная дважды, берёт последний стиль.
+func add_highlight(refs: Dictionary, style := "option") -> void:
+	var color: Color = STYLE_COLORS.get(style, HIGHLIGHT_COLOR)
 	for system: int in refs.get("systems", []):
 		for info: Dictionary in view["board"]["areas"]:
 			if int(info["system"]) == system:
-				_show_highlight(_areas.get(int(info["id"])), HIGHLIGHT_COLOR)
+				_show_highlight(_areas.get(int(info["id"])), color)
 	for area: int in refs.get("areas", []):
-		_show_highlight(_areas.get(area), HIGHLIGHT_COLOR)
+		_show_highlight(_areas.get(area), color)
 	for unit: int in refs.get("units", []):
 		var node: Node3D = _units.get(unit)
 		if node != null:
-			var ring := node.get_node("Highlight") as Node3D
+			var ring := node.get_node("Highlight") as MeshInstance3D
+			var material := ring.material_override as StandardMaterial3D
+			if material != null:
+				material.albedo_color = color
+			ring.visible = true
+			_highlighted.append(ring)
+	for system: int in refs.get("stacks", []):
+		var node: Node3D = _systems.get(system)
+		if node != null:
+			var ring := node.get_node("StackRing") as MeshInstance3D
+			(ring.material_override as StandardMaterial3D).albedo_color = color
 			ring.visible = true
 			_highlighted.append(ring)
 
@@ -562,16 +625,135 @@ func clear_highlight() -> void:
 		if is_instance_valid(node):
 			node.visible = false
 	_highlighted.clear()
+	_glows.clear()
 
 
 func _show_highlight(area_node_value: Node3D, color: Color) -> Node3D:
 	if area_node_value == null:
 		return null
 	var glow := area_node_value.get_node("Highlight") as MeshInstance3D
-	(glow.material_override as StandardMaterial3D).albedo_color = Color(color, 0.28)
+	(glow.material_override as StandardMaterial3D).albedo_color = Color(color, 0.3)
 	glow.visible = true
 	_highlighted.append(glow)
+	if not _glows.has(glow):
+		_glows.append(glow)
 	return glow
+
+
+## Показывать лица своих верхних приказов в этих системах постоянно. В остальных
+## системах лицо видно, пока мышь над стопкой.
+func show_faces(systems: Array) -> void:
+	_face_systems = systems.duplicate()
+	_refresh_faces()
+
+
+func _refresh_faces() -> void:
+	for id: int in _systems:
+		var hovered: bool = _hover.get("type") == "stack" and int(_hover["id"]) == id
+		for token in (_systems[id] as Node3D).get_node("Orders").get_children():
+			var face := token.get_node_or_null("Face") as Label3D
+			if face != null:
+				face.visible = _face_systems.has(id) or hovered
+
+
+## Метка на границе систем (например, куда встанет шторм). По метке можно щёлкнуть:
+## придёт `target_clicked` с `{"type": "marker", "id": key}`.
+func add_border_marker(key: String, border: Dictionary, color: Color, ghost := true) -> void:
+	var line := String(border["line"])
+	var x := float(border["x"])
+	var y := float(border["y"])
+	var node := MeshInstance3D.new()
+	node.name = "Marker_" + key.validate_node_name()
+	var box := BoxMesh.new()
+	var half := Vector3.ZERO
+	if line == "vertical":
+		box.size = Vector3(0.7, 3.4, TILE * 0.96)
+		node.position = Vector3((x - 0.5) * PITCH, 1.7, y * PITCH)
+		half = Vector3(0, 0, TILE / 2)
+	else:
+		box.size = Vector3(TILE * 0.96, 3.4, 0.7)
+		node.position = Vector3(x * PITCH, 1.7, (y - 0.5) * PITCH)
+		half = Vector3(TILE / 2, 0, 0)
+	node.mesh = box
+	var material := _flat(Color(color, 0.35 if ghost else 0.6))
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	node.material_override = material
+	add_child(node)
+	_markers[key] = {"node": node, "a": node.position - half, "b": node.position + half}
+
+
+func clear_markers() -> void:
+	for marker: Dictionary in _markers.values():
+		(marker["node"] as Node3D).queue_free()
+	_markers.clear()
+
+
+## Стрелки предпросмотра перемещения: пары `[откуда, куда]` в координатах карты.
+func set_arrows(pairs: Array, color: Color) -> void:
+	clear_arrows()
+	for pair: Array in pairs:
+		var from: Vector3 = pair[0] + Vector3(0, 1.4, 0)
+		var to: Vector3 = pair[1] + Vector3(0, 1.4, 0)
+		var length := from.distance_to(to)
+		if length < 0.3:
+			continue
+		var arrow := MeshInstance3D.new()
+		arrow.name = "Arrow"
+		var box := BoxMesh.new()
+		box.size = Vector3(0.18, 0.18, length - 0.4)
+		arrow.mesh = box
+		arrow.material_override = _flat(color)
+		add_child(arrow)
+		arrow.look_at_from_position((from + to) / 2.0, to, Vector3.UP)
+		var head := MeshInstance3D.new()
+		var cone := CylinderMesh.new()
+		cone.top_radius = 0.0
+		cone.bottom_radius = 0.4
+		cone.height = 0.8
+		head.mesh = cone
+		head.material_override = arrow.material_override
+		head.position = Vector3(0, 0, -length / 2.0 + 0.2)
+		head.rotation_degrees.x = -90.0
+		arrow.add_child(head)
+		_arrows.append(arrow)
+
+
+func clear_arrows() -> void:
+	for arrow: Node3D in _arrows:
+		if is_instance_valid(arrow):
+			arrow.queue_free()
+	_arrows.clear()
+
+
+## Всплывающая надпись над точкой: что получено или куда ушло. Тает за `duration` секунд.
+func float_text(point: Vector3, text: String, color: Color, duration := 1.4) -> void:
+	var label := Label3D.new()
+	label.text = text
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	label.fixed_size = true
+	label.pixel_size = 0.0005
+	label.font_size = 34
+	label.outline_size = 12
+	label.no_depth_test = true
+	label.modulate = color
+	label.position = point + Vector3(0, 2.5, 0)
+	add_child(label)
+	var tween := label.create_tween()
+	tween.set_parallel(true)
+	tween.tween_property(label, "position:y", label.position.y + 2.0, duration)
+	tween.tween_property(label, "modulate:a", 0.0, duration).set_delay(duration * 0.4)
+	tween.chain().tween_callback(label.queue_free)
+
+
+## Навести камеру на точку, только если её сейчас не видно: камера не прыгает зря.
+func ensure_visible(point: Vector3) -> void:
+	var camera := rig.camera
+	if camera == null or not camera.is_inside_tree():
+		return
+	var rect := get_viewport().get_visible_rect().grow(-80.0)
+	if camera.is_position_behind(point) or not rect.has_point(camera.unproject_position(point)):
+		rig.focus(point)
 
 
 ## Показать событие: вспышка там, где оно случилось, и переезд отряда. Состояние карты
@@ -628,6 +810,11 @@ func _process(delta: float) -> void:
 	_time += delta
 	if _storm_material != null:
 		_storm_material.albedo_color.a = 0.22 + 0.08 * sin(_time * 2.0)
+	# Подсветка выбора дышит, чтобы её было видно на тёмных плитах.
+	var alpha := 0.26 + 0.12 * sin(_time * 4.0)
+	for glow: MeshInstance3D in _glows:
+		if is_instance_valid(glow):
+			(glow.material_override as StandardMaterial3D).albedo_color.a = alpha
 	for pulse: Array in _pulses.duplicate():
 		pulse[1] -= delta
 		if pulse[1] <= 0.0:
@@ -636,7 +823,7 @@ func _process(delta: float) -> void:
 			if not is_instance_valid(node):
 				continue
 			if node.name == "OrderSpot":
-				(node.material_override as StandardMaterial3D).albedo_color = Color(0.25, 0.27, 0.33)
+				(node.material_override as StandardMaterial3D).albedo_color = node.get_meta("color", SPOT_COLOR)
 			elif not _highlighted.has(node):
 				node.visible = false
 
@@ -650,11 +837,90 @@ func _on_zoom_changed(distance: float) -> void:
 			summary.visible = show
 
 
-func _on_area_input(_camera: Node, event: InputEvent, _position: Vector3, _normal: Vector3,
-		_shape: int, area: int) -> void:
-	if not (event is InputEventMouseButton) or event.button_index != MOUSE_BUTTON_LEFT:
+# --- Мышь ----------------------------------------------------------------------------------
+
+func _unhandled_input(event: InputEvent) -> void:
+	if view.is_empty():
 		return
-	if event.pressed and event.double_click:
-		rig.focus(area_center(area), 12.0)
-	elif not event.pressed and not rig.is_dragging():
-		area_clicked.emit(area)
+	if event is InputEventMouseMotion:
+		var target := target_at((event as InputEventMouseMotion).position)
+		if target != _hover:
+			var old_area := int(_hover.get("area", -1))
+			_hover = target
+			_refresh_faces()
+			target_hovered.emit(target)
+			if int(target.get("area", -1)) != old_area:
+				area_hovered.emit(int(target.get("area", -1)))
+		return
+	if not (event is InputEventMouseButton):
+		return
+	var button := event as InputEventMouseButton
+	if button.button_index != MOUSE_BUTTON_LEFT:
+		return
+	if button.pressed and button.double_click:
+		var area := int(target_at(button.position).get("area", -1))
+		if area >= 0:
+			rig.focus(area_center(area), 12.0)
+	elif not button.pressed and not rig.is_dragging():
+		var target := target_at(button.position)
+		if target.is_empty():
+			return
+		target_clicked.emit(target)
+		if target["type"] == "area":
+			area_clicked.emit(int(target["id"]))
+
+
+## Что под точкой экрана: метка, фигура, стопка приказов или область (по порядку).
+func target_at(point: Vector2) -> Dictionary:
+	var camera := rig.camera
+	var area := _area_at(point)
+	var best := {}
+	var best_distance := INF
+	for key: String in _markers:
+		var marker: Dictionary = _markers[key]
+		if camera.is_position_behind(marker["a"]) or camera.is_position_behind(marker["b"]):
+			continue
+		var a := camera.unproject_position(marker["a"])
+		var b := camera.unproject_position(marker["b"])
+		var distance := point.distance_to(Geometry2D.get_closest_point_to_segment(point, a, b))
+		if distance < PICK_RADIUS_MARKER and distance < best_distance:
+			best = {"type": "marker", "id": key, "area": area}
+			best_distance = distance
+	if not best.is_empty():
+		return best
+	for id: int in _units:
+		var node: Node3D = _units[id]
+		var anchor := node.get_node_or_null("Anchor_Center") as Node3D
+		var at := anchor.global_position if anchor != null else node.global_position
+		if camera.is_position_behind(at):
+			continue
+		var distance := point.distance_to(camera.unproject_position(at))
+		if distance < PICK_RADIUS_UNIT and distance < best_distance:
+			best = {"type": "unit", "id": id, "area": int(node.get_meta("area", area))}
+			best_distance = distance
+	for id: int in _systems:
+		var at := system_center(id) + Vector3(0, 0.3, 0)
+		if camera.is_position_behind(at):
+			continue
+		var distance := point.distance_to(camera.unproject_position(at))
+		if distance < PICK_RADIUS_STACK and distance < best_distance:
+			best = {"type": "stack", "id": id, "area": area}
+			best_distance = distance
+	if not best.is_empty():
+		return best
+	if area >= 0:
+		return {"type": "area", "id": area, "area": area}
+	return {}
+
+
+func _area_at(point: Vector2) -> int:
+	var camera := rig.camera
+	var from := camera.project_ray_origin(point)
+	var query := PhysicsRayQueryParameters3D.create(from, from + camera.project_ray_normal(point) * 1000.0)
+	query.collide_with_areas = true
+	query.collide_with_bodies = false
+	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	if hit.is_empty():
+		return -1
+	var collider := hit["collider"] as Node
+	return int(collider.get_meta("area", -1)) if collider != null else -1
