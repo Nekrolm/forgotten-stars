@@ -3,7 +3,8 @@
 //! После каждой команды проверяются инварианты ядра (`stars_core::invariants`). Каждая
 //! партия обязана закончиться итогом с победителем не позже восьмого раунда.
 //!
-//! В обычных проверках это дымовой тест: каждый из трёх составов ботов играет по 20 партий.
+//! В обычных проверках это дымовой тест: каждый из трёх составов ботов играет по 20 партий,
+//! партии на троих и четверых — по две на состав и способ подготовки.
 //! Массовые симуляции, баланс и настройка ботов отложены до поздних этапов. Число партий
 //! задаёт переменная `STARS_MASS_GAMES`; тяжёлый прогон на десятки тысяч партий запускается
 //! отдельно и вручную: `cargo test -p stars-ai --release -- --ignored`.
@@ -45,11 +46,28 @@ fn play_pair(
     factions: [&str; 2],
     totals: &mut Totals,
 ) -> GameResult {
-    let config = GameConfig::new(seed, "duel", &factions);
-    let controllers = (0..2u8)
-        .map(|seat| Controller::Agent(bots[usize::from(seat)].create(seed, seat)))
+    play_config(
+        content,
+        GameConfig::new(seed, "duel", &factions),
+        &bots,
+        totals,
+    )
+}
+
+fn play_config(
+    content: &Arc<Content>,
+    config: GameConfig,
+    bots: &[BotKind],
+    totals: &mut Totals,
+) -> GameResult {
+    let seed = config.seed;
+    let controllers = (0..bots.len())
+        .map(|seat| {
+            let seat = u8::try_from(seat).expect("few seats");
+            Controller::Agent(bots[usize::from(seat)].create(seed, seat))
+        })
         .collect();
-    let mut session = Session::start(content.clone(), config, controllers).expect("duel starts");
+    let mut session = Session::start(content.clone(), config, controllers).expect("game starts");
     let mut commands = 0;
     loop {
         if let Err(errors) = invariants::check(session.game()) {
@@ -160,6 +178,42 @@ fn every_pairing_with_the_new_factions_finishes() {
         }
     }
     assert_eq!(totals.games, 10);
+}
+
+/// Партии на троих и четверых, по готовым раскладкам и с полной подготовкой: по нескольку
+/// партий на каждый состав. Полные прогоны — через `stars batch --players N --check`.
+#[test]
+fn three_and_four_player_games_finish() {
+    use stars_core::SetupMode;
+    let content = Arc::new(Content::builtin().expect("builtin content"));
+    let mut totals = Totals::default();
+    let tables: [&[&str]; 4] = [
+        &["wardens", "choir", "remnant"],
+        &["clans", "remnant", "choir"],
+        &["wardens", "choir", "remnant", "clans"],
+        &["remnant", "clans", "wardens", "choir"],
+    ];
+    for factions in tables {
+        for mode in [SetupMode::Preset, SetupMode::Full] {
+            for seed in 0..2 {
+                let config = GameConfig {
+                    mode,
+                    ..GameConfig::preset(seed, factions)
+                };
+                let bots: Vec<BotKind> = (0..factions.len())
+                    .map(|seat| {
+                        if (seat + seed as usize) % 2 == 0 {
+                            BotKind::Aggressive
+                        } else {
+                            BotKind::Random
+                        }
+                    })
+                    .collect();
+                play_config(&content, config, &bots, &mut totals);
+            }
+        }
+    }
+    assert_eq!(totals.games, 16);
 }
 
 #[test]

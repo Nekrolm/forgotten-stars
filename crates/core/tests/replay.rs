@@ -12,6 +12,11 @@
 //! (бои с картами, переброс и потеря кубиков, жертва отряда, удары, замыслы, в том числе
 //! перекладка приказа и налёт). Перезапись:
 //! `cargo run -p stars-cli -- play --seed 85 --bots aggressive --factions remnant,clans --quiet --save crates/core/tests/data/golden-remnant-clans.json`
+//!
+//! Третий эталон, `tests/data/golden-four-full.json`, — партия четверых с полной процедурой
+//! подготовки (раздача и выкладка систем, стартовые силы, цели и штормы игроками), боями
+//! и выбыванием одного из игроков. Перезапись:
+//! `cargo run -p stars-cli -- play --seed 4 --bots aggressive --players 4 --setup full --quiet --save crates/core/tests/data/golden-four-full.json`
 
 use std::sync::Arc;
 
@@ -25,6 +30,7 @@ use stars_core::{Command, GameConfig, Pending};
 
 const GOLDEN: &str = include_str!("data/golden-duel.json");
 const GOLDEN_NEW_FACTIONS: &str = include_str!("data/golden-remnant-clans.json");
+const GOLDEN_FOUR_FULL: &str = include_str!("data/golden-four-full.json");
 
 fn content() -> Arc<Content> {
     Arc::new(Content::builtin().expect("builtin content"))
@@ -54,6 +60,21 @@ fn golden_replay_of_the_new_factions_reaches_the_recorded_state() {
     let result = game.result().expect("the recorded game is over");
     assert_eq!(result.winners, [Seat(1)]);
     assert_eq!(result.reason, EndReason::RoundLimit);
+}
+
+#[test]
+fn golden_replay_of_a_four_player_full_setup_reaches_the_recorded_state() {
+    let save: SaveGame = serde_json::from_str(GOLDEN_FOUR_FULL).expect("golden save parses");
+    assert_eq!(save.config.factions.len(), 4);
+    assert_eq!(save.config.mode, stars_core::SetupMode::Full);
+    let game = replay(content(), &save).unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(game.pending(), Pending::GameOver);
+    let result = game.result().expect("the recorded game is over");
+    assert_eq!(result.winners, [Seat(2)]);
+    assert_eq!(result.reason, EndReason::RoundLimit);
+    assert!(result.standings[0].eliminated);
+    assert_eq!(game.state().board().systems().len(), 12);
+    assert_eq!(game.state().board().storms().len(), 4);
 }
 
 #[test]

@@ -1,7 +1,7 @@
 //! Читаемые строки журнала событий для консоли.
 
 use stars_core::board::{AreaId, Board, Border, SystemId};
-use stars_core::event::EventKind;
+use stars_core::event::{EventKind, PlacementSource};
 use stars_core::player::Seat;
 use stars_core::session::Session;
 
@@ -32,6 +32,49 @@ pub fn event(board: &Board, session: &Session, kind: &EventKind) -> Option<Strin
         EventKind::GameStarted { first_player } => {
             format!("game starts, {} goes first", who(*first_player))
         }
+        EventKind::SystemsDealt { seat, tiles } => {
+            format!("{} receives systems {}", who(*seat), tiles.join(", "))
+        }
+        EventKind::SystemPlaced {
+            seat,
+            tile,
+            side,
+            rotation,
+            x,
+            y,
+            ..
+        } => format!(
+            "{} places {tile} side {side:?} turned {rotation} at ({x},{y})",
+            who(*seat)
+        ),
+        EventKind::StructurePlaced {
+            seat, kind, area, ..
+        } => format!("{} sets up a {kind:?} on {}", who(*seat), at(*area)),
+        EventKind::ObjectivePlaced { seat, owner, area } => format!(
+            "{} puts an objective of {} on {}",
+            who(*seat),
+            who(*owner),
+            at(*area)
+        ),
+        EventKind::ForcesReturned {
+            seat,
+            units,
+            structures,
+        } => format!(
+            "{} returns {} units and {} structures that do not fit",
+            who(*seat),
+            units.len(),
+            structures.len()
+        ),
+        EventKind::ObjectivesReturned { seat, owner, count } => format!(
+            "{} cannot place {count} objectives of {}",
+            who(*seat),
+            who(*owner)
+        ),
+        EventKind::StormPlaced { seat, border: b } => {
+            format!("{} places a storm at {}", who(*seat), border(*b))
+        }
+        EventKind::SetupFinished => "setup finished".to_owned(),
         EventKind::RoundStarted { round } => format!("\n=== round {round}"),
         EventKind::PhaseStarted { phase } => format!("--- {phase:?}"),
         EventKind::OrderPlaced { seat, system: s } => {
@@ -216,6 +259,13 @@ pub fn event(board: &Board, session: &Session, kind: &EventKind) -> Option<Strin
             upgrade,
             materiel,
         } => format!("{} buys {} for {materiel}", who(*seat), upgrade.0),
+        EventKind::UnitPlaced {
+            seat,
+            kind,
+            area,
+            source: PlacementSource::Setup,
+            ..
+        } => format!("{} sets up a {kind} on {}", who(*seat), at(*area)),
         EventKind::UnitPlaced {
             seat, kind, area, ..
         } => format!("{} places a free {kind} on {}", who(*seat), at(*area)),

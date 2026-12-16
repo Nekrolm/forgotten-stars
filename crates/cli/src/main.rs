@@ -9,7 +9,6 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use stars_ai::BotKind;
-use stars_core::GameConfig;
 use stars_core::content::Content;
 use stars_core::dice::{DicePool, DieSpec};
 use stars_core::event::EventKind;
@@ -18,21 +17,25 @@ use stars_core::player::Seat;
 use stars_core::rng::Rng;
 use stars_core::session::{Controller, Progress, SaveGame, Session, replay};
 use stars_core::victory::{EndReason, GameResult};
+use stars_core::{GameConfig, SetupMode};
 
 const USAGE: &str = "\
 usage:
   stars version
   stars roll <seed> <count>
-  stars play [--seed N] [--bots A,B] [--factions A,B] [--save FILE] [--quiet]
-  stars batch [--games N] [--seed N] [--bots A,B] [--factions A,B] [--check]
+  stars play [--seed N] [--players N] [--bots A,B,..] [--factions A,B,..] [--setup preset|full]
+             [--save FILE] [--quiet]
+  stars batch [--games N] [--seed N] [--players N] [--bots A,B,..] [--factions A,B,..]
+              [--setup preset|full] [--check]
   stars replay FILE
 
-bots: random (default) or aggressive
-factions: any two of wardens, choir, remnant, clans; the default duel is wardens (seat 0)
-against choir (seat 1)";
+players: 2 to 4 (default 2, or as many as --factions names)
+bots: random (default) or aggressive, one name for every seat or one per seat
+factions: different names out of wardens, choir, remnant, clans by seats from 0; by default
+the first N of them in this order
+setup: preset (a ready-made layout, default) or full (players build the board)";
 
-const SETUP: &str = "duel";
-const FACTIONS: [&str; 2] = ["wardens", "choir"];
+const FACTIONS: [&str; 4] = ["wardens", "choir", "remnant", "clans"];
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -76,8 +79,9 @@ fn roll(seed: &str, count: &str) -> Result<(), String> {
 struct Options {
     seed: u64,
     games: u64,
-    bots: [BotKind; 2],
-    factions: [String; 2],
+    bots: Vec<BotKind>,
+    factions: Vec<String>,
+    mode: SetupMode,
     save: Option<String>,
     quiet: bool,
     check: bool,
@@ -88,12 +92,14 @@ impl Options {
         let mut options = Options {
             seed: 1,
             games: 1000,
-            bots: [BotKind::Random; 2],
-            factions: FACTIONS.map(str::to_owned),
+            bots: Vec::new(),
+            factions: Vec::new(),
+            mode: SetupMode::Preset,
             save: None,
             quiet: false,
             check: false,
         };
+        let mut players: Option<usize> = None;
         let mut rest = args.iter();
         while let Some(&flag) = rest.next() {
             let mut value = || {
@@ -105,19 +111,23 @@ impl Options {
                 "--seed" => options.seed = value()?.parse().map_err(|_| "bad --seed")?,
                 "--games" => options.games = value()?.parse().map_err(|_| "bad --games")?,
                 "--bots" => {
-                    let names: Vec<&str> = value()?.split(',').collect();
-                    options.bots = match names.as_slice() {
-                        [one] => [one.parse()?; 2],
-                        [a, b] => [a.parse()?, b.parse()?],
-                        _ => return Err("--bots takes one or two names".into()),
-                    };
+                    options.bots = value()?
+                        .split(',')
+                        .map(str::parse)
+                        .collect::<Result<_, _>>()?;
                 }
                 "--factions" => {
-                    let names: Vec<&str> = value()?.split(',').collect();
-                    let [a, b] = names.as_slice() else {
-                        return Err("--factions takes two names".into());
+                    options.factions = value()?.split(',').map(str::to_owned).collect();
+                }
+                "--players" => {
+                    players = Some(value()?.parse().map_err(|_| "bad --players")?);
+                }
+                "--setup" => {
+                    options.mode = match value()? {
+                        "preset" => SetupMode::Preset,
+                        "full" => SetupMode::Full,
+                        other => return Err(format!("unknown setup {other}")),
                     };
-                    options.factions = [(*a).to_owned(), (*b).to_owned()];
                 }
                 "--save" => options.save = Some(value()?.to_owned()),
                 "--quiet" => options.quiet = true,
@@ -125,7 +135,40 @@ impl Options {
                 other => return Err(format!("unknown option {other}")),
             }
         }
+        let players = players.unwrap_or(if options.factions.is_empty() {
+            2
+        } else {
+            options.factions.len()
+        });
+        if !(2..=4).contains(&players) {
+            return Err("--players takes 2 to 4".into());
+        }
+        if options.factions.is_empty() {
+            options.factions = FACTIONS[..players].iter().map(|&f| f.to_owned()).collect();
+        }
+        if options.factions.len() != players {
+            return Err(format!(
+                "{} factions for {players} players",
+                options.factions.len()
+            ));
+        }
+        options.bots = match options.bots.as_slice() {
+            [] => vec![BotKind::Random; players],
+            [one] => vec![*one; players],
+            many if many.len() == players => many.to_vec(),
+            _ => return Err("--bots takes one name or one per seat".into()),
+        };
         Ok(options)
+    }
+
+    /// Состав партии для заголовка: фракция и бот каждого места.
+    fn table(&self) -> String {
+        self.factions
+            .iter()
+            .zip(&self.bots)
+            .map(|(faction, bot)| format!("{faction} ({bot})"))
+            .collect::<Vec<_>>()
+            .join(" vs ")
     }
 }
 
@@ -136,11 +179,18 @@ fn content() -> Result<Arc<Content>, String> {
 }
 
 fn session(content: &Arc<Content>, seed: u64, options: &Options) -> Result<Session, String> {
-    let factions = options.factions.each_ref().map(String::as_str);
-    let config = GameConfig::new(seed, SETUP, &factions);
-    let bots = options.bots;
-    let controllers = (0..2u8)
-        .map(|seat| Controller::Agent(bots[usize::from(seat)].create(seed, seat)))
+    let factions: Vec<&str> = options.factions.iter().map(String::as_str).collect();
+    let config = GameConfig {
+        mode: options.mode,
+        ..GameConfig::preset(seed, &factions)
+    };
+    let controllers = options
+        .bots
+        .iter()
+        .enumerate()
+        .map(|(seat, bot)| {
+            Controller::Agent(bot.create(seed, u8::try_from(seat).expect("few seats")))
+        })
         .collect();
     Session::start(content.clone(), config, controllers).map_err(|error| error.to_string())
 }
@@ -182,8 +232,10 @@ fn play(options: &Options) -> Result<(), String> {
     let content = content()?;
     let mut session = session(&content, options.seed, options)?;
     println!(
-        "seed {}: {} ({}) against {} ({})",
-        options.seed, options.factions[0], options.bots[0], options.factions[1], options.bots[1]
+        "seed {}, {:?} setup: {}",
+        options.seed,
+        options.mode,
+        options.table()
     );
     loop {
         let progress = session.step().map_err(|error| error.to_string())?;
@@ -294,8 +346,8 @@ fn batch(options: &Options) -> Result<(), String> {
                 }
                 let reason = match result.reason {
                     EndReason::Objectives => "objectives",
-                    EndReason::LastStanding => "elimination of the opponent",
-                    EndReason::Elimination => "both lost all worlds",
+                    EndReason::LastStanding => "elimination of the opponents",
+                    EndReason::Elimination => "all lost their worlds at once",
                     EndReason::RoundLimit => "after round 8",
                 };
                 *stats.reasons.entry(reason.into()).or_default() += 1;
@@ -310,14 +362,12 @@ fn batch(options: &Options) -> Result<(), String> {
     }
     let finished = stats.games - stats.failures.len() as u64;
     println!(
-        "{} games, seeds {}..{}, {} ({}) vs {} ({})",
+        "{} games, seeds {}..{}, {:?} setup: {}",
         stats.games,
         options.seed,
         options.seed + options.games,
-        options.factions[0],
-        options.bots[0],
-        options.factions[1],
-        options.bots[1]
+        options.mode,
+        options.table()
     );
     println!("wins:");
     for name in &options.factions {
