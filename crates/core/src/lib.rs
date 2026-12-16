@@ -9,6 +9,7 @@
 //! партию глазами игрока. Карта модулей приведена в `docs/architecture.md`.
 
 pub mod board;
+pub mod combat;
 pub mod content;
 pub mod decision;
 pub mod dice;
@@ -16,6 +17,7 @@ pub mod economy;
 pub mod error;
 pub mod event;
 pub mod modifiers;
+pub mod orbital;
 pub mod orders;
 pub mod pieces;
 pub mod player;
@@ -27,12 +29,10 @@ pub mod triggers;
 pub mod view;
 
 mod abilities;
-mod combat;
 mod effects;
 mod engine;
 mod flow;
 mod ops;
-mod orbital;
 mod setup;
 mod victory;
 

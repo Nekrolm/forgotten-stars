@@ -11,7 +11,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::combat::{CombatFrame, CombatOutcome};
+use crate::combat::{CombatFrame, CombatOutcome, DamageFrame, RetreatFrame};
 use crate::content::{Content, FactionDef};
 use crate::decision::{Command, DecisionRequest};
 use crate::event::{Event, EventKind, Visibility};
@@ -24,6 +24,7 @@ use crate::ops::advance::AdvanceFrame;
 use crate::ops::deploy::DeployFrame;
 use crate::ops::dominate::DominateFrame;
 use crate::ops::order::OrderFrame;
+use crate::orbital::OrbitalFrame;
 use crate::player::Seat;
 use crate::state::GameState;
 
@@ -130,6 +131,9 @@ pub(crate) enum Frame {
     Dominate(DominateFrame),
     Advance(AdvanceFrame),
     Combat(CombatFrame),
+    Damage(DamageFrame),
+    Retreat(RetreatFrame),
+    Orbital(OrbitalFrame),
     Capacity(CapacityFrame),
     Refresh(RefreshFrame),
 }
@@ -145,6 +149,9 @@ macro_rules! dispatch {
             Frame::Dominate($frame) => $body,
             Frame::Advance($frame) => $body,
             Frame::Combat($frame) => $body,
+            Frame::Damage($frame) => $body,
+            Frame::Retreat($frame) => $body,
+            Frame::Orbital($frame) => $body,
             Frame::Capacity($frame) => $body,
             Frame::Refresh($frame) => $body,
         }

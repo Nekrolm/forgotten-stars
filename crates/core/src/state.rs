@@ -5,9 +5,13 @@ use std::collections::{BTreeMap, VecDeque};
 use serde::{Deserialize, Serialize};
 
 use crate::board::{AreaId, Board, SystemId};
+use crate::combat::{Combat, CombatSetup};
+#[cfg(test)]
+use crate::dice::Face;
 use crate::economy::{Assets, Materiel};
 use crate::engine::frame::Frame;
 use crate::modifiers::Modifiers;
+use crate::orbital::OrbitalStrike;
 use crate::orders::{OrderKind, OrderStacks};
 use crate::pieces::Pieces;
 use crate::player::Seat;
@@ -54,7 +58,19 @@ pub struct GameState {
     pub(crate) stack: Vec<Frame>,
     /// Раскрытый приказ, который исполняется сейчас, и его система.
     pub(crate) active_order: Option<(Seat, SystemId, OrderKind)>,
+    /// Идущий бой. Бой всегда один: бой, возникший во время другого, ждёт в очереди.
+    pub(crate) combat: Option<Combat>,
+    /// Бои в областях, ставших спорными не из-за наступления. Начинаются по очереди, когда
+    /// закончится текущее действие.
+    pub(crate) deferred_combats: VecDeque<CombatSetup>,
+    /// Идущий орбитальный удар.
+    pub(crate) orbital: Option<OrbitalStrike>,
     pub(crate) rng: Rng,
+    /// Заранее заданные грани кубиков для тестов ядра, см. `effects::roll_dice`.
+    /// В обычной сборке поля нет.
+    #[cfg(test)]
+    #[serde(skip)]
+    pub(crate) dice_script: VecDeque<Face>,
     pub(crate) finished: bool,
 }
 
@@ -101,6 +117,18 @@ impl GameState {
 
     pub fn active_order(&self) -> Option<(Seat, SystemId, OrderKind)> {
         self.active_order
+    }
+
+    pub fn combat(&self) -> Option<&Combat> {
+        self.combat.as_ref()
+    }
+
+    pub fn orbital_strike(&self) -> Option<&OrbitalStrike> {
+        self.orbital.as_ref()
+    }
+
+    pub fn deferred_combats(&self) -> impl Iterator<Item = &CombatSetup> {
+        self.deferred_combats.iter()
     }
 
     pub fn is_finished(&self) -> bool {

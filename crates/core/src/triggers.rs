@@ -45,6 +45,14 @@ pub enum TriggerEvent {
     OrderRevealed {
         whose: Whose,
     },
+    /// Отряд или жетон подкрепления в бою стал дрогнувшим.
+    UnitRouted {
+        whose: Whose,
+    },
+    /// Игрок получил боевой жетон.
+    CombatTokenGained {
+        whose: Whose,
+    },
 }
 
 impl TriggerEvent {
@@ -58,6 +66,11 @@ impl TriggerEvent {
             | (
                 TriggerEvent::OrderRevealed { whose },
                 EventKind::OrderRevealed { seat: subject, .. },
+            )
+            | (TriggerEvent::UnitRouted { whose }, EventKind::UnitRouted { owner: subject, .. })
+            | (
+                TriggerEvent::CombatTokenGained { whose },
+                EventKind::CombatTokenGained { seat: subject, .. },
             ) => whose.accepts(owner, *subject),
             (
                 TriggerEvent::AreaContestedByEffect,

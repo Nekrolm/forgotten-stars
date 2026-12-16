@@ -4,11 +4,15 @@
 //! одинаково и обычные правила, и действия карт.
 
 use crate::board::AreaId;
+use crate::combat::Combatant;
+use crate::dice::{DicePool, DieSpec, Face};
 use crate::economy::AssetKind;
 use crate::engine::frame::Ctx;
 use crate::event::{DestroyCause, EventKind};
-use crate::pieces::UnitId;
+use crate::modifiers;
+use crate::pieces::{StructureId, UnitId};
 use crate::player::Seat;
+use crate::state::GameState;
 
 /// Получить жетон ресурса. Четвёртый жетон одного вида не выдаётся.
 pub(crate) fn gain_asset(ctx: &mut Ctx<'_>, seat: Seat, kind: AssetKind) {
@@ -45,4 +49,128 @@ pub(crate) fn move_unit(ctx: &mut Ctx<'_>, unit: UnitId, to: AreaId) {
     let from = piece.area;
     piece.area = to;
     ctx.emit(EventKind::UnitMoved { unit, from, to });
+}
+
+/// Уничтожить постройку. Она возвращается в общий запас, маркер контроля освобождается.
+pub(crate) fn destroy_structure(ctx: &mut Ctx<'_>, structure: StructureId, cause: DestroyCause) {
+    let removed = ctx
+        .state
+        .pieces
+        .remove_structure(structure)
+        .expect("only structures on the board are destroyed");
+    ctx.emit(EventKind::StructureDestroyed {
+        structure,
+        owner: removed.owner,
+        kind: removed.kind,
+        area: removed.area,
+        cause,
+    });
+}
+
+/// Убрать жетон подкрепления из боя: он уничтожен и уходит в общий запас.
+pub(crate) fn remove_reinforcement(ctx: &mut Ctx<'_>, seat: Seat, token: u8) {
+    let combat = ctx
+        .state
+        .combat
+        .as_mut()
+        .expect("tokens exist only in combat");
+    let role = combat
+        .role_of(seat)
+        .expect("owner takes part in the combat");
+    let removed = combat.side_mut(role).remove_reinforcement(token);
+    debug_assert!(removed, "token {token} is in the combat");
+}
+
+/// Может ли участник боя сейчас стать дрогнувшим: он ещё не дрогнул, это не бастион,
+/// и способности не запрещают.
+pub(crate) fn can_rout(state: &GameState, owner: Seat, target: Combatant) -> bool {
+    let routed = match target {
+        Combatant::Unit { unit } => state.pieces.unit(unit).is_none_or(|u| u.routed),
+        Combatant::Reinforcement { token } => state
+            .combat
+            .as_ref()
+            .and_then(|combat| {
+                let role = combat.role_of(owner)?;
+                combat
+                    .side(role)
+                    .reinforcements
+                    .iter()
+                    .find(|t| t.id == token)
+                    .map(|t| t.routed)
+            })
+            .unwrap_or(true),
+        Combatant::Bastion { .. } => true,
+    };
+    !routed && modifiers::can_be_routed(state, owner)
+}
+
+/// Привести в дрожь отряд или жетон подкрепления. `false`, если это невозможно.
+pub(crate) fn rout(ctx: &mut Ctx<'_>, owner: Seat, area: AreaId, target: Combatant) -> bool {
+    if !can_rout(ctx.state, owner, target) {
+        return false;
+    }
+    match target {
+        Combatant::Unit { unit } => {
+            ctx.state.pieces.unit_mut(unit).expect("checked").routed = true;
+        }
+        Combatant::Reinforcement { token } => {
+            let combat = ctx.state.combat.as_mut().expect("checked");
+            let role = combat.role_of(owner).expect("checked");
+            combat
+                .side_mut(role)
+                .reinforcement_mut(token)
+                .expect("checked")
+                .routed = true;
+        }
+        Combatant::Bastion { .. } => unreachable!("bastions never rout"),
+    }
+    ctx.emit(EventKind::UnitRouted {
+        owner,
+        target,
+        area,
+    });
+    true
+}
+
+/// Получить боевой жетон атаки или защиты. Жетоны не ограничены, но способность может
+/// запретить их получать. `false`, если жетон не получен.
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) fn gain_combat_token(ctx: &mut Ctx<'_>, seat: Seat, face: Face) -> bool {
+    if face == Face::Morale || !modifiers::can_gain_combat_tokens(ctx.state, seat) {
+        return false;
+    }
+    let Some(combat) = ctx.state.combat.as_mut() else {
+        return false;
+    };
+    let Some(role) = combat.role_of(seat) else {
+        return false;
+    };
+    let tokens = &mut combat.side_mut(role).tokens;
+    match face {
+        Face::Offence => tokens.offence = tokens.offence.saturating_add(1),
+        Face::Defence => tokens.defence = tokens.defence.saturating_add(1),
+        Face::Morale => unreachable!("checked above"),
+    }
+    ctx.emit(EventKind::CombatTokenGained { seat, face });
+    true
+}
+
+/// Бросить кубики. Больше восьми не бросается.
+///
+/// В тестах ядра грани можно задать заранее (`GameState::dice_script`): тогда они берутся
+/// по порядку, пока не кончатся. В обычной сборке такого поля нет, и кубики всегда
+/// бросает генератор партии.
+pub(crate) fn roll_dice(state: &mut GameState, count: usize) -> DicePool {
+    let spec = DieSpec::standard();
+    let count = count.min(crate::dice::MAX_DICE);
+    let mut pool = DicePool::default();
+    for _ in 0..count {
+        #[cfg(test)]
+        if let Some(face) = state.dice_script.pop_front() {
+            pool.gain(face);
+            continue;
+        }
+        pool.gain_rolled(&spec, &mut state.rng);
+    }
+    pool
 }

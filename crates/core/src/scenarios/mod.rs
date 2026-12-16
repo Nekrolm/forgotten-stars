@@ -11,9 +11,11 @@
 
 mod advance;
 mod capacity;
+mod combat;
 mod deploy;
 mod dominate;
 mod engine;
 mod operations;
+mod orbital;
 mod planning;
 mod view;

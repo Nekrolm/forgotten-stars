@@ -4,15 +4,25 @@
 //! их нельзя смотреть), состав чужого запаса приказов и ответы на тайные одновременные
 //! выборы. Запросы решений игрок видит только свои; про остальных видно лишь, от кого
 //! и какого решения ждут.
+//!
+//! Идущий бой открыт всем, включая не участвующих в нём игроков: кубики, жетоны,
+//! подкрепления, карты на столе, суммы значков и боевой дух. Скрыты состав чужой руки
+//! (виден только размер) и карта, выбранная лицом вниз (видно лишь, что она выбрана).
 
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::board::{Board, SystemId};
+use crate::board::{AreaId, Board, SystemId};
+use crate::combat::{
+    Combat, CombatCardId, CombatTokens, PlayedCard, ReinforcementToken, Role, Victory,
+};
+use crate::content::Content;
 use crate::decision::{DecisionKind, DecisionRequest, Pending};
+use crate::dice::Face;
 use crate::economy::Assets;
 use crate::modifiers::Modifier;
+use crate::orbital::OrbitalStrike;
 use crate::orders::OrderKind;
 use crate::pieces::{Structure, Unit};
 use crate::player::Seat;
@@ -63,6 +73,76 @@ pub struct ActiveOrderView {
     pub kind: OrderKind,
 }
 
+/// Сторона боя глазами игрока.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CombatSideView {
+    pub seat: Seat,
+    pub dice: Vec<Face>,
+    pub tokens: CombatTokens,
+    pub reinforcements: Vec<ReinforcementToken>,
+    pub hand_size: u8,
+    /// Карты на руке: только у самого игрока.
+    pub hand: Option<Vec<CombatCardId>>,
+    /// Карта этого раунда выбрана и лежит лицом вниз.
+    pub card_chosen: bool,
+    /// Какая карта выбрана: только у самого игрока.
+    pub own_chosen_card: Option<CombatCardId>,
+    pub played: Vec<PlayedCard>,
+    pub offence: u8,
+    pub defence: u8,
+    pub morale: u8,
+}
+
+/// Идущий бой глазами игрока.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CombatView {
+    pub area: AreaId,
+    pub on_world: bool,
+    /// Номер раунда исполнения; ноль во время подготовки.
+    pub round: u8,
+    pub attacker: CombatSideView,
+    pub defender: CombatSideView,
+    /// Победитель и как он определён, когда бой решён.
+    pub outcome: Option<(Seat, Victory)>,
+}
+
+impl CombatView {
+    fn new(content: &Content, state: &GameState, combat: &Combat, viewer: Seat) -> Self {
+        let side = |role: Role| {
+            let side = combat.side(role);
+            let own = side.seat == viewer;
+            let chosen = combat
+                .card_choice
+                .as_ref()
+                .and_then(|choice| choice.answer_of(side.seat));
+            CombatSideView {
+                seat: side.seat,
+                dice: side.dice.dice().to_vec(),
+                tokens: side.tokens,
+                reinforcements: side.reinforcements.clone(),
+                hand_size: u8::try_from(side.hand.len()).unwrap_or(u8::MAX),
+                hand: own.then(|| side.hand.clone()),
+                card_chosen: chosen.is_some() || side.face_down.is_some(),
+                own_chosen_card: own
+                    .then(|| chosen.or(side.face_down.as_ref()).cloned())
+                    .flatten(),
+                played: side.played.clone(),
+                offence: side.total(Face::Offence),
+                defence: side.total(Face::Defence),
+                morale: crate::combat::morale(content, state, combat, role),
+            }
+        };
+        Self {
+            area: combat.area,
+            on_world: combat.on_world,
+            round: combat.round,
+            attacker: side(Role::Attacker),
+            defender: side(Role::Defender),
+            outcome: combat.outcome,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GameView {
     pub viewer: Seat,
@@ -79,12 +159,21 @@ pub struct GameView {
     pub active_order: Option<ActiveOrderView>,
     pub modifiers: Vec<Modifier>,
     pub waiting_for: Vec<WaitingView>,
+    /// Идущий бой, если он есть.
+    pub combat: Option<CombatView>,
+    /// Идущий орбитальный удар. Он целиком открыт.
+    pub orbital_strike: Option<OrbitalStrike>,
     /// Запрос решения к этому игроку, если он есть.
     pub decision: Option<DecisionRequest>,
 }
 
 impl GameView {
-    pub(crate) fn new(state: &GameState, pending: &Pending, viewer: Seat) -> Self {
+    pub(crate) fn new(
+        content: &Content,
+        state: &GameState,
+        pending: &Pending,
+        viewer: Seat,
+    ) -> Self {
         let players = state
             .players()
             .iter()
@@ -142,6 +231,10 @@ impl GameView {
                     kind: request.kind.clone(),
                 })
                 .collect(),
+            combat: state
+                .combat()
+                .map(|combat| CombatView::new(content, state, combat, viewer)),
+            orbital_strike: state.orbital_strike().cloned(),
             decision: pending.for_seat(viewer).cloned(),
         }
     }

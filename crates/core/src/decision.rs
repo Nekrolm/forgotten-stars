@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::board::{AreaId, SystemId};
+use crate::combat::{CombatCardId, Combatant};
 use crate::economy::AssetKind;
 use crate::orders::OrderKind;
 use crate::pieces::{StructureKind, UnitId};
@@ -45,7 +46,18 @@ pub enum Command {
     MoveUnit { unit: UnitId, to: AreaId },
     /// Уничтожить свой отряд, например сверх вместимости.
     DestroyUnit { unit: UnitId },
+    /// Ввести в бой столько жетонов подкрепления.
+    Reinforce { count: u8 },
+    /// Положить боевую карту с руки лицом вниз.
+    PlayCombatCard { card: CombatCardId },
+    /// Направить урон на свой отряд, жетон подкрепления или бастион.
+    AssignDamage { target: Combatant },
+    /// Отступить всеми отступающими отрядами в область.
+    Retreat { to: AreaId },
+    /// Ударить кораблями из пустоты по соседнему вражескому миру.
+    OrbitalStrike { from: AreaId, target: AreaId },
     /// Закончить текущий шаг: больше ничего не покупать, не двигать и т. п.
+    /// В выборе орбитального удара означает отказ от удара.
     Done,
 }
 
@@ -82,6 +94,29 @@ pub enum DecisionKind {
     DestroyExcess {
         area: AreaId,
         excess: u8,
+    },
+    /// Сколько жетонов подкрепления ввести в бой, от нуля до `max`.
+    CommitReinforcements {
+        area: AreaId,
+        max: u8,
+    },
+    /// Тайный одновременный выбор боевой карты.
+    ChooseCombatCard {
+        area: AreaId,
+        round: u8,
+    },
+    /// Кому из своих достанется урон. `damage` — сколько урона ещё не распределено.
+    AssignDamage {
+        area: AreaId,
+        damage: u8,
+    },
+    /// Куда отступить из области.
+    Retreat {
+        from: AreaId,
+    },
+    /// Проводить ли орбитальный удар после наступления и чем.
+    OrbitalStrike {
+        system: SystemId,
     },
 }
 
@@ -152,6 +187,16 @@ impl<T> SecretChoices<T> {
         }
         self.answers.insert(seat, answer);
         true
+    }
+
+    /// Кто уже ответил. Сами ответы скрыты до раскрытия.
+    pub fn answered(&self) -> Vec<Seat> {
+        self.answers.keys().copied().collect()
+    }
+
+    /// Ответ игрока, если он уже ответил. Только для вида этого же игрока.
+    pub fn answer_of(&self, seat: Seat) -> Option<&T> {
+        self.answers.get(&seat)
     }
 
     pub fn is_complete(&self) -> bool {

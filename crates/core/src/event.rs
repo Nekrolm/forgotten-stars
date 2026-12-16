@@ -6,6 +6,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::board::{AreaId, SystemId};
+use crate::combat::{CombatCardId, Combatant, DamageResult, Victory};
+use crate::dice::Face;
 use crate::economy::AssetKind;
 use crate::orders::OrderKind;
 use crate::pieces::{StructureId, StructureKind, UnitId};
@@ -48,9 +50,16 @@ pub fn visible_to(events: &[Event], seat: Seat) -> Vec<Event> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DestroyCause {
-    /// Сверх вместимости области после приказа.
+    /// Сверх вместимости области после приказа или отступления.
     Capacity,
+    /// Урон в бою.
     Combat,
+    /// Проигравшим в бою отрядам некуда отступить.
+    NoRetreat,
+    /// Урон от орбитального удара.
+    OrbitalStrike,
+    /// Захваченную постройку нечем отметить: у победителя кончились маркеры контроля.
+    NoControlMarker,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -139,9 +148,110 @@ pub enum EventKind {
         attacker: Seat,
         defender: Seat,
     },
+    /// Бросок кубиков в бою или при орбитальном ударе: выпавшие грани по порядку.
+    DiceRolled {
+        seat: Seat,
+        faces: Vec<Face>,
+    },
+    /// Игрок ввёл в бой жетоны подкрепления.
+    ReinforcementsCommitted {
+        seat: Seat,
+        count: u8,
+    },
+    ExecutionRoundStarted {
+        round: u8,
+    },
+    /// Игрок положил боевую карту лицом вниз. Какую, видит только он.
+    CombatCardChosen {
+        seat: Seat,
+    },
+    /// Личное событие для того, кто выбрал карту.
+    OwnCombatCardChosen {
+        card: CombatCardId,
+    },
+    CombatCardRevealed {
+        seat: Seat,
+        card: CombatCardId,
+    },
+    CombatTokenGained {
+        seat: Seat,
+        face: Face,
+    },
+    /// Подсчёт урона: атака соперника, своя защита и урон, который игрок получит.
+    DamageAssessed {
+        seat: Seat,
+        offence: u8,
+        defence: u8,
+        damage: u8,
+    },
+    /// Участник боя или удара получил урон.
+    DamageSuffered {
+        owner: Seat,
+        target: Combatant,
+        damage: u8,
+        result: DamageResult,
+    },
+    /// Отряд или жетон подкрепления в бою стал дрогнувшим.
+    UnitRouted {
+        owner: Seat,
+        target: Combatant,
+        area: AreaId,
+    },
+    ExecutionRoundEnded {
+        round: u8,
+    },
+    /// Сравнение боевого духа в конце боя.
+    MoraleCompared {
+        attacker: u8,
+        defender: u8,
+    },
+    /// Победитель боя определён; дальше отступление, захват и уборка.
+    CombatDecided {
+        area: AreaId,
+        winner: Seat,
+        by: Victory,
+    },
+    /// Отряды отступили и стали дрогнувшими.
+    UnitsRetreated {
+        seat: Seat,
+        units: Vec<UnitId>,
+        from: AreaId,
+        to: AreaId,
+    },
+    /// Отступать некуда: отряды будут уничтожены.
+    RetreatImpossible {
+        seat: Seat,
+        area: AreaId,
+    },
+    StructureCaptured {
+        structure: StructureId,
+        kind: StructureKind,
+        area: AreaId,
+        from: Seat,
+        to: Seat,
+    },
+    StructureDestroyed {
+        structure: StructureId,
+        owner: Seat,
+        kind: StructureKind,
+        area: AreaId,
+        cause: DestroyCause,
+    },
     CombatEnded {
         area: AreaId,
         winner: Seat,
+    },
+    /// Корабли из пустоты бьют по соседнему вражескому миру.
+    OrbitalStrikeStarted {
+        seat: Seat,
+        from: AreaId,
+        target: AreaId,
+        ships: Vec<UnitId>,
+    },
+    OrbitalStrikeEnded {
+        seat: Seat,
+        target: AreaId,
+        damage: u8,
     },
     UnitDestroyed {
         unit: UnitId,
