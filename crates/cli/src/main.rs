@@ -1,41 +1,369 @@
-//! Консольный запуск ядра без графики.
-//!
-//! Пока умеет только показать версию и бросить кубики. Дальше здесь появятся
-//! прогон партии ботов против ботов и воспроизведение журнала команд.
+//! Консольный запуск ядра без графики: партия ботов, прогон многих партий, проверка
+//! сохранения повтором. Правил здесь нет: всё решает ядро, консоль только печатает.
 
+mod format;
+
+use std::collections::BTreeMap;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::process::ExitCode;
+use std::sync::Arc;
 
+use stars_ai::BotKind;
+use stars_core::GameConfig;
+use stars_core::content::Content;
 use stars_core::dice::{DicePool, DieSpec};
+use stars_core::event::EventKind;
+use stars_core::invariants;
+use stars_core::player::Seat;
 use stars_core::rng::Rng;
+use stars_core::session::{Controller, Progress, SaveGame, Session, replay};
+use stars_core::victory::{EndReason, GameResult};
 
-const USAGE: &str = "usage:\n  stars version\n  stars roll <seed> <count>";
+const USAGE: &str = "\
+usage:
+  stars version
+  stars roll <seed> <count>
+  stars play [--seed N] [--bots A,B] [--save FILE] [--quiet]
+  stars batch [--games N] [--seed N] [--bots A,B] [--check]
+  stars replay FILE
+
+bots: random (default) or aggressive; the duel is wardens (seat 0) against choir (seat 1)";
+
+const SETUP: &str = "duel";
+const FACTIONS: [&str; 2] = ["wardens", "choir"];
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    match args.as_slice() {
-        ["version"] => {
+    let result = match args.split_first() {
+        Some((&"version", [])) => {
             println!("{}", stars_core::VERSION);
-            ExitCode::SUCCESS
+            Ok(())
         }
-        ["roll", seed, count] => match (seed.parse::<u64>(), count.parse::<usize>()) {
-            (Ok(seed), Ok(count)) => {
-                let spec = DieSpec::standard();
-                let pool = DicePool::roll(count, &spec, &mut Rng::from_seed(seed));
-                println!(
-                    "{}",
-                    serde_json::to_string(pool.dice()).expect("faces always serialize")
-                );
-                ExitCode::SUCCESS
+        Some((&"roll", [seed, count])) => roll(seed, count),
+        Some((&"play", rest)) => Options::parse(rest).and_then(|o| play(&o)),
+        Some((&"batch", rest)) => Options::parse(rest).and_then(|o| batch(&o)),
+        Some((&"replay", [file])) => replay_file(file),
+        _ => Err(String::new()),
+    };
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(message) => {
+            if !message.is_empty() {
+                eprintln!("error: {message}");
             }
-            _ => {
-                eprintln!("seed and count must be non-negative integers\n{USAGE}");
-                ExitCode::FAILURE
-            }
-        },
-        _ => {
             eprintln!("{USAGE}");
             ExitCode::FAILURE
         }
     }
+}
+
+fn roll(seed: &str, count: &str) -> Result<(), String> {
+    let (Ok(seed), Ok(count)) = (seed.parse::<u64>(), count.parse::<usize>()) else {
+        return Err("seed and count must be non-negative integers".into());
+    };
+    let pool = DicePool::roll(count, &DieSpec::standard(), &mut Rng::from_seed(seed));
+    println!(
+        "{}",
+        serde_json::to_string(pool.dice()).expect("faces always serialize")
+    );
+    Ok(())
+}
+
+#[derive(Debug)]
+struct Options {
+    seed: u64,
+    games: u64,
+    bots: [BotKind; 2],
+    save: Option<String>,
+    quiet: bool,
+    check: bool,
+}
+
+impl Options {
+    fn parse(args: &[&str]) -> Result<Self, String> {
+        let mut options = Options {
+            seed: 1,
+            games: 1000,
+            bots: [BotKind::Random; 2],
+            save: None,
+            quiet: false,
+            check: false,
+        };
+        let mut rest = args.iter();
+        while let Some(&flag) = rest.next() {
+            let mut value = || {
+                rest.next()
+                    .copied()
+                    .ok_or_else(|| format!("{flag} needs a value"))
+            };
+            match flag {
+                "--seed" => options.seed = value()?.parse().map_err(|_| "bad --seed")?,
+                "--games" => options.games = value()?.parse().map_err(|_| "bad --games")?,
+                "--bots" => {
+                    let names: Vec<&str> = value()?.split(',').collect();
+                    options.bots = match names.as_slice() {
+                        [one] => [one.parse()?; 2],
+                        [a, b] => [a.parse()?, b.parse()?],
+                        _ => return Err("--bots takes one or two names".into()),
+                    };
+                }
+                "--save" => options.save = Some(value()?.to_owned()),
+                "--quiet" => options.quiet = true,
+                "--check" => options.check = true,
+                other => return Err(format!("unknown option {other}")),
+            }
+        }
+        Ok(options)
+    }
+}
+
+fn content() -> Result<Arc<Content>, String> {
+    Content::builtin()
+        .map(Arc::new)
+        .map_err(|error| error.to_string())
+}
+
+fn session(content: &Arc<Content>, seed: u64, bots: [BotKind; 2]) -> Result<Session, String> {
+    let config = GameConfig::new(seed, SETUP, &FACTIONS);
+    let controllers = (0..2u8)
+        .map(|seat| Controller::Agent(bots[usize::from(seat)].create(seed, seat)))
+        .collect();
+    Session::start(content.clone(), config, controllers).map_err(|error| error.to_string())
+}
+
+fn faction(session: &Session, seat: Seat) -> &str {
+    &session.config().factions[seat.index()]
+}
+
+fn describe_result(session: &Session, result: &GameResult) -> String {
+    let winners: Vec<&str> = result
+        .winners
+        .iter()
+        .map(|&seat| faction(session, seat))
+        .collect();
+    let standings: Vec<String> = result
+        .standings
+        .iter()
+        .map(|s| {
+            format!(
+                "{}: {} objectives, {} worlds, {} units{}",
+                faction(session, s.seat),
+                s.objectives,
+                s.worlds,
+                s.units,
+                if s.eliminated { ", eliminated" } else { "" }
+            )
+        })
+        .collect();
+    format!(
+        "winner: {} ({:?}, round {})\n  {}",
+        winners.join(" and "),
+        result.reason,
+        result.round,
+        standings.join("\n  ")
+    )
+}
+
+fn play(options: &Options) -> Result<(), String> {
+    let content = content()?;
+    let mut session = session(&content, options.seed, options.bots)?;
+    println!(
+        "seed {}: {} ({}) against {} ({})",
+        options.seed, FACTIONS[0], options.bots[0], FACTIONS[1], options.bots[1]
+    );
+    loop {
+        let progress = session.step().map_err(|error| error.to_string())?;
+        if !options.quiet {
+            let board = session.game().state().board().clone();
+            for event in session.take_public_events() {
+                if let Some(line) = format::event(&board, &session, &event.kind) {
+                    println!("{line}");
+                }
+            }
+        }
+        match progress {
+            Progress::Applied { .. } => {}
+            Progress::GameOver => break,
+            Progress::WaitingForExternal(_) => unreachable!("only bots play"),
+        }
+    }
+    let result = session.result().expect("finished game has a result");
+    println!("{}", describe_result(&session, result));
+    println!("{} commands", session.log().len());
+    if let Some(path) = &options.save {
+        let json = serde_json::to_string_pretty(&session.save()).expect("saves serialize");
+        std::fs::write(path, json + "\n").map_err(|error| format!("{path}: {error}"))?;
+        println!("saved to {path}");
+    }
+    Ok(())
+}
+
+#[derive(Debug, Default)]
+struct Stats {
+    games: u64,
+    failures: Vec<(u64, String)>,
+    wins: BTreeMap<String, u64>,
+    shared: u64,
+    rounds: u64,
+    combats: u64,
+    strikes: u64,
+    eliminations: u64,
+    commands: u64,
+    reasons: BTreeMap<String, u64>,
+}
+
+/// Одна партия для прогона: итог, число боёв, ударов, выбываний и команд.
+fn batch_game(
+    content: &Arc<Content>,
+    seed: u64,
+    options: &Options,
+) -> Result<(GameResult, Session, [u64; 3]), String> {
+    let mut session = session(content, seed, options.bots)?;
+    let mut counts = [0u64; 3];
+    loop {
+        if options.check
+            && let Err(errors) = invariants::check(session.game())
+        {
+            return Err(format!("invariants: {errors:?}"));
+        }
+        match session.step().map_err(|error| error.to_string())? {
+            Progress::Applied { events, .. } => {
+                for event in events {
+                    match event.kind {
+                        EventKind::CombatStarted { .. } => counts[0] += 1,
+                        EventKind::OrbitalStrikeEnded { .. } => counts[1] += 1,
+                        EventKind::PlayerEliminated { .. } => counts[2] += 1,
+                        _ => {}
+                    }
+                }
+            }
+            Progress::GameOver => break,
+            Progress::WaitingForExternal(_) => unreachable!("only bots play"),
+        }
+    }
+    let result = session.result().cloned().ok_or("no result")?;
+    Ok((result, session, counts))
+}
+
+fn per_game(total: u64, games: u64) -> String {
+    if games == 0 {
+        return "0".into();
+    }
+    // Целочисленно, с двумя знаками после запятой.
+    let hundredths = total * 100 / games;
+    format!("{}.{:02}", hundredths / 100, hundredths % 100)
+}
+
+fn batch(options: &Options) -> Result<(), String> {
+    let content = content()?;
+    let mut stats = Stats::default();
+    for seed in options.seed..options.seed + options.games {
+        let outcome = catch_unwind(AssertUnwindSafe(|| batch_game(&content, seed, options)))
+            .unwrap_or_else(|panic| {
+                let message = panic
+                    .downcast_ref::<String>()
+                    .cloned()
+                    .or_else(|| panic.downcast_ref::<&str>().map(|s| (*s).to_owned()))
+                    .unwrap_or_default();
+                Err(format!("panic: {message}"))
+            });
+        stats.games += 1;
+        match outcome {
+            Ok((result, session, [combats, strikes, eliminations])) => {
+                if let [winner] = result.winners.as_slice() {
+                    *stats
+                        .wins
+                        .entry(faction(&session, *winner).to_owned())
+                        .or_default() += 1;
+                } else {
+                    stats.shared += 1;
+                }
+                let reason = match result.reason {
+                    EndReason::Objectives => "objectives",
+                    EndReason::LastStanding => "elimination of the opponent",
+                    EndReason::Elimination => "both lost all worlds",
+                    EndReason::RoundLimit => "after round 8",
+                };
+                *stats.reasons.entry(reason.into()).or_default() += 1;
+                stats.rounds += u64::from(result.round);
+                stats.combats += combats;
+                stats.strikes += strikes;
+                stats.eliminations += eliminations;
+                stats.commands += session.log().len() as u64;
+            }
+            Err(error) => stats.failures.push((seed, error)),
+        }
+    }
+    let finished = stats.games - stats.failures.len() as u64;
+    println!(
+        "{} games, seeds {}..{}, bots {} vs {}",
+        stats.games,
+        options.seed,
+        options.seed + options.games,
+        options.bots[0],
+        options.bots[1]
+    );
+    println!("wins:");
+    for name in FACTIONS {
+        let wins = stats.wins.get(name).copied().unwrap_or(0);
+        println!("  {name}: {wins} ({}%)", per_game(wins * 100, finished));
+    }
+    println!("  shared: {}", stats.shared);
+    println!("game ends:");
+    for (reason, count) in &stats.reasons {
+        println!("  {reason}: {count}");
+    }
+    println!("average rounds: {}", per_game(stats.rounds, finished));
+    println!("combats per game: {}", per_game(stats.combats, finished));
+    println!(
+        "orbital strikes per game: {}",
+        per_game(stats.strikes, finished)
+    );
+    println!("eliminations: {}", stats.eliminations);
+    println!("commands per game: {}", per_game(stats.commands, finished));
+    println!("failures: {}", stats.failures.len());
+    for (seed, error) in stats.failures.iter().take(10) {
+        println!("  seed {seed}: {error}");
+    }
+    if stats.failures.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("{} games failed", stats.failures.len()))
+    }
+}
+
+fn replay_file(path: &str) -> Result<(), String> {
+    let text = std::fs::read_to_string(path).map_err(|error| format!("{path}: {error}"))?;
+    let save: SaveGame = serde_json::from_str(&text).map_err(|error| format!("{path}: {error}"))?;
+    if save.core_version != stars_core::VERSION {
+        println!(
+            "note: saved by core {}, this is {}",
+            save.core_version,
+            stars_core::VERSION
+        );
+    }
+    let game = replay(content()?, &save).map_err(|error| error.to_string())?;
+    println!(
+        "replayed {} commands, state hash {} matches",
+        save.commands.len(),
+        save.state_hash
+    );
+    match game.result() {
+        Some(result) => {
+            let winners: Vec<&str> = result
+                .winners
+                .iter()
+                .map(|seat| save.config.factions[seat.index()].as_str())
+                .collect();
+            println!(
+                "finished: {} ({:?}, round {})",
+                winners.join(" and "),
+                result.reason,
+                result.round
+            );
+        }
+        None => println!("the game is still in progress"),
+    }
+    Ok(())
 }

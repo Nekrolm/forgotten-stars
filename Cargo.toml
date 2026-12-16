@@ -25,3 +25,8 @@ all = { level = "warn", priority = -1 }
 
 [profile.dev.package."*"]
 opt-level = 1
+
+# Ядро правил оптимизируется и в отладочной сборке: массовые прогоны ботов в `cargo test`
+# иначе идут на порядок дольше.
+[profile.dev.package.stars-core]
+opt-level = 1
