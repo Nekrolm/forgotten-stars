@@ -74,7 +74,7 @@ impl EventStepFrame {
     fn draw(&mut self, ctx: &mut Ctx<'_>) {
         let seat = self.seat;
         let player = ctx.state.player_mut(seat);
-        let tokens: Vec<_> = player.event_deck_orders.drain(..).collect();
+        let tokens: Vec<_> = std::mem::take(&mut player.event_deck_orders);
         for &kind in &tokens {
             *player.orders_in_hand.entry(kind).or_default() += 1;
         }
