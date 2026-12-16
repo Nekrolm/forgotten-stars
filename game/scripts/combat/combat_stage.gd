@@ -176,6 +176,8 @@ func _build_arena() -> void:
 			levels[String(unit["id"])] = int(unit.get("level", 1))
 	arena.build({"on_world": on_world, "world_id": world_id, "seats": seats, "area": area,
 		"colors": [map.faction_color(seats[0]), map.faction_color(seats[1])],
+		"factions": seats.map(func(seat: int) -> String:
+			return String(view["players"][seat]["faction"]) if seat >= 0 else ""),
 		"structures": structures, "backdrop": backdrop, "levels": levels})
 	arena.visible = false
 	add_child(arena)

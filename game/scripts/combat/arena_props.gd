@@ -2,11 +2,14 @@ class_name ArenaProps
 extends RefCounted
 ## Детали арены: камни, руины, траншеи, укрепления, здания фона, обломки.
 ##
-## Деталь с именем `name` ищется в `res://assets/models/arena/<name>.glb` (`.gltf`,
+## Деталь с именем `name` ищется в `res://assets/models/arena/<faction>/<name>.glb` (своя
+## у фракции владельца, для укреплений бастиона), затем в `arena/<name>.glb` (`.gltf`,
 ## `.tscn`); если файла нет, строится заглушка из примитивов. Начало координат детали —
-## центр основания, +Y вверх, масштаб в метрах арены (пехотинец около 1,3 м). Материалы
+## центр основания, +Y вверх, масштаб в метрах арены (пехотинец около 1,75 м). Материалы
 ## с именем `faction` перекрашиваются в цвет владельца (стены и башни бастиона), `glow` —
-## в светящийся, как у моделей отрядов ([Models]).
+## в светящийся, как у моделей отрядов ([Models]); `rock*`, `concrete*`, `ground*` —
+## подкрашиваются цветом рельефа ([method tint_terrain]). Остальные (`lit_windows`, `ember`,
+## `rust`, `sandbag`…) остаются как в модели.
 ##
 ## Имена деталей ([constant NAMES]): камни `rock_a`, `rock_b`; руины `wall_ruin`;
 ## траншея `trench_straight` (отрезок 6 м вдоль оси Z) и мешки `sandbags`; бастион —
@@ -14,7 +17,10 @@ extends RefCounted
 ## модели `structures/bastion`); бункер `bunker`; фон — `city_block`, `factory_hall`,
 ## `chimney`; обломки — `wreck_ground`, `debris_ship`; космос — `asteroid`.
 
-const DIR := "res://assets/models/arena/"
+## Материалы деталей из файла, которые красятся цветом рельефа ([method tint_terrain]).
+const TERRAIN_SLOTS := ["rock", "concrete", "ground"]
+## Доля цвета рельефа в подкрашенном материале.
+const TERRAIN_TINT := 0.7
 const NAMES := ["rock_a", "rock_b", "wall_ruin", "trench_straight", "sandbags", "wall_segment",
 	"tower", "keep", "bunker", "city_block", "factory_hall", "chimney", "wreck_ground",
 	"debris_ship", "asteroid"]
@@ -22,18 +28,35 @@ const NAMES := ["rock_a", "rock_b", "wall_ruin", "trench_straight", "sandbags", 
 static var _materials: Dictionary = {}
 
 
+## Пути поиска детали по порядку: своя у фракции, общая.
+static func paths(prop: String, faction_id := "") -> Array:
+	var result: Array = []
+	if not faction_id.is_empty():
+		result.append("models/arena/%s/%s" % [faction_id, prop])
+	result.append("models/arena/" + prop)
+	return result
+
+
+## Есть ли файл детали (своей у фракции или общей).
+static func has_file(prop: String, faction_id := "") -> bool:
+	for relative: String in paths(prop, faction_id):
+		if not Assets.find(relative, Assets.SCENE_EXTENSIONS).is_empty():
+			return true
+	return false
+
+
 ## Деталь арены: модель из файла или заглушка. `tint` — цвет камня или стен,
 ## `faction` — цвет владельца (для бастиона), `rng` — разброс формы заглушки.
-static func make(prop: String, rng: RandomNumberGenerator, tint: Color, faction := Color(0.5, 0.5, 0.5)) -> Node3D:
-	for extension: String in Models.EXTENSIONS:
-		var path := "%s%s.%s" % [DIR, prop, extension]
-		if ResourceLoader.exists(path):
-			var scene := load(path) as PackedScene
-			if scene != null:
-				var node := scene.instantiate() as Node3D
-				node.name = prop
-				Models.paint(node, faction)
-				return node
+## `faction_id` — фракция владельца: сначала ищется её своя деталь
+## (`arena/<faction>/<name>`), затем общая (`arena/<name>`).
+static func make(prop: String, rng: RandomNumberGenerator, tint: Color, faction := Color(0.5, 0.5, 0.5),
+		faction_id := "") -> Node3D:
+	var node := Assets.instantiate(paths(prop, faction_id))
+	if node != null:
+		node.name = prop
+		Models.paint(node, faction)
+		tint_terrain(node, tint)
+		return node
 	var root := Node3D.new()
 	root.name = prop
 	match prop:
@@ -62,6 +85,45 @@ static func make(prop: String, rng: RandomNumberGenerator, tint: Color, faction 
 		"wreck_ground", "debris_ship":
 			_debris(root, rng, tint)
 	return root
+
+
+## Подкрасить нейтральные материалы камня и бетона детали из файла цветом рельефа
+## `tint`, как красятся заглушки: иначе серые детали выпадают из ярко окрашенной земли.
+## Красятся материалы, имя которых начинается с [constant TERRAIN_SLOTS]; яркость
+## остаётся своя (тёмный `rock_dark` темнее светлого `rock`), шероховатость и прочее тоже.
+## Свет окон, жар и цвет владельца не трогаются.
+static func tint_terrain(root: Node, tint: Color) -> void:
+	for node in root.find_children("*", "MeshInstance3D", true, false):
+		var mesh_instance := node as MeshInstance3D
+		if mesh_instance.mesh == null:
+			continue
+		for surface in mesh_instance.mesh.get_surface_count():
+			var tinted := _terrain_material(mesh_instance.get_active_material(surface), tint)
+			if tinted != null:
+				mesh_instance.set_surface_override_material(surface, tinted)
+
+
+## Подкрашенная копия материала или `null`, если материал не из [constant TERRAIN_SLOTS].
+static func _terrain_material(material: Material, tint: Color) -> Material:
+	if not material is BaseMaterial3D:
+		return null
+	var slot := material.resource_name
+	if not TERRAIN_SLOTS.any(func(prefix: String) -> bool: return slot.begins_with(prefix)):
+		return null
+	var key := "terrain_" + tint.to_html()
+	if material.has_meta(key):
+		return material.get_meta(key)
+	var result := material.duplicate() as BaseMaterial3D
+	for meta: StringName in result.get_meta_list():
+		if String(meta).begins_with("terrain_") or String(meta).begins_with("painted_"):
+			result.remove_meta(meta)
+	var own: Color = (material as BaseMaterial3D).albedo_color
+	# Тон рельефа при яркости своего материала: светлый бетон остаётся светлее тёмного.
+	var factor := clampf(own.get_luminance() / maxf(tint.get_luminance(), 0.05), 0.2, 2.5)
+	var toned := Color(tint.r * factor, tint.g * factor, tint.b * factor, own.a).clamp()
+	result.albedo_color = own.lerp(toned, TERRAIN_TINT)
+	material.set_meta(key, result)
+	return result
 
 
 # --- Заглушки ------------------------------------------------------------------------------

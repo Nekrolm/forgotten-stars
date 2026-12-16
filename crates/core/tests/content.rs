@@ -382,3 +382,147 @@ fn starter_factions_have_five_order_upgrades_named_in_both_languages() {
         );
     }
 }
+
+/// Строка из таблицы файла текстов.
+fn text_of(text: &str, section: &str, key: &str) -> String {
+    let table: toml::Table = text.parse().expect("файл текстов — корректный TOML");
+    table[section][key]
+        .as_str()
+        .unwrap_or_else(|| panic!("нет текста {section}.{key}"))
+        .to_owned()
+}
+
+#[test]
+fn every_combat_card_has_a_short_text_in_both_languages() {
+    let content = Content::builtin().unwrap();
+    let cards: BTreeSet<String> = content
+        .combat_cards()
+        .cards()
+        .iter()
+        .map(|card| card.id.0.clone())
+        .collect();
+    for text in [TEXT_EN, TEXT_RU] {
+        assert_eq!(names(text, "combat_card_short"), cards, "короткие тексты");
+    }
+}
+
+/// Полный текст боевой карты: общая способность и способность отряда через « / », перед
+/// двоеточием — перечень нужных отрядов их точными названиями в порядке `unit.requires`.
+/// Клиент заменяет перечень значками отрядов, поэтому формат обязателен.
+#[test]
+fn combat_card_texts_name_the_required_units() {
+    let content = Content::builtin().unwrap();
+    for text in [TEXT_EN, TEXT_RU] {
+        for card in content.combat_cards().cards() {
+            let id = &card.id.0;
+            let full = text_of(text, "combat_card_text", id);
+            let has_general = !card.general.is_empty();
+            let Some(unit) = &card.unit else {
+                assert!(!full.contains(" / "), "{id}: без отряда нет второй части");
+                continue;
+            };
+            let unit_part = if has_general {
+                let (_, rest) = full
+                    .split_once(" / ")
+                    .unwrap_or_else(|| panic!("{id}: нет разделителя « / »: {full}"));
+                rest.to_owned()
+            } else {
+                assert!(!full.contains(" / "), "{id}: без общей способности");
+                full.clone()
+            };
+            let (list, _) = unit_part
+                .split_once(": ")
+                .unwrap_or_else(|| panic!("{id}: нет перечня отрядов: {unit_part}"));
+            let list = list.to_lowercase();
+            let mut from = 0;
+            for kind in &unit.requires {
+                let name = if kind == "bastion" {
+                    text_of(text, "structure", kind)
+                } else {
+                    text_of(text, "unit", kind)
+                }
+                .to_lowercase();
+                let at = list[from..]
+                    .find(&name)
+                    .unwrap_or_else(|| panic!("{id}: в «{list}» нет «{name}» по порядку"));
+                from += at + name.len();
+            }
+        }
+    }
+}
+
+/// Метки значков граней (`[offence]` и т. п.) в коротких текстах одинаковы в обоих языках.
+#[test]
+fn icon_marks_match_between_languages() {
+    let marks = |text: &str| -> Vec<String> {
+        let mut found: Vec<String> = text
+            .split('[')
+            .skip(1)
+            .filter_map(|part| part.split_once(']').map(|(mark, _)| mark.to_owned()))
+            .collect();
+        found.sort();
+        found
+    };
+    let content = Content::builtin().unwrap();
+    for card in content.combat_cards().cards() {
+        let id = &card.id.0;
+        let en = marks(&text_of(TEXT_EN, "combat_card_short", id));
+        let ru = marks(&text_of(TEXT_RU, "combat_card_short", id));
+        assert_eq!(en, ru, "метки значков в {id}");
+        for mark in en {
+            assert!(
+                ["offence", "defence", "morale"].contains(&mark.as_str()),
+                "неизвестная метка [{mark}] в {id}"
+            );
+        }
+    }
+}
+
+/// Библия мира `docs/setting.md` называет всё так же, как файлы текстов: у каждого
+/// идентификатора фракции, способности, отряда, карты, улучшения и мира есть строка
+/// с русским названием перед `(`идентификатор`` и английским названием в той же строке.
+#[test]
+fn setting_names_match_the_texts() {
+    let setting = include_str!("../../../docs/setting.md");
+    let ru: toml::Table = TEXT_RU.parse().unwrap();
+    let en: toml::Table = TEXT_EN.parse().unwrap();
+    let mut missing = Vec::new();
+    for table in [
+        "faction",
+        "ability",
+        "unit",
+        "combat_card",
+        "order_upgrade",
+        "event",
+        "world",
+    ] {
+        let ru_names = ru[table].as_table().unwrap();
+        for (id, ru_name) in ru_names {
+            let ru_name = ru_name.as_str().unwrap();
+            let en_name = en[table][id.as_str()].as_str().unwrap();
+            let found = setting.lines().any(|line| {
+                (line.contains(&format!("{ru_name} (`{id}`"))
+                    || line.contains(&format!("{ru_name} / {en_name} (`{id}`")))
+                    && line.contains(en_name)
+            });
+            if !found {
+                missing.push(format!("{table}.{id}: {ru_name} / {en_name}"));
+            }
+        }
+    }
+    assert!(missing.is_empty(), "нет в docs/setting.md: {missing:#?}");
+}
+
+/// У каждого отряда есть строка образа для справочника фракции в обоих языках.
+#[test]
+fn every_unit_has_a_blurb_in_both_languages() {
+    let content = Content::builtin().unwrap();
+    let units: BTreeSet<String> = content
+        .factions()
+        .iter()
+        .flat_map(|faction| faction.units.iter().map(|unit| unit.id.clone()))
+        .collect();
+    for text in [TEXT_EN, TEXT_RU] {
+        assert_eq!(names(text, "unit_blurb"), units, "образы отрядов");
+    }
+}

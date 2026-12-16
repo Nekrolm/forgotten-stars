@@ -189,7 +189,7 @@ func _decks(player: Dictionary, own: bool) -> Control:
 	for entry: Dictionary in player.get("combat_cards", []):
 		var row := HBoxContainer.new()
 		row.add_child(_cell("%d×" % int(entry["count"]), DIM))
-		row.add_child(CardTile.face_up(_card(String(entry["card"])), true))
+		row.add_child(CardFace.combat(_card(String(entry["card"])), CardFace.Layout.CHIP))
 		grid.add_child(row)
 	column.add_child(grid)
 	var note := _cell(tr("ui.combat_deck_note"), DIM)
@@ -227,7 +227,11 @@ func _reference(faction: String) -> Control:
 	units.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		return [String(a["class"]), int(a["level"])] < [String(b["class"]), int(b["level"])])
 	for unit: Dictionary in units:
-		grid.add_child(_cell(_names.unit_kind(String(unit["id"]))))
+		var name_cell := _cell(_names.unit_kind(String(unit["id"])))
+		# Образ отряда — по наведению, в таблице только цифры.
+		name_cell.tooltip_text = tr("unit_blurb." + String(unit["id"]))
+		name_cell.mouse_filter = Control.MOUSE_FILTER_PASS
+		grid.add_child(name_cell)
 		grid.add_child(_cell(tr("ui.class_" + String(unit["class"])), DIM))
 		grid.add_child(_cell(str(int(unit["level"]))))
 		var cost := str(int(unit["cost"]))

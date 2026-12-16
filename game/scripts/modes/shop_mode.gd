@@ -9,7 +9,6 @@ extends InteractionMode
 ## колоды покупает; улучшение приказа покупается сразу. То, что уже в колоде, в лавке
 ## не повторяется: оно видно в колоде слева.
 
-const TILE_SIZE := Vector2(124, 62)
 const DIM := Color(0.66, 0.7, 0.78)
 
 var _card := ""
@@ -106,69 +105,34 @@ func _caption(text: String) -> Label:
 	return label
 
 
-## Карточка улучшения: название, значки (у боевой карты) или приказ, цена и уровень.
+## Карточка улучшения ([CardFace]): название, значки (у боевой карты) или приказ, цена
+## (из витрины ядра, со всеми скидками) и уровень. Недоступное притушено, причина —
+## под увеличенной картой в подсказке.
 func _tile(offer: Dictionary, combat: bool) -> Button:
 	var id := String(offer["id"])
-	var button := Button.new()
-	button.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-	ModeBar.style_toggle(button)
-	button.custom_minimum_size = TILE_SIZE
-	button.focus_mode = Control.FOCUS_NONE
+	var item: Dictionary = (_content_card(id) if combat else _content_upgrade(id)).duplicate()
+	item["id"] = id
+	item["cost"] = int(offer["cost"])
+	item["level"] = int(offer["level"])
+	var face := CardFace.combat(item, CardFace.Layout.MINI) if combat \
+		else CardFace.order_upgrade(item, CardFace.Layout.MINI)
+	face.toggle_mode = true
 	var reason: Variant = offer.get("unavailable")
 	var available := reason == null and _has_purchase(id, combat)
-	button.disabled = not available
-	button.set_meta("disabled_by_mode", not available)
-	var text := tr("combat_card_text." + id) if combat else tr("order_upgrade_text." + id)
-	var name := ctx.names.combat_card(id) if combat else ctx.names.order_upgrade(id)
-	button.tooltip_text = "%s\n%s" % [name, text]
+	face.disabled = not available
+	face.set_meta("disabled_by_mode", not available)
+	face.mouse_filter = Control.MOUSE_FILTER_PASS
+	if not available:
+		face.modulate = Color(0.62, 0.62, 0.66, 0.8)
 	if reason != null:
-		button.tooltip_text += "\n\n" + tr("unavailable." + String(reason))
-	var column := VBoxContainer.new()
-	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	column.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 5)
-	column.add_theme_constant_override("separation", 1)
-	var title := Label.new()
-	title.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	title.text = name
-	title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	title.custom_minimum_size.x = TILE_SIZE.x - 12
-	title.add_theme_font_size_override("font_size", 13)
-	title.add_theme_color_override("font_color", Color(0.96, 0.92, 0.8) if available else DIM)
-	column.add_child(title)
-	var middle := HBoxContainer.new()
-	middle.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	middle.add_theme_constant_override("separation", 2)
-	if combat:
-		var icons: Dictionary = _content_card(id).get("icons", {})
-		for face: String in ["offence", "defence", "morale"]:
-			for _i in int(icons.get(face, 0)):
-				middle.add_child(FaceIcon.make(face, 11.0))
-	else:
-		var order := Label.new()
-		order.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-		order.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		order.text = ctx.names.order(String(_content_upgrade(id).get("order", "")))
-		order.add_theme_font_size_override("font_size", 11)
-		order.add_theme_color_override("font_color", DIM)
-		middle.add_child(order)
-	middle.custom_minimum_size.y = 13
-	column.add_child(middle)
-	var price := Label.new()
-	price.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-	price.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	price.text = Texts.fmt("ui.shop_price", {"cost": int(offer["cost"]), "level": int(offer["level"])})
-	price.add_theme_font_size_override("font_size", 12)
-	price.add_theme_color_override("font_color", Color(0.95, 0.8, 0.35) if available else DIM)
-	column.add_child(price)
-	button.add_child(column)
-	button.pressed.connect(func() -> void:
+		face.note = tr("unavailable." + String(reason))
+	face.pressed.connect(func() -> void:
 		if combat:
 			select_card(id)
 		else:
 			buy_order(id))
-	_tiles[id] = button
-	return button
+	_tiles[id] = face
+	return face
 
 
 func _has_purchase(id: String, combat: bool) -> bool:

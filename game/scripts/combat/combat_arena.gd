@@ -24,6 +24,8 @@ const SHIP_LENGTHS := [2.6, 3.0, 4.6, 5.8]
 const SQUAD := [3, 2, 1, 1]
 ## Ширина колонны строя по уровню (наземные и корабли).
 const GROUND_WIDTH := [3.3, 3.6, 4.6, 6.0]
+## Доля ширины колонны, длиннее которой наземная модель не бывает.
+const FIT_IN_COLUMN := 0.9
 const SHIP_WIDTH := [3.4, 3.6, 5.0, 6.0]
 const FRONT := 5.6
 const WALL_X := 4.4
@@ -37,11 +39,16 @@ const GROUND_LOOK := Vector3(0, 1.2, -2.5)
 const VOID_CAMERA := Vector3(0, 8.0, 22.5)
 const VOID_LOOK := Vector3(0, 2.6, -3.0)
 const PLANET_SKY := preload("res://shaders/planet_sky.gdshader")
+## Высота главной башни бастиона на арене и построек на фоне.
+const KEEP_HEIGHT := 5.5
+const BACKGROUND_HEIGHTS := {"city": 14.0, "factory": 9.0}
 
 var on_world := true
 var world_id := ""
 var seats: Array = [-1, -1]
 var colors: Array = [Color.WHITE, Color.WHITE]
+## Фракции сторон: по ним ищутся свои модели построек (`structures/<faction>/<kind>`).
+var factions: Array = ["", ""]
 var low := false
 var camera: Camera3D
 var tray: DiceTray
@@ -75,13 +82,14 @@ func _init() -> void:
 ## Построить арену. `spec`: `on_world`, `world_id` (мир боя или пусто), `seats` (места
 ## слева и справа), `colors` (цвета сторон), `structures` (постройки в области:
 ## `{"id", "kind", "owner"}`), `backdrop` (миры системы для фона пустоты), `levels`
-## (вид отряда → уровень).
+## (вид отряда → уровень), `factions` (фракции сторон, необязательно).
 func build(spec: Dictionary) -> void:
 	low = Presentation.is_low()
 	on_world = bool(spec.get("on_world", true))
 	world_id = String(spec.get("world_id", ""))
 	seats = spec.get("seats", [-1, -1]).duplicate()
 	colors = spec.get("colors", [Color.WHITE, Color.WHITE]).duplicate()
+	factions = spec.get("factions", ["", ""]).duplicate()
 	_levels = spec.get("levels", {})
 	for kind: String in _levels:
 		Models.levels[kind] = _levels[kind]
@@ -256,10 +264,11 @@ func _scatter_ground(spec: Dictionary) -> void:
 	# Город и фабрика этого мира — постройки на горизонте за полем боя.
 	var x := -18.0
 	for structure: Dictionary in background:
-		var color: Color = colors[seats.find(int(structure["owner"]))] if seats.has(int(structure["owner"])) \
-			else SectorMap.NEUTRAL_COLOR
+		var side := seats.find(int(structure["owner"]))
+		var color: Color = colors[side] if side >= 0 else SectorMap.NEUTRAL_COLOR
 		var kind := String(structure["kind"])
-		var building := _prop("factory_hall" if kind == "factory" else "city_block", rock, color)
+		var building := _structure_prop(kind, "factory_hall" if kind == "factory" else "city_block",
+			BACKGROUND_HEIGHTS.get(kind, 12.0), rock, color, String(factions[side]) if side >= 0 else "")
 		building.name = "Structure_%d" % int(structure["id"])
 		_put(building, Vector3(x, 0, -34.0 + _rng.randf_range(-4, 2)), _rng.randf_range(-0.3, 0.3))
 		if kind == "factory":
@@ -275,6 +284,25 @@ func _scatter_ground(spec: Dictionary) -> void:
 
 func _prop(prop: String, tint: Color, faction := Color(0.5, 0.5, 0.5)) -> Node3D:
 	var node := ArenaProps.make(prop, _rng, tint, faction)
+	_props_root.add_child(node)
+	return node
+
+
+## Постройка на фоне арены. Порядок поиска: деталь арены `arena/<prop>` (если художник
+## сделал отдельную), модель постройки фракции `structures/<faction>/<kind>`, общая
+## `structures/<kind>` (приводится к высоте `height`), заглушка детали.
+func _structure_prop(kind: String, prop: String, height: float, tint: Color, color: Color,
+		faction: String) -> Node3D:
+	var node: Node3D = null
+	if not ArenaProps.has_file(prop, faction):
+		var model := Models.structure_file_model(kind, color, faction)
+		if model != null:
+			_normalize(model, height, true)
+			node = Node3D.new()
+			node.name = prop
+			node.add_child(model)
+	if node == null:
+		node = ArenaProps.make(prop, _rng, tint, color, faction)
 	_props_root.add_child(node)
 	return node
 
@@ -298,26 +326,27 @@ func _build_fort(structure: Dictionary, side: int) -> void:
 	add_child(root)
 	var parts: Array = []
 	for z: float in [-9.6, -5.6, -1.6]:
-		var wall := ArenaProps.make("wall_segment", _rng, stone, color)
+		var wall := ArenaProps.make("wall_segment", _rng, stone, color, String(factions[side]))
 		root.add_child(wall)
 		_put(wall, Vector3(direction * WALL_X, 0, z))
 		parts.append(wall)
 	for z: float in [-12.6]:
-		var tower := ArenaProps.make("tower", _rng, stone, color)
+		var tower := ArenaProps.make("tower", _rng, stone, color, String(factions[side]))
 		root.add_child(tower)
 		_put(tower, Vector3(direction * WALL_X, 0, z))
 		parts.append(tower)
-	# Главная башня: модель постройки `bastion`, если художник её сделал, иначе своя.
-	var keep := Models.structure_file_model("bastion", color)
+	# Главная башня: модель постройки `bastion` (своя у фракции или общая), если художник
+	# её сделал, иначе своя деталь арены.
+	var keep := Models.structure_file_model("bastion", color, String(factions[side]))
 	if keep != null:
-		_normalize(keep, 5.5, true)
+		_normalize(keep, KEEP_HEIGHT, true)
 	else:
-		keep = ArenaProps.make("keep", _rng, stone, color)
-	var figure := _wrap("Bastion_%d" % id, [keep], 2.6, 5.5)
+		keep = ArenaProps.make("keep", _rng, stone, color, String(factions[side]))
+	var figure := _wrap("Bastion_%d" % id, [keep], 2.6, KEEP_HEIGHT)
 	figure.set_meta("kind", "bastion")
 	figure.set_meta("id", id)
 	figure.set_meta("side", side)
-	figure.set_meta("height", 5.5)
+	figure.set_meta("height", KEEP_HEIGHT)
 	_figures_root.add_child(figure)
 	# Главная башня — за стеной, в глубине поля: не закрывает строй от камеры.
 	var keep_at := Vector3(direction * (WALL_X + 1.2), 0, -15.5)
@@ -341,17 +370,6 @@ func capture(structure: int, color: Color, instant := false) -> void:
 
 
 func _recolor(root: Node, color: Color) -> void:
-	for node in root.find_children("*", "MeshInstance3D", true, false):
-		var mesh_instance := node as MeshInstance3D
-		var material := mesh_instance.material_override as StandardMaterial3D
-		if material == null:
-			continue
-		if material.resource_name.begins_with("faction") or material.resource_name.begins_with("glow"):
-			var copy := material.duplicate() as StandardMaterial3D
-			copy.albedo_color = color if material.resource_name.begins_with("faction") else color.lightened(0.5)
-			if copy.emission_enabled:
-				copy.emission = color.lightened(0.4)
-			mesh_instance.material_override = copy
 	Models.paint(root, color)
 
 
@@ -514,7 +532,8 @@ func _make_figure(member: Dictionary, side: int) -> Node3D:
 	var models: Array = []
 	for index in count:
 		var model := Models.unit_model(kind, unit_class, color)
-		_normalize(model, height, not ship)
+		_normalize(model, height, not ship, 0.0 if ship else GROUND_WIDTH[level] * FIT_IN_COLUMN)
+		Models.play_idle(model, _rng.randi())
 		models.append(model)
 	var footprint: float = (SHIP_WIDTH[level] * 0.45) if ship else GROUND_WIDTH[level] * 0.42
 	var figure_height := height if not ship else height * 0.35
@@ -551,10 +570,15 @@ func _make_figure(member: Dictionary, side: int) -> Node3D:
 
 
 ## Привести модель к высоте (наземные) или длине (корабли) и поставить на землю.
-static func _normalize(model: Node3D, size: float, ground: bool) -> void:
+## Размер модели — подсказка `Anchor_Scale` или габариты ([method Models.size_for_fit]).
+## `max_length` (если больше нуля) — предел длины в плане: длинная машина, чья подсказка
+## задаёт высоту, не вылезает из своей колонны строя.
+static func _normalize(model: Node3D, size: float, ground: bool, max_length := 0.0) -> void:
 	var box := Models.measure(model)
-	var measured := box.size.y if ground else maxf(box.size.z, box.size.x)
+	var measured := Models.size_for_fit(model, not ground)
 	var factor := size / maxf(measured, 0.01)
+	if max_length > 0.0:
+		factor = minf(factor, max_length / maxf(maxf(box.size.x, box.size.z), 0.01))
 	model.scale = Vector3.ONE * factor
 	model.position = Vector3(0, -box.position.y * factor if ground else 0.0, 0)
 
@@ -596,21 +620,11 @@ func _wrap(node_name: String, models: Array, footprint: float, height: float) ->
 	return figure
 
 
-## Жетон подкрепления отличается от отряда подставкой-диском цвета стороны.
+## Жетон подкрепления отличается от отряда подставкой цвета стороны: моделью жетона
+## `tokens/asset_reinforcement` или диском.
 func _add_token_base(figure: Node3D, color: Color, footprint: float) -> void:
-	var disc := MeshInstance3D.new()
+	var disc := Tokens.asset("reinforcement", footprint * 1.8, color)
 	disc.name = "TokenBase"
-	var mesh := CylinderMesh.new()
-	mesh.top_radius = footprint * 0.85
-	mesh.bottom_radius = footprint * 0.9
-	mesh.height = 0.08
-	disc.mesh = mesh
-	var material := StandardMaterial3D.new()
-	material.albedo_color = color.darkened(0.35)
-	material.emission_enabled = true
-	material.emission = color * 0.4
-	disc.material_override = material
-	disc.position.y = 0.04
 	figure.add_child(disc)
 
 
@@ -684,16 +698,25 @@ func set_routed(key: String, routed: bool, animate := true) -> void:
 	var members := _members(figure)
 	if was == routed:
 		return
+	# Своя анимация бегства заменяет наклон; при сборе снова идёт ожидание.
+	var tilts: Array = []
+	for model: Node3D in members:
+		var animated := Models.play_once(model, "rout") if routed else false
+		if not routed:
+			Models.resume_idle(model)
+		tilts.append(Vector3.ZERO if animated else tilt)
 	if not animate or not is_inside_tree() or low:
 		figure.position = target
-		for model: Node3D in members:
-			model.rotation = tilt
+		for index in members.size():
+			var model: Node3D = members[index]
+			model.rotation = tilts[index]
 			_set_dim(model, routed)
 		return
 	var tween := _tween(figure).set_parallel(true)
 	tween.tween_property(figure, "position", target, 0.5).set_trans(Tween.TRANS_SINE)
-	for model: Node3D in members:
-		tween.tween_property(model, "rotation", tilt, 0.45).set_trans(Tween.TRANS_BACK)
+	for index in members.size():
+		var model: Node3D = members[index]
+		tween.tween_property(model, "rotation", tilts[index], 0.45).set_trans(Tween.TRANS_BACK)
 		_set_dim(model, routed)
 	var at := figure.position + Vector3(0, float(figure.get_meta("height")) * 0.6, 0)
 	if routed:
@@ -754,10 +777,14 @@ func destroy(key: String, instant := false) -> void:
 		fx.explosion(figure.position + Vector3(0, height * 0.4, 0), clampf(height * 0.6, 0.8, 3.0), not ship)
 	for model: Node3D in _members(figure):
 		_char(model)
+		_set_dim(model, false)
+		# Своя анимация гибели заменяет опрокидывание остова.
+		if Models.play_once(model, "death"):
+			continue
+		Models.stop_animation(model)
 		model.rotation = Vector3(_rng.randf_range(-0.5, 0.5), _rng.randf() * TAU, _rng.randf_range(0.6, 1.4)) \
 			if not ship else Vector3(_rng.randf_range(-0.8, 0.8), 0, _rng.randf_range(-1.2, 1.2))
 		model.scale *= Vector3(1.0, 0.6, 1.0) if not ship else Vector3.ONE * 0.85
-		_set_dim(model, false)
 	if not ship and on_world:
 		var crater := MeshInstance3D.new()
 		crater.name = "Crater"
@@ -970,6 +997,8 @@ func _idle(figure: Node3D, _delta: float) -> void:
 			sin(_time * 0.5 + phase) * 0.3, cos(_time * 0.37 + phase) * 0.3), 0.05)
 		return
 	for model: Node3D in _members(figure):
+		if model.has_meta("animated"):
+			continue
 		var base: Vector3 = model.get_meta("base", Vector3.ZERO)
 		var model_phase := float(model.get_meta("phase", 0.0))
 		var bob := sin(_time * 2.4 + model_phase) * 0.025 * float(figure.get_meta("height"))
@@ -1025,6 +1054,11 @@ func _fire(delta: float) -> void:
 
 
 ## Отдача: фигура смотрит вдоль −Z обёртки, толчок — назад по +Z; покачивание вернёт её.
+## У модели со своей анимацией атаки вместо толчка играет `attack`.
 func _recoil(member: Node3D, _direction: float) -> void:
+	if Models.play_once(member, "attack", false):
+		return
+	if member.has_meta("animated"):
+		return
 	var base: Vector3 = member.get_meta("base", member.position)
 	member.position = base + Vector3(0, 0, 0.14)

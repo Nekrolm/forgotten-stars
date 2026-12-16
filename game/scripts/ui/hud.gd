@@ -127,8 +127,23 @@ func refit_bars() -> void:
 	_reserve_bar_space.call_deferred()
 
 
+## Верхняя строка не шире экрана: на узком экране (крупный масштаб интерфейса) сначала
+## прячется подпись «Скорость», затем название фазы. Кнопки остаются всегда.
+func _fit_top_bar() -> void:
+	var row := $Root/TopBar/Pad/Row as HBoxContainer
+	var optional: Array[Control] = [row.get_node("SpeedTitle") as Control, _phase]
+	for label in optional:
+		label.visible = true
+	var room := get_viewport().get_visible_rect().size.x - 24.0
+	for label in optional:
+		if row.get_combined_minimum_size().x <= room:
+			break
+		label.visible = false
+
+
 ## Полоса режима и рука в бою встают между своей панелью и журналом.
 func _reserve_bar_space() -> void:
+	_fit_top_bar()
 	var left := _player_panel.get_rect().end.x + 12.0 if _player_panel.visible else 12.0
 	var screen := get_viewport().get_visible_rect().size.x
 	var right := screen - _log_panel.get_rect().position.x + 12.0 if _log_panel.visible else 12.0
@@ -525,7 +540,10 @@ func show_game_over(result: Dictionary, with_names: Names) -> void:
 		var faction := _faction_id(seat)
 		var box := VBoxContainer.new()
 		box.alignment = BoxContainer.ALIGNMENT_CENTER
-		var mark := FactionMark.make(faction, 72.0)
+		# Эмблема победителя — объёмная, как в заставке боя; без графики — плоская метка.
+		var color: Color = SectorMap.FACTION_COLORS.get(faction, Color.WHITE)
+		var mark: Control = FactionMark.make(faction, 72.0) if Presentation.is_headless() \
+			else EmblemView.make(faction, color, 112.0)
 		mark.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		box.add_child(mark)
 		var label := Label.new()
@@ -553,7 +571,7 @@ func show_game_over(result: Dictionary, with_names: Names) -> void:
 		var seat := int(standing["seat"])
 		var faction := _faction_id(seat)
 		var winner := winners.has(seat)
-		var color := CardTile.CHOSEN_COLOR if winner else Color(0.9, 0.92, 0.96)
+		var color := CardFace.CHOSEN_COLOR if winner else Color(0.9, 0.92, 0.96)
 		var stats: Dictionary = _stats_by_seat.get(seat, {})
 		var holder := CenterContainer.new()
 		holder.add_child(FactionMark.make(faction, 20.0))

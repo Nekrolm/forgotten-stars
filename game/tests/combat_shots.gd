@@ -20,8 +20,9 @@ const COMBAT_GAMES := [
 	{"config": {"seed": 19, "seats": ["human", "aggressive"]}, "rng": 136},
 ]
 const COMBAT_SHOTS := ["10_versus_throw", "11_versus_under", "12_arena_start", "13_arena_fight",
-	"14_arena_rout", "15_arena_outcome", "16_arena_ability_target", "17_void_start", "18_void_fight",
-	"19_orbital_strike"]
+	"14_arena_rout", "15_arena_outcome", "16_arena_ability_target", "18_void_fight", "19_orbital_strike"]
+## Снимок начала боя в пустоте берётся, если заставка этого боя кончилась при снятой
+## арене, но партию из-за него не ждём: в выбранных партиях так бывает не всегда.
 
 var out_dir := "/tmp/m5-shots/part1"
 var parts: Array = ["map", "showcase", "combat"]
@@ -229,6 +230,9 @@ func _showcase() -> void:
 		arena.tray.set_tokens(0, {"offence": 1, "morale": 2})
 		await _frames(90)
 		await _shot("20_showcase_ground" if on_world else "21_showcase_void")
+		# Второй кадр чуть позже: видно, что анимации моделей идут.
+		await create_timer(0.7).timeout
+		await _shot("20_showcase_ground_later" if on_world else "21_showcase_void_later")
 		arena.queue_free()
 		await process_frame
 

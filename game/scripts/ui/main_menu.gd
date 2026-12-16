@@ -51,6 +51,7 @@ func _ready() -> void:
 		_reference.open_reference(faction, _content))
 	_content = JSON.parse_string(StarsSession.content())
 	Models.set_levels(_content)
+	CardFace.set_content(_content)
 	for faction: Dictionary in _content.get("factions", []):
 		_factions.append(String(faction["id"]))
 	_setup.setup(_factions)

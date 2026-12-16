@@ -29,6 +29,8 @@ godot_test() {
 echo "== Godot: импорт и тесты без графики"
 tools/godot-import.sh
 godot_test res://tests/smoke.gd
+godot_test res://tests/asset_conventions.gd
+godot_test res://tests/cards.gd
 godot_test res://tests/full_game.gd
 godot_test res://tests/game_scene.gd
 godot_test res://tests/presentation.gd
