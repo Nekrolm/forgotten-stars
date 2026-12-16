@@ -17,7 +17,7 @@ const FACES := ["offence", "defence", "morale"]
 const SOURCES := ["dice", "tokens", "cards", "units", "reinforcements", "bastion"]
 const HAND_BOTTOM := 34.0
 const DIM := Color(0.62, 0.66, 0.74)
-const HAND_SIZE: Vector2 = CardFace.SIZES[CardFace.Layout.HAND]
+const HAND_SIZE: Vector2 = CardFace.COMBAT_HAND_SIZE
 
 ## Сколько места по краям занято другими панелями (журнал справа).
 var reserve_left := 0.0

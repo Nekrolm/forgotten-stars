@@ -42,7 +42,7 @@ func _check(type: String, id: String, layout: int, locale: String) -> void:
 	for _i in 3:
 		await process_frame
 	checked += 1
-	var expected: Vector2 = CardFace.SIZES[layout]
+	var expected: Vector2 = face.card_size()
 	if not face.size.is_equal_approx(expected):
 		failures.append("%s: size %s, not %s" % [where, face.size, expected])
 	# Всё содержимое помещается в карту: рамка не растёт, обрезать нечего.

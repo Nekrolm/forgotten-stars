@@ -17,6 +17,8 @@ extends Button
 enum Layout { FULL, HAND, MINI, CHIP }
 
 const SIZES := [Vector2(248, 352), Vector2(156, 214), Vector2(128, 164), Vector2(138, 46)]
+## Боевая карта на руке ниже: короткий текст значками, а рука не закрывает кубики боя.
+const COMBAT_HAND_SIZE := Vector2(150, 176)
 const BACK_SIZE := Vector2(20, 30)
 const CHOSEN_COLOR := Color(1.0, 0.85, 0.3)
 const TITLE_COLOR := Color(0.98, 0.94, 0.84)
@@ -31,7 +33,7 @@ const TITLE_LINES := [3, 2, 2, 1]
 const TITLE_MIN_SIZE := 9
 const TITLE_SIZES := [17, 13, 12, 12]
 const TEXT_SIZES := [13, 11, 11, 11]
-const ICON_SIZES := [20.0, 15.0, 14.0, 12.0]
+const ICON_SIZES := [20.0, 14.0, 14.0, 12.0]
 const FACE_ORDER := ["offence", "defence", "morale"]
 ## Указатель шторма на карте события: стрелки направлений.
 const STORM_ARROWS := {
@@ -124,6 +126,11 @@ static func _create(card_type: String, card_data: Dictionary, card_layout: Layou
 	return face
 
 
+## Размер карты: по размеру вида, боевая карта на руке — [constant COMBAT_HAND_SIZE].
+func card_size() -> Vector2:
+	return COMBAT_HAND_SIZE if type == "combat" and layout == Layout.HAND else SIZES[layout]
+
+
 ## Название карты.
 func title_text() -> String:
 	match type:
@@ -157,7 +164,7 @@ func type_text() -> String:
 
 func _build() -> void:
 	auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-	custom_minimum_size = SIZES[layout]
+	custom_minimum_size = card_size()
 	focus_mode = Control.FOCUS_NONE
 	clip_contents = true
 	tooltip_text = full_text() if layout != Layout.FULL else ""
@@ -191,7 +198,7 @@ func _build() -> void:
 	body.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	# Свободное место делят картинка и текст; текст прижат к верху своей части.
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	body.size_flags_stretch_ratio = 1.4 if layout != Layout.MINI else 0.01
+	body.size_flags_stretch_ratio = 0.01 if layout == Layout.MINI else (0.6 if layout == Layout.HAND else 1.2)
 	body.add_theme_constant_override("separation", 5)
 	column.add_child(body)
 	var icons := _icon_column()
@@ -236,7 +243,7 @@ func _title_row() -> HBoxContainer:
 	row.add_child(title)
 	if TITLE_LINES[layout] == 1:
 		# Ширина названия известна заранее: карточка фиксированного размера.
-		var room: float = SIZES[layout].x - 10.0 - 11.0 - 4.0
+		var room: float = card_size().x - 10.0 - 11.0 - 4.0
 		var font_size: int = TITLE_SIZES[layout]
 		while font_size > TITLE_MIN_SIZE and UiStyle.title_font().get_string_size(title.text,
 				HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x > room:
