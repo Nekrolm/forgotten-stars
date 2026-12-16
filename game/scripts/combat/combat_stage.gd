@@ -214,7 +214,7 @@ func _enter_strike(seat: int, from: int, target: int, ships: Array, instant: boo
 	map_tray.position = Vector3(0, 0.02, radius + 2.2)
 	map.set_focus([map.area_system(target)], [from, target])
 	map.rig.smoothing = CAMERA_SMOOTHING if not instant else _default_smoothing
-	map.rig.frame(aim + Vector3(0, radius * 1.5, 0), STRIKE_DISTANCE + radius * 2.0, 0.0, 22.0, instant)
+	map.rig.frame(aim + Vector3(0, radius * 1.4, 0), STRIKE_DISTANCE + radius * 2.6, 0.0, 22.0, instant)
 	_restore_smoothing_later()
 	set_meta("from", from)
 	_stage_strike_ships(ships, instant)
@@ -232,7 +232,8 @@ func _stage_strike_ships(ships: Array, instant: bool) -> void:
 	for index in _strike_ships.size():
 		var spread := (index - (_strike_ships.size() - 1) / 2.0) * 0.9
 		var side := toward.cross(Vector3.UP).normalized()
-		var point := center + toward * (radius + 1.4) + side * spread + Vector3(0, radius * 2.0 + 1.6, 0)
+		# Не выше, чем помещается в кадр камеры удара (см. [method _enter_strike]).
+		var point := center + toward * (radius + 1.4) + side * spread + Vector3(0, radius * 1.6 + 1.2, 0)
 		var id := int(_strike_ships[index])
 		map.stage_unit(id, point, 0.0 if instant else 0.6)
 		var node := map.unit_node(id)

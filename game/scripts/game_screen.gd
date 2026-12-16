@@ -12,7 +12,7 @@ const RETREAT_PREVIEW := 2.5
 ## События, после которых полоса режима, ждущего ответа ядра, больше не нужна: очередь
 ## показывает уже другое (бой, конец приказа, новая фаза), и прежняя подсказка устарела.
 const BAR_CLOSERS := ["combat_started", "orbital_strike_started", "order_resolved",
-	"phase_started", "round_started", "game_ended"]
+	"phase_started", "round_started", "game_ended", "combat_decided"]
 
 @onready var client: GameClient = $GameClient
 @onready var map: SectorMap = $SectorMap

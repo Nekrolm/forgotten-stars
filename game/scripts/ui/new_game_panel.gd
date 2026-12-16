@@ -65,7 +65,7 @@ func refresh_texts() -> void:
 	var own := maxi(_faction.selected, 0)
 	_faction.clear()
 	for faction: String in factions:
-		_faction.add_item(tr("faction." + faction))
+		_faction.add_icon_item(FactionMark.texture(faction), tr("faction." + faction))
 	if not factions.is_empty():
 		_faction.select(mini(own, factions.size() - 1))
 	var mode := maxi(_mode.selected, 0)
@@ -146,7 +146,7 @@ func _opponent_row(index: int, taken: Array) -> Control:
 	var selected := 0
 	for id_index in factions.size():
 		var id := String(factions[id_index])
-		faction.add_item(tr("faction." + id))
+		faction.add_icon_item(FactionMark.texture(id), tr("faction." + id))
 		var item := faction.item_count - 1
 		if id == String(opponent["faction"]):
 			selected = item

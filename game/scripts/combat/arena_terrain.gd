@@ -26,7 +26,12 @@ var _ridge := FastNoiseLite.new()
 
 func _init(world: String) -> void:
 	world_id = world
-	look = PlanetLook.of(world)
+	look = PlanetLook.of(world).duplicate()
+	# Светлая земля (лёд, песок) под солнцем сливается со скалами и туманом: скалы темнее,
+	# пятна на земле глубже. `glare` от 0 (тёмный мир) до 1 (лёд).
+	var glare := smoothstep(0.4, 0.7, (look["ground"] as Color).get_luminance())
+	look["glare"] = glare
+	look["rock"] = (look["rock"] as Color).darkened(0.35 * glare)
 	var seed := PlanetLook.seed_of(world)
 	_noise.seed = seed
 	_noise.frequency = 0.035
@@ -112,8 +117,9 @@ func mesh(low: bool) -> ArrayMesh:
 		if column < columns and row < rows:
 			var normal := (up - p).cross(right - p).normalized()
 			slope = 1.0 - absf(normal.y)
-		var tint := ground.lerp(ground.darkened(0.25), clampf(_noise.get_noise_2d(p.x * 3.0, p.z * 3.0) + 0.5, 0.0, 1.0))
-		tint = tint.lerp(rock, smoothstep(0.25, 0.6, slope))
+		var spots := clampf(_noise.get_noise_2d(p.x * 3.0, p.z * 3.0) + 0.5, 0.0, 1.0)
+		var tint := ground.lerp(ground.darkened(0.25 + 0.2 * float(look["glare"])), spots)
+		tint = tint.lerp(rock, smoothstep(0.25 - 0.1 * float(look["glare"]), 0.6, slope))
 		tint = tint.lerp(peak, smoothstep(14.0, 24.0, p.y) * (0.3 if look["biome"] in ["desert", "rust", "volcanic"] else 0.9))
 		tint = tint.lerp(Color(0.08, 0.07, 0.06), scorch(p.x, p.z) * 0.55)
 		tool.set_color(tint)

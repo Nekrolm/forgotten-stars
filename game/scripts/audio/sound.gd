@@ -198,10 +198,10 @@ func _set_music(track: String) -> void:
 	var old := _music[_music_index]
 	_music_index = (_music_index + 1) % _music.size()
 	var fresh := _music[_music_index]
-	var fade := create_tween().set_parallel(true)
 	if old.playing:
+		var fade := create_tween()
 		fade.tween_property(old, "volume_db", -60.0, CROSSFADE)
-		fade.chain().tween_callback(old.stop)
+		fade.tween_callback(old.stop)
 	var stream := music_stream(track) if not track.is_empty() else null
 	if stream == null:
 		return

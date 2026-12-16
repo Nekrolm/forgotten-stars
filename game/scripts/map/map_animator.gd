@@ -440,7 +440,8 @@ func _anim_token_fly_in(event: Dictionary, duration: float) -> void:
 	_until_view.append(token)
 
 
-## Раскрытие: верхний жетон подпрыгивает и переворачивается, над ним — вид приказа.
+## Раскрытие: верхний жетон подпрыгивает и переворачивается (вид приказа подписан на самом
+## жетоне).
 func _anim_token_flip(event: Dictionary, duration: float) -> void:
 	var token := _top_token(int(event["system"]))
 	if token == null:
@@ -455,25 +456,6 @@ func _anim_token_flip(event: Dictionary, duration: float) -> void:
 	tween.tween_property(token, "rotation:x", TAU, duration * 0.25)
 	tween.parallel().tween_property(token, "position:y", rest.y, duration * 0.25).set_trans(Tween.TRANS_BOUNCE) \
 		.set_ease(Tween.EASE_OUT)
-	var label := Label3D.new()
-	label.text = _text("order." + String(event["kind"]))
-	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	label.fixed_size = true
-	label.pixel_size = 0.0006
-	label.font_size = 40
-	label.outline_size = 14
-	label.no_depth_test = true
-	label.modulate = _color(int(event["seat"])).lightened(0.55)
-	label.position = token.global_position + Vector3(0, 1.4, 0)
-	label.scale = Vector3.ONE * 0.2
-	_fx.add_child(label)
-	var pop := _tween()
-	pop.tween_interval(duration * 0.35)
-	pop.tween_property(label, "scale", Vector3.ONE, duration * 0.2).set_trans(Tween.TRANS_BACK) \
-		.set_ease(Tween.EASE_OUT)
-	pop.tween_interval(duration * 0.9)
-	pop.tween_property(label, "modulate:a", 0.0, duration * 0.4)
-	pop.tween_callback(label.queue_free)
 
 
 ## Жетон уходит на колоду событий: с карты в интерфейс, к строке приказов игрока.

@@ -56,8 +56,5 @@ static func present(event: Dictionary, map: SectorMap, client: GameClient, hud: 
 				map.float_text(map.area_center(int(event["area"])),
 					TranslationServer.translate("ui.cue_objective"),
 					map.faction_color(int(event["owner"])).lightened(0.45), 1.0)
-		"storm_placed":
-			map.float_text(map.border_center(event["border"]),
-				TranslationServer.translate("ui.cue_storm_placed"), Color(0.8, 0.6, 1.0), 1.4)
 		"player_eliminated":
 			hud.cue(Texts.fmt("ui.cue_eliminated", {"who": names.seat(seat)}), 2.5)

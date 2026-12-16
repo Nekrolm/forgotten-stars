@@ -12,7 +12,7 @@ extends Node3D
 const SHIPS := [["cathedral_cruiser", "choir"], ["beacon_ship", "wardens"], ["nacre_spire", "remnant"],
 	["chain_hulk", "clans"]]
 const PLANET := "ghalmet"
-const SHIP_LENGTH := 3.4
+const SHIP_LENGTH := 2.4
 
 var _factions: Array = []
 var _content: Dictionary = {}
@@ -41,6 +41,10 @@ func _ready() -> void:
 	%RulesButton.pressed.connect(func() -> void: _rules.open(_content))
 	%QuitButton.pressed.connect(func() -> void: get_tree().quit())
 	_continue.pressed.connect(_on_continue)
+	# Пока открыты настройки или справочник, заголовок и пункты меню не мешают читать.
+	for overlay: Control in [_settings, _rules]:
+		overlay.visibility_changed.connect(func() -> void:
+			$UI/Margin.visible = not (_settings.visible or _rules.visible))
 	_setup.back_pressed.connect(_show_setup.bind(false))
 	_setup.start_requested.connect(_on_start)
 	_setup.reference_requested.connect(func(faction: String) -> void:

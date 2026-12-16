@@ -839,10 +839,11 @@ func release_piece(node: Node3D, serial: int) -> void:
 
 ## Фигура встаёт на место сразу: переезд, начатый раньше, обрывается.
 func _settle(node: Node3D) -> void:
-	var tween: Variant = node.get_meta("move_tween", null)
-	if tween is Tween and (tween as Tween).is_valid():
-		(tween as Tween).kill()
-	node.remove_meta("move_tween")
+	if node.has_meta("move_tween"):
+		var tween: Variant = node.get_meta("move_tween")
+		if tween is Tween and (tween as Tween).is_valid():
+			(tween as Tween).kill()
+		node.remove_meta("move_tween")
 	node.set_meta("transit", 0)
 
 

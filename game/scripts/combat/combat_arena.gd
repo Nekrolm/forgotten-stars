@@ -174,12 +174,13 @@ func _build_ground(spec: Dictionary) -> void:
 	sky.sky_material = sky_material
 	environment.sky = sky
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	environment.ambient_light_color = (look["horizon"] as Color).lerp(Color.WHITE, 0.3)
+	var glare := float(look.get("glare", 0.0))
+	environment.ambient_light_color = (look["horizon"] as Color).lerp(Color.WHITE, 0.3).darkened(0.25 * glare)
 	environment.ambient_light_energy = 0.38
 	environment.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
 	environment.fog_enabled = true
 	environment.fog_light_color = (look["horizon"] as Color).darkened(0.1)
-	environment.fog_density = 0.0028
+	environment.fog_density = 0.0028 * (1.0 - 0.5 * glare)
 	environment.fog_sky_affect = 0.0
 	environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	environment.glow_enabled = not low
@@ -398,15 +399,15 @@ func _build_void(spec: Dictionary) -> void:
 	sun.light_energy = 1.3
 	add_child(sun)
 	sun.rotation_degrees = Vector3(-30, 135, 0)
-	# Миры этой системы висят на фоне — большие и далёкие.
+	# Миры этой системы висят на фоне — далеко и выше строя, чтобы не заслонять бой.
 	var backdrop: Array = spec.get("backdrop", [])
-	var places := [Vector3(-70, -12, -150), Vector3(95, 25, -210), Vector3(-160, 40, -260)]
+	var places := [Vector3(-110, 30, -260), Vector3(130, 52, -320), Vector3(-210, 70, -360)]
 	for index in mini(backdrop.size(), places.size()):
 		var world := String(backdrop[index])
 		var sphere := MeshInstance3D.new()
 		sphere.name = "Backdrop_" + world
 		var mesh := SphereMesh.new()
-		var radius := 30.0 - index * 8.0
+		var radius := 16.0 - index * 4.0
 		mesh.radius = radius
 		mesh.height = radius * 2.0
 		mesh.radial_segments = 48
