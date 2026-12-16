@@ -541,7 +541,8 @@ fn beam_descent_brings_a_unit_from_another_world() {
     assert!(events.contains(&EventKind::UnitMoved {
         unit: watcher,
         from: osselun,
-        to: ioskara
+        to: ioskara,
+        via: vec![]
     }));
     assert_eq!(
         scenario.state().pieces().unit(watcher).unwrap().area,
@@ -695,7 +696,8 @@ fn one_voice_gives_a_die_and_brings_a_unit_counted_by_novices() {
     assert!(events.contains(&EventKind::UnitMoved {
         unit: cantor,
         from: jurmund,
-        to: ioskara
+        to: ioskara,
+        via: vec![]
     }));
 }
 

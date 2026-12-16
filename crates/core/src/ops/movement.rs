@@ -7,7 +7,7 @@
 //! только из неё же. Это и есть перевозка: свои корабли делают пустоту своей, и через неё
 //! проходит путь наземных отрядов.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use serde::{Deserialize, Serialize};
 
@@ -154,10 +154,17 @@ impl Movement {
     /// Путь лежит только в системе отправления и в активной системе, не идёт через шторм
     /// и через спорные, ничьи и вражеские области.
     pub fn has_ground_path(&self, state: &GameState, from: AreaId, to: AreaId) -> bool {
-        self.path(state, from, to, None)
-            || self
-                .bridge(state)
-                .is_some_and(|bridge| self.path(state, from, to, Some(bridge)))
+        self.ground_route(state, from, to).is_some()
+    }
+
+    /// Промежуточные области пути наземного отряда (без областей отправления и назначения):
+    /// по ним клиент показывает, как отряд шёл. `None`, если пути нет. Из нескольких путей
+    /// выбирается кратчайший, при равной длине — с меньшими номерами областей.
+    pub fn ground_route(&self, state: &GameState, from: AreaId, to: AreaId) -> Option<Vec<AreaId>> {
+        self.route(state, from, to, None).or_else(|| {
+            self.bridge(state)
+                .and_then(|bridge| self.route(state, from, to, Some(bridge)))
+        })
     }
 
     /// Ничья пустота, которую способность ещё разрешает использовать как свою.
@@ -167,7 +174,14 @@ impl Movement {
             .then_some(area)
     }
 
-    fn path(&self, state: &GameState, from: AreaId, to: AreaId, bridge: Option<AreaId>) -> bool {
+    /// Поиск в ширину по своим областям; возвращает промежуточные области пути.
+    fn route(
+        &self,
+        state: &GameState,
+        from: AreaId,
+        to: AreaId,
+        bridge: Option<AreaId>,
+    ) -> Option<Vec<AreaId>> {
         let board = state.board();
         let allowed = [board.area(from).system, self.active];
         let passable = |link: &Link| {
@@ -176,26 +190,35 @@ impl Movement {
                     || modifiers::can_cross_storm(state, self.seat, UnitClass::Ground)
             })
         };
+        let mut parent: BTreeMap<AreaId, AreaId> = BTreeMap::new();
         let mut reached = BTreeSet::from([from]);
-        let mut frontier = vec![from];
-        while let Some(area) = frontier.pop() {
+        let mut frontier = VecDeque::from([from]);
+        while let Some(area) = frontier.pop_front() {
             for link in board.links(area) {
                 if !passable(link) {
                     continue;
                 }
                 if link.to == to {
-                    return true;
+                    let mut path = Vec::new();
+                    let mut step = area;
+                    while step != from {
+                        path.push(step);
+                        step = parent[&step];
+                    }
+                    path.reverse();
+                    return Some(path);
                 }
                 let next = board.area(link.to);
                 if allowed.contains(&next.system)
                     && (self.friendly_at_ground_start.contains(&link.to) || bridge == Some(link.to))
                     && reached.insert(link.to)
                 {
-                    frontier.push(link.to);
+                    parent.insert(link.to, area);
+                    frontier.push_back(link.to);
                 }
             }
         }
-        false
+        None
     }
 
     /// Учесть перемещение отряда. Возвращает `true`, если область назначения только что
@@ -207,7 +230,10 @@ impl Movement {
             .is_some_and(|u| u.class == UnitClass::Ground);
         // Отряд прошёл через ничью пустоту, если без неё пути не было. Отряд уже стоит
         // в области назначения, поэтому путь проверяется от области отправления.
-        if ground && from != to && !self.path(state, from, to, None) && self.bridge(state).is_some()
+        if ground
+            && from != to
+            && self.route(state, from, to, None).is_none()
+            && self.bridge(state).is_some()
         {
             self.bridged += 1;
         }

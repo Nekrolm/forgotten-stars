@@ -110,7 +110,7 @@ pub fn event(board: &Board, session: &Session, kind: &EventKind) -> Option<Strin
             at(*area)
         ),
         EventKind::AssetGained { seat, kind } => format!("{} gains {kind:?}", who(*seat)),
-        EventKind::UnitMoved { unit, from, to } => {
+        EventKind::UnitMoved { unit, from, to, .. } => {
             format!("unit {} moves {} -> {}", unit.0, at(*from), at(*to))
         }
         EventKind::CombatStarted {

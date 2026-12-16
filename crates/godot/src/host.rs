@@ -309,7 +309,8 @@ impl Host {
 }
 
 /// Данные игры, нужные клиенту для показа: фракции с отрядами и постройками, боевые карты,
-/// карты событий, улучшения приказов (к какому приказу относится каждое), раскладки. Геометрия поля приходит в виде партии (`board`).
+/// карты событий, улучшения приказов (к какому приказу относится каждое), раскладки, имена
+/// всех видов событий (`event_kinds`). Геометрия поля приходит в виде партии (`board`).
 pub fn content_json(content: &Content) -> String {
     let setups: Vec<Value> = content
         .setups()
@@ -324,6 +325,7 @@ pub fn content_json(content: &Content) -> String {
         "order_upgrades": content.order_upgrades().upgrades(),
         "setups": setups,
         "systems": content.systems().tiles(),
+        "event_kinds": stars_core::event::EventKind::NAMES,
     }))
 }
 
@@ -540,6 +542,9 @@ mod tests {
         assert!(!content["event_cards"].as_array().unwrap().is_empty());
         assert_eq!(content["setups"][0]["id"], "duel");
         assert!(content["systems"].as_array().unwrap().len() >= 16);
+        let kinds = content["event_kinds"].as_array().unwrap();
+        assert_eq!(kinds.len(), stars_core::event::EventKind::NAMES.len());
+        assert!(kinds.iter().any(|kind| kind == "unit_moved"));
     }
 
     #[test]
