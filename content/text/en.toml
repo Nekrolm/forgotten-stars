@@ -126,6 +126,34 @@ junk_crawler = "Junk Crawler"
 chain_hulk = "Chain Hulk"
 furnace_walker = "Furnace Walker"
 
+# Unit flavour lines: tooltip in the faction reference.
+
+[unit_blurb]
+watcher = "The order's light scouts with hand lanterns: first in, last out."
+lantern_frigate = "A narrow picket ship with a searchlight on its prow."
+plated_guard = "The order's line infantry in white enamel, holding formation under any fire."
+siege_ark = "An armoured self-propelled fortress that is its own wall."
+beacon_ship = "A heavy ship with a beacon tower that directs the fleet's fire."
+lantern_colossus = "A walking fortress with a huge lantern for a head."
+novice = "A crowd of converts in plain resonator masks."
+herald_corvette = "A fast herald ship with horns along its hull."
+blade_cantor = "Fighters who sing in time with their blades."
+bone_reaper = "A living engine of bone and copper that the choir feeds its own."
+cathedral_cruiser = "A long resonator ship humming a single note."
+rift_voice = "A giant resonator on legs through which the Rift itself sings."
+glass_husk = "Hollow glass bodies: easy to shatter, but the light leaves whole."
+shard_skiff = "A light shard that cuts through a line and slips back into the void."
+lightbearer = "Keepers of the light inside the husks."
+mirror_strider = "A tall figure of mirrors that leads its own out of harm's way."
+nacre_spire = "A twisted ship of nacre, shaped like a shell."
+hollow_sovereign = "The last who remembers the ancient people whole."
+scrapper = "A mob with crowbars and cutters, winning by numbers and noise."
+hulk_raft = "A bundle of old hulls: it takes the blow and nobody mourns it."
+welder = "Craftsmen who mend anything in the middle of a fight."
+junk_crawler = "A tracked heap of scrap that drives straight at the enemy."
+chain_hulk = "Ships welded into one with chains."
+furnace_walker = "A walking smelter that melts down everything it picks up."
+
 # Structures.
 
 [structure]

@@ -512,3 +512,17 @@ fn setting_names_match_the_texts() {
     }
     assert!(missing.is_empty(), "нет в docs/setting.md: {missing:#?}");
 }
+
+/// У каждого отряда есть строка образа для справочника фракции в обоих языках.
+#[test]
+fn every_unit_has_a_blurb_in_both_languages() {
+    let content = Content::builtin().unwrap();
+    let units: BTreeSet<String> = content
+        .factions()
+        .iter()
+        .flat_map(|faction| faction.units.iter().map(|unit| unit.id.clone()))
+        .collect();
+    for text in [TEXT_EN, TEXT_RU] {
+        assert_eq!(names(text, "unit_blurb"), units, "образы отрядов");
+    }
+}

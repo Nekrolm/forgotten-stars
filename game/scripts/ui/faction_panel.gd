@@ -227,7 +227,11 @@ func _reference(faction: String) -> Control:
 	units.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		return [String(a["class"]), int(a["level"])] < [String(b["class"]), int(b["level"])])
 	for unit: Dictionary in units:
-		grid.add_child(_cell(_names.unit_kind(String(unit["id"]))))
+		var name_cell := _cell(_names.unit_kind(String(unit["id"])))
+		# Образ отряда — по наведению, в таблице только цифры.
+		name_cell.tooltip_text = tr("unit_blurb." + String(unit["id"]))
+		name_cell.mouse_filter = Control.MOUSE_FILTER_PASS
+		grid.add_child(name_cell)
 		grid.add_child(_cell(tr("ui.class_" + String(unit["class"])), DIM))
 		grid.add_child(_cell(str(int(unit["level"]))))
 		var cost := str(int(unit["cost"]))
