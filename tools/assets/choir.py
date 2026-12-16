@@ -4,6 +4,7 @@
 import numpy as np
 
 from figure import biped, fin
+import motion
 from kit import Model, arc_points, box, cone, cyl, dome, hull, lathe, prism, rod, sphere, torus, tube, xf
 
 
@@ -124,15 +125,19 @@ def bone_reaper():
     for z, w in ((-1.5, 1.15), (-0.7, 1.3), (0.1, 1.4), (0.9, 1.35), (1.7, 1.15)):
         pts = arc_points(w, 95, -55, 7, center=(0, 2.45, z), plane="xy", ry=1.05)
         m.add(tube(pts, (0.11, 0.04), 5), "bone", sym=True)
-    # Четыре ноги.
-    _leg(m, (0.9, 2.6, -1.5), (2.3, 3.5, -2.0), (2.7, 0, -2.4), 0.22)
-    _leg(m, (0.9, 2.5, 1.6), (2.2, 3.3, 2.3), (2.6, 0, 2.9), 0.22)
-    # Руки-косы.
-    shoulder, elbow = np.array([0.8, 3.0, -2.2]), np.array([1.6, 5.9, -2.2])
-    m.add(rod(shoulder, elbow, 0.2, 0.16, 6), "bone", sym=True)
-    m.add(sphere(0.26, 8, 4), "copper", at=elbow, sym=True)
-    m.add(xf(blade(3.4, 0.55, 0.3), rot=(-112, 0, 0)), "bone", at=elbow, rot=(0, 8, 0), sym=True)
-    m.add(xf(blade(3.0, 0.2, 0.3), rot=(-112, 0, 0)), "gold", at=elbow + np.array([0.05, 0.05, 0.02]), rot=(0, 8, 0), sym=True)
+    # Руки-косы: отведены вперёд, как у богомола; отдельные узлы для замаха.
+    shoulder, elbow = np.array([0.8, 3.0, -2.2]), np.array([1.9, 4.9, -3.0])
+    for name, sign in (("Scythe_L", -1), ("Scythe_R", 1)):
+        flip = np.array([sign, 1, 1])
+        m.begin(name, shoulder * flip)
+        arm = [rod(shoulder, elbow, 0.26, 0.2, 6), xf(sphere(0.3, 8, 4), at=elbow)]
+        blades = [xf(xf(blade(2.9, 0.6, 0.3), rot=(-42, 0, 0)), at=elbow, rot=(0, 8, 0)),
+                  xf(xf(blade(2.6, 0.22, 0.3), rot=(-42, 0, 0)), at=elbow + np.array([0.05, 0.05, 0.02]), rot=(0, 8, 0))]
+        for tris, material in ((arm[0], "bone"), (arm[1], "copper"), (blades[0], "bone"), (blades[1], "gold")):
+            m.add(tris if sign > 0 else tris * np.array([-1.0, 1.0, 1.0]), material)
+        m.end()
+        motion.sway(m, name, 0, 5.0, period=2.0, phase=0.0 if sign > 0 else 1.6)
+        m.animate("attack", name, "rotation", [(0, (0, 0, 0)), (0.15, (22, 0, 0)), (0.32, (-38, 0, 0)), (0.55, (-20, 0, 0)), (0.8, (0, 0, 0))])
     # Голова: раструб-пасть с маской.
     m.add(xf(bell(0.3, 0.95, 1.5, 1.8, 0.12), rot=(-98, 0, 0)), "gold", at=(0, 2.3, -3.1))
     m.add(sphere(0.3, 8, 4), "glow", at=(0, 2.25, -3.9))
@@ -141,7 +146,21 @@ def bone_reaper():
     # Трубы на спине.
     for i, (x, z) in enumerate(((0.45, 1.0), (-0.45, 1.3), (0.4, 2.0), (-0.35, 2.2))):
         m.add(cyl(0.14, 1.3 + 0.35 * (i % 2), 6, top=0.18), "copper", at=(x, 3.2 - i * 0.15, z), rot=(14, 0, 0))
-    return m.fit(length=0.98, center=True)
+    # Тело поднято на высоких толстых ногах: четыре сустава-ходули под брюхом.
+    m.parts = [(t + np.array([0.0, 1.5, 0.0]), n, mat, node) for t, n, mat, node in m.parts]
+    for spec in m.nodes.values():
+        spec["pivot"] = spec["pivot"] + np.array([0.0, 1.5, 0.0])
+    _leg(m, (1.0, 3.9, -1.4), (2.5, 5.2, -2.0), (2.9, 0, -2.5), 0.32)
+    _leg(m, (1.0, 3.8, 1.5), (2.4, 5.0, 2.3), (2.8, 0, 3.0), 0.32)
+    for z in (-1.4, 1.5):
+        m.add(sphere(0.5, 8, 4), "copper", at=(1.0, 3.85, z), sym=True)
+    # Хвост-противовес с шипом.
+    m.add(tube([(0, 3.1, 3.8), (0, 2.6, 4.6), (0, 2.9, 5.3)], (0.16, 0.05), 5), "bone")
+    m.fit(length=0.98, center=True)
+    # Длинная низкая машина: номинальная высота больше габаритной, чтобы арена, приводя
+    # отряды уровня к одной высоте, не раздувала жнеца в длину.
+    m.hint = ("y", 0.8)
+    return m
 
 
 def rift_voice():
@@ -169,10 +188,14 @@ def rift_voice():
         m.add(prism([(-0.42, 0), (0.42, 0), (0.3, -length), (0, -length - 0.5), (-0.3, -length)], 0.06), "faction",
               at=body + np.array([1.5 * np.sin(r), -0.1, 1.5 * np.cos(r)]), rot=(0, a, 0))
     # Великий раструб: смотрит вперёд и чуть вверх.
+    m.begin("Horn", body + np.array([0, 0.9, -0.6]))
     horn = xf(bell(0.55, 3.0, 5.2, 2.0, 0.08, 7), rot=(-72, 0, 0))
     m.add(horn, "gold", at=body + np.array([0, 0.9, -0.6]))
     m.add(xf(torus(2.25, 0.12, 16, 5, plane="xy"), rot=(18, 0, 0)), "glow", at=body + np.array([0, 2.25, -5.0]))
     m.add(sphere(0.6, 8, 4), "glow", at=body + np.array([0, 1.5, -2.6]))
+    m.end()
+    motion.pulse(m, "Horn", 0.035, period=2.0)
+    m.animate("attack", "Horn", "scale", [(0, 1.0), (0.12, 1.12), (0.3, 0.97), (0.8, 1.0)])
     m.add(xf(cyl(0.7, 1.2, 8, top=0.55), rot=(-72, 0, 0)), "copper", at=body + np.array([0, 0.6, 0.3]))
     # Костяные дуги, держащие раструб.
     for sign in (-1, 1):
@@ -233,7 +256,12 @@ def cathedral_cruiser():
     # Носовое кольцо-резонатор на костяных спицах.
     ring_at = np.array([0, y + 0.2, -7.0])
     m.add(xf(torus(2.1, 0.17, 20, 5, plane="xy")), "gold", at=ring_at)
+    m.begin("Resonator", ring_at)
     m.add(xf(torus(1.75, 0.09, 20, 4, plane="xy")), "glow", at=ring_at)
+    for a in range(0, 360, 60):
+        m.add(cone(0.12, 0.5, 4), "gold", at=ring_at + np.array([1.5 * np.cos(np.radians(a)), 1.5 * np.sin(np.radians(a)), 0]), rot=(0, 0, a + 90))
+    m.end()
+    motion.spin(m, "Resonator", 2)
     for a in (30, 150, 270):
         r = np.radians(a)
         m.add(tube([ring_at + np.array([2.0 * np.cos(r), 2.0 * np.sin(r), 0]), (1.1 * np.cos(r), y + 0.2 + 1.1 * np.sin(r), -5.4),

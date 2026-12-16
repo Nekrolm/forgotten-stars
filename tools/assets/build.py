@@ -17,6 +17,7 @@ import sys
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import motion  # noqa: E402
 from kit import write_glb  # noqa: E402
 from materials import MATERIALS  # noqa: E402
 
@@ -72,6 +73,7 @@ def main() -> int:
         model = builder()
         if key.startswith("models/units/"):
             model.scale_anchor()
+            motion.standard(model)
         path = os.path.join(ASSET_ROOT, key + ".glb")
         os.makedirs(os.path.dirname(path), exist_ok=True)
         info = write_glb(model, path, MATERIALS)

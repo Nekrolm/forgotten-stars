@@ -454,6 +454,7 @@ class Model:
         self.nodes: dict[str, dict] = {}
         self.current: str | None = None
         self.animations: dict[str, list] = {}
+        self.loops = {"idle"}
         self.hover = False
         self.hint: tuple[str, float] | None = None
 
@@ -462,6 +463,17 @@ class Model:
         if name not in self.nodes:
             self.nodes[name] = {"pivot": np.asarray(pivot, dtype=np.float64), "parent": parent}
         return _NodeScope(self, name)
+
+    def begin(self, name: str, pivot=(0, 0, 0), parent: str | None = None):
+        """То же, что `node`, но без `with`: части идут в узел до вызова `end`."""
+        if name not in self.nodes:
+            self.nodes[name] = {"pivot": np.asarray(pivot, dtype=np.float64), "parent": parent}
+        self.current = name
+        return self
+
+    def end(self):
+        self.current = None
+        return self
 
     def wrap(self, name: str, pivot=(0, 0, 0)):
         """Собрать всю модель под один узел: части без узла переходят в него, узлы верхнего
@@ -491,6 +503,8 @@ class Model:
     def animate(self, animation: str, node: str, path: str, keys):
         """Дорожка анимации: `path` — `translation` (смещение от покоя в единицах чертежа),
         `rotation` (углы в градусах) или `scale`; `keys` — список (время, значение)."""
+        if any(c[0] == node and c[1] == path for c in self.animations.get(animation, [])):
+            raise ValueError(f"{self.name}: вторая дорожка {path} узла {node} в анимации {animation}")
         self.animations.setdefault(animation, []).append(
             [node, path, [float(t) for t, _ in keys], [np.broadcast_to(np.asarray(v, dtype=np.float64), (3,)).copy() for _, v in keys]])
         return self
@@ -669,7 +683,8 @@ def write_glb(model: Model, path: str, materials: dict) -> dict:
                               "count": len(out), "type": "VEC4" if path_name == "rotation" else "VEC3"})
             samplers.append({"input": len(accessors) - 2, "output": len(accessors) - 1, "interpolation": "LINEAR"})
             targets.append({"sampler": len(samplers) - 1, "target": {"node": index_of[node], "path": path_name}})
-        animations.append({"name": name, "samplers": samplers, "channels": targets})
+        # Суффикс `-loop` Godot при импорте превращает в зацикленность и убирает из имени.
+        animations.append({"name": name + ("-loop" if name in model.loops else ""), "samplers": samplers, "channels": targets})
 
     while len(blob) % 4:
         blob.append(0)

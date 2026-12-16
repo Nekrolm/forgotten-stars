@@ -4,6 +4,7 @@
 import numpy as np
 
 from figure import biped, fin
+import motion
 from kit import Model, arc_points, box, chain, cone, cyl, dome, hull, lathe, prism, rod, sphere, torus, tube, xf
 
 
@@ -141,11 +142,14 @@ def junk_crawler():
     # Кран с цепью и захваченным листом.
     base, elbow, tip = np.array([1.2, 2.6, 3.0]), np.array([1.5, 6.0, 1.6]), np.array([1.0, 6.6, -2.2])
     m.add(cyl(0.5, 0.6, 8), "iron", at=base - np.array([0, 0.3, 0]))
+    m.begin("Crane", base)
     m.add(rod(base, elbow, 0.2, 0.16, 4), "signal")
     m.add(rod(elbow, tip, 0.16, 0.1, 4), "signal")
     m.add(rod(base + np.array([0, 1.0, -0.6]), elbow * 0.6 + tip * 0.4, 0.07, seg=4), "iron")
     m.add(chain(tip, tip + np.array([0, -1.8, 0]), 0.0, 5, 0.09), "iron")
     m.add(box(1.4, 0.1, 1.0), "rust", at=tip + np.array([0, -2.0, 0]), rot=(10, 30, 14))
+    m.end()
+    motion.sway(m, "Crane", 1, 12.0)
     # Дымовые трубы.
     for x, z, h in ((-1.0, 3.3, 3.2), (-0.3, 3.5, 2.5)):
         m.add(cyl(0.24, h, 6), "rust", at=(x, 2.3, z), rot=(4, 0, 3))
@@ -189,12 +193,16 @@ def furnace_walker():
     m.add(box(1.4, 1.2, 1.5, top=(0.8, 0.85)), "faction", at=(-2.5, body_y + 4.0, -0.9))
     m.add(box(0.9, 0.3, 0.1), "glow", at=(-2.5, body_y + 4.6, -1.6))
     sh, el, hand = np.array([2.7, body_y + 3.6, -0.8]), np.array([3.6, body_y + 4.6, -3.2]), np.array([3.0, body_y + 2.2, -5.2])
+    m.begin("Ladle", sh)
     m.add(rod(sh, el, 0.3, 0.26, 4), "signal")
     m.add(rod(el, hand + np.array([0, 1.4, 0]), 0.24, 0.2, 4), "signal")
     m.add(sphere(0.42, 6, 3), "iron", at=el)
     m.add(chain(hand + np.array([0, 1.4, 0]), hand + np.array([0, 0.8, 0]), 0.0, 3, 0.1), "iron")
     m.add(cyl(0.6, 0.9, 8, top=0.8), "iron", at=hand + np.array([0, -0.1, 0]))
     m.add(cyl(0.68, 0.1, 8), "glow", at=hand + np.array([0, 0.76, 0]))
+    m.end()
+    motion.sway(m, "Ladle", 1, 8.0)
+    m.animate("attack", "Ladle", "rotation", [(0, (0, 0, 0)), (0.15, (14, 0, 0)), (0.35, (-24, 0, 0)), (0.8, (0, 0, 0))])
     # Левая рука — клешня-разборщик, цепи.
     sh2, el2, hand2 = np.array([-2.7, body_y + 2.6, -0.8]), np.array([-4.0, body_y + 2.8, -2.6]), np.array([-3.6, body_y + 0.6, -4.6])
     m.add(rod(sh2, el2, 0.3, 0.26, 4), "iron")

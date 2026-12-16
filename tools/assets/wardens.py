@@ -4,6 +4,7 @@
 import numpy as np
 
 from figure import biped, fin
+import motion
 from kit import Model, arc_points, box, cone, cyl, dome, hull, lathe, prism, rod, sphere, torus, tube, xf
 
 
@@ -71,7 +72,15 @@ def trooper(m: Model, heavy: bool):
     pelvis = j["pelvis"]
     m.add(box(0.36 * width, 0.2, 0.26, top=(1.1, 1.0)), "steel", at=pelvis + np.array([0, -0.1, 0]))
     chest_h = j["neck"][1] - pelvis[1] - 0.08
-    m.add(box(0.34 * width, chest_h, 0.26 * (1.15 if heavy else 1.0), top=(1.55 if heavy else 1.35, 1.2)), "enamel", at=pelvis + np.array([0, 0.08, 0]))
+    # Кираса — гранёная бочка с талией и выпуклой грудью, а не брус: киль и латунное ребро спереди.
+    deep = 0.82 * (1.15 if heavy else 1.0)
+    m.add(lathe([(0.16, 0), (0.15, chest_h * 0.18), (0.24, chest_h * 0.62), (0.26, chest_h * 0.82), (0.17, chest_h)], 8, phase=22.5, sx=width, sz=deep),
+          "enamel", at=pelvis + np.array([0, 0.08, 0]), smooth=20)
+    m.add(prism([(-0.035, 0.05), (0.035, 0.05), (0.06, chest_h * 0.8), (0, chest_h * 0.95), (-0.06, chest_h * 0.8)], 0.05), "brass",
+          at=pelvis + np.array([0, 0.08, -0.25 * deep]), rot=(6, 0, 0), smooth=0)
+    m.add(lathe([(0.262, 0), (0.275, 0.03), (0.262, 0.06)], 8, phase=22.5, sx=width, sz=deep), "brass", at=pelvis + np.array([0, 0.08 + chest_h * 0.78, 0]))
+    for sign in (-1, 1):
+        m.add(box(0.07, chest_h * 0.34, 0.03), "faction", at=pelvis + np.array([sign * 0.13 * width, 0.08 + chest_h * 0.42, -0.215 * deep]), rot=(8, 0, 0), smooth=0)
     # Табард: длинное полотнище цвета фракции спереди и сзади.
     hem = 0.42 if heavy else 0.3
     m.add(prism([(-0.13 * width, hem), (0.13 * width, hem), (0.17 * width, 1.38 * h / 1.85), (-0.17 * width, 1.38 * h / 1.85)], 0.03),
@@ -82,7 +91,11 @@ def trooper(m: Model, heavy: bool):
     # Высокий ворот и голова-фонарь.
     neck = j["neck"]
     collar = 0.17 * (1.2 if heavy else 1.0)
-    m.add(lathe([(collar * 0.8, 0), (collar, 0.1), (collar * 1.05, 0.2), (collar * 0.9, 0.2), (collar * 0.8, 0.02)], 8), "enamel", at=neck + np.array([0, -0.06, 0]))
+    # Ворот и капюшон-отражатель из тёмной стали: свет фонаря читается на тёмном, а не на эмали.
+    m.add(lathe([(collar * 0.8, 0), (collar, 0.1), (collar * 1.05, 0.2), (collar * 0.9, 0.2), (collar * 0.8, 0.02)], 8), "steel", at=neck + np.array([0, -0.06, 0]))
+    hood = lathe([(collar * 0.95, 0), (collar * 1.0, 0.2), (collar * 0.7, 0.36), (collar * 0.6, 0.36), (collar * 0.85, 0.2), (collar * 0.8, 0)], 8, phase=22.5)
+    m.add(hood[np.all(hood[:, :, 2] >= -0.02, axis=1)], "steel", at=neck + np.array([0, 0.1, 0.02]), smooth=20)
+    m.nominal(height=neck[1] + 0.5)
     lantern(m, neck + np.array([0, 0.05, 0]), 0.1 if heavy else 0.09, 0.3, 6, spire=1.2 if heavy else 0.6)
     # Ранец.
     m.add(box(0.26 * width, 0.36, 0.14, top=0.8), "steel", at=(0, j["chest"][1] - 0.15, 0.2))
@@ -107,7 +120,12 @@ def trooper(m: Model, heavy: bool):
         top = np.array([right[0], 2.35, right[2] - 0.05])
         m.add(rod(base, top, 0.018, seg=6), "brass")
         m.add(tube([top, top + np.array([0, 0.1, -0.12]), top + np.array([0, 0.02, -0.26])], 0.014, 5), "brass")
+        hook = top + np.array([0, 0.02, -0.26])
+        m.begin("Lantern", hook)
+        m.add(rod(hook, hook + np.array([0, -0.1, 0]), 0.008, seg=4), "brass")
         lantern(m, top + np.array([0, -0.36, -0.26]), 0.075, 0.26, 6, spire=0.3, cage=False)
+        m.end()
+        motion.sway(m, "Lantern", 2, 9.0, period=2.0)
         m.add(rod(left + np.array([0.3, 0.1, 0.12]), left + np.array([-0.16, -0.02, -0.5]), 0.03, 0.022, 6), "steel")
         m.add(box(0.06, 0.14, 0.3), "brass", at=left + np.array([0.2, -0.05, 0.02]), rot=(0, 30, 0))
         # Короткий плащ дозорного через плечо.
@@ -172,12 +190,16 @@ def siege_ark():
         m.add(xf(prism(arch(0.42, 0.7, 0.5, 4), 0.08), rot=(0, 90, 0)), "glow", at=(0.84, 1.98, z), sym=True)
         buttress(m, (1.5, 1.6, z + 0.5), (0.9, 2.85, z + 0.5), 0.07)
     # Орудийная башня спереди и осадное орудие.
+    m.begin("Turret", (0, 1.85, -2.2))
     m.add(cyl(0.85, 0.75, 8, top=0.7, phase=22.5), "enamel", at=(0, 1.85, -2.2), smooth=20)
     m.add(torus(0.8, 0.06, 8, 4), "brass", at=(0, 1.9, -2.2))
     m.add(dome(0.68, 0.3, 8, 2), "faction", at=(0, 2.6, -2.2))
     m.add(rod((0, 2.25, -2.6), (0, 2.45, -5.6), 0.2, 0.16, 8), "steel")
     m.add(rod((0, 2.42, -5.2), (0, 2.46, -5.75), 0.24, 0.24, 8), "brass")
     m.add(box(0.6, 0.5, 0.9), "steel", at=(0, 2.0, -3.0), rot=(-4, 0, 0))
+    m.end()
+    motion.sway(m, "Turret", 1, 14.0)
+    m.animate("attack", "Turret", "translation", [(0, (0, 0, 0)), (0.1, (0, 0, 0.35)), (0.5, (0, 0, 0))])
     # Башня-маяк на корме.
     tower(m, (0, 2.85, 3.0), 0.5, 2.6, 8, spire=0.8)
     m.add(box(1.9, 0.5, 0.5), "steel", at=(0, 1.3, 4.2))
@@ -222,8 +244,12 @@ def lantern_colossus():
     m.add(box(5.4, 0.5, 1.5, top=(0.92, 0.8)), "faction", at=(0, j["shoulder_l"][1] - 0.45, 0))
     # Голова — большой фонарь с высоким шпилем.
     neck = j["neck"]
-    m.add(cyl(0.95, 0.5, 8, top=0.8), "enamel", at=neck + np.array([0, -0.4, 0]))
+    m.begin("Head", neck)
+    m.add(cyl(0.95, 0.5, 8, top=0.8), "steel", at=neck + np.array([0, -0.4, 0]))
     lantern(m, neck + np.array([0, 0.1, 0]), 0.7, 2.1, 8, spire=1.6)
+    m.end()
+    motion.sway(m, "Head", 1, 16.0)
+    m.nominal(height=neck[1] + 2.6)
     # Контрфорсы-дымоходы за плечами.
     for sign in (-1, 1):
         m.add(fin([(0.0, 0.0), (0.9, 0.2), (1.1, 3.4), (0.8, 4.4), (0.5, 3.0), (0.0, 1.6)], 0.22), "enamel", at=(sign * 1.1, neck[1] - 1.6, 0.6))
@@ -233,12 +259,15 @@ def lantern_colossus():
     for dz in (-1.0, -2.4, -3.9):
         m.add(xf(torus(0.36, 0.08, 8, 4), rot=(90, 0, 0)), "brass", at=right + np.array([0, -0.2 * (-dz + 0.9) / 5.1, dz]))
     m.add(box(0.9, 1.0, 1.6), "enamel", at=right + np.array([0, -0.5, 0.2]))
+    m.begin("Orb", left)
     m.add(rod(left, left + np.array([-0.2, -1.4, -0.9]), 0.2, 0.16, 6), "steel")
     orb = left + np.array([-0.2, -1.9, -1.1])
     m.add(sphere(0.62, 10, 5), "glow", at=orb)
     for rot in ((0, 0, 0), (90, 0, 0), (0, 0, 90)):
         m.add(xf(torus(0.68, 0.07, 12, 4), rot=rot), "brass", at=orb)
     m.add(cone(0.25, 0.9, 6), "brass", at=orb + np.array([0, -0.6, 0]), rot=(180, 0, 0))
+    m.end()
+    motion.sway(m, "Orb", 0, 10.0, period=2.0)
     return m.fit(height=1.3)
 
 

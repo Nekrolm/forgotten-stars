@@ -5,6 +5,7 @@
 основания, +Y — лицо, верх рисунка смотрит в −Z, поперечник 1."""
 
 import math
+import os
 
 import numpy as np
 
@@ -31,7 +32,10 @@ def die():
             # Тёмная канавка вокруг вставки и сама вставка, чуть выступающая над гранью.
             m.add(xf(prism(p * 1.13, 0.012), at=(0, 0, 0.5)), "die_groove", rot=rot, smooth=0)
             m.add(xf(prism(p, 0.04, taper=0.93), at=(0, 0, 0.5)), "die_" + face, rot=rot, smooth=0)
-    m.anchors["Anchor_Scale"] = (0.0, 1.0, 0.0)
+    # Ребро по умолчанию 1; `DIE_EDGE` — для проверки в сборке игры, которая кубик не масштабирует.
+    edge = float(os.environ.get("DIE_EDGE", "1.0"))
+    m.parts = [(t * edge, n, mat, node) for t, n, mat, node in m.parts]
+    m.anchors["Anchor_Scale"] = (0.0, edge, 0.0)
     return m
 
 

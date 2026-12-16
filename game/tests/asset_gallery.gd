@@ -247,8 +247,9 @@ func _animations() -> void:
 			var player := probe.find_child("AnimationPlayer", true, false) as AnimationPlayer
 			var list := player.get_animation_list() if player != null else PackedStringArray()
 			names.append("%s: %s" % [kind, ", ".join(list)])
+			var animated := player != null
 			probe.free()
-			if player == null:
+			if not animated:
 				continue
 			for pose: Array in [["idle", 0.0], ["idle", 0.5], ["attack", 0.4]]:
 				var node := scene.instantiate() as Node3D
@@ -262,7 +263,7 @@ func _animations() -> void:
 				node.position = Vector3(items.get_child_count() * 3.0, 0, 0)
 				node.set_meta("sheet", "%s_%s_%d" % [kind, clip, int(float(pose[1]) * 100)])
 				items.add_child(node)
-		print("gallery: animations ", names)
+		print("gallery: animations ", names, " poses ", items.get_child_count())
 		await _sheet("6%d_anim_%s" % [FACTIONS.keys().find(faction), faction], 6, Vector3(0.9, 0.4, -1.0), 400)
 
 
