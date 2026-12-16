@@ -206,6 +206,9 @@ func _build_board() -> void:
 		child.free()
 	_areas.clear()
 	_systems.clear()
+	_pulses.clear()
+	_highlighted.clear()
+	_glows.clear()
 	var rect := AABB()
 	var first := true
 	for system: Dictionary in view["board"]["systems"]:
@@ -987,9 +990,10 @@ func _process(delta: float) -> void:
 		pulse[1] -= delta
 		if pulse[1] <= 0.0:
 			_pulses.erase(pulse)
-			var node := pulse[0] as MeshInstance3D
-			if not is_instance_valid(node):
+			# Поле перестраивается, пока игроки собирают его: узел мог уже исчезнуть.
+			if not is_instance_valid(pulse[0]):
 				continue
+			var node := pulse[0] as MeshInstance3D
 			if node.name == "OrderSpot":
 				(node.material_override as StandardMaterial3D).albedo_color = node.get_meta("color", SPOT_COLOR)
 			elif not _highlighted.has(node):

@@ -25,6 +25,12 @@ const GAMES := [
 		"rng": 11, "restart": false},
 	{"config": {"seed": 7, "seats": ["aggressive", "human"], "factions": ["clans", "remnant"]},
 		"rng": 12, "restart": false},
+	# На троих по готовой раскладке и на четверых с полем, которое собирают игроки:
+	# решения подготовки идут через общую панель.
+	{"config": {"seed": 3, "seats": ["random", "human", "aggressive"]}, "rng": 5,
+		"restart": false},
+	{"config": {"seed": 8, "mode": "full", "seats": ["aggressive", "random", "human", "aggressive"],
+		"factions": ["clans", "wardens", "remnant", "choir"]}, "rng": 7, "restart": false},
 ]
 ## Партия, которая сохраняется посреди боя и продолжается из сохранения.
 const RESUME_GAME := {"config": {"seed": 3, "seats": ["aggressive", "human"]}, "rng": 24}

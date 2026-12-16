@@ -14,7 +14,8 @@ const COVERED := [
 	"move_ships", "move_ground_units", "destroy_excess", "choose_combat_card", "card_ability",
 	"assign_damage", "retreat", "commit_reinforcements", "choose_event_card", "move_storm",
 	"resolve_event", "faction_ability", "choose_asset", "orbital_strike", "buy_upgrades",
-	"use_scheme", "use_order_upgrade",
+	"use_scheme", "use_order_upgrade", "setup_tile", "setup_cell", "setup_orientation",
+	"setup_forces", "setup_objective", "setup_storm",
 ]
 
 var failures: Array[String] = []
@@ -41,6 +42,10 @@ func _initialize() -> void:
 	_play({"seed": 5, "seats": ["human", "aggressive"], "factions": ["remnant", "clans"]}, 3)
 	_play({"seed": 9, "seats": ["aggressive", "human"], "factions": ["wardens", "clans"]}, 5)
 	_play({"seed": 12, "seats": ["human", "aggressive"], "factions": ["remnant", "choir"]}, 7)
+	# Партии на троих и на четверых: готовая раскладка и поле, которое собирают игроки.
+	_play({"seed": 3, "seats": ["random", "human", "aggressive"]}, 13)
+	_play({"seed": 8, "mode": "full", "seats": ["aggressive", "random", "human", "aggressive"],
+		"factions": ["clans", "wardens", "remnant", "choir"]}, 17)
 	for kind in COVERED:
 		if not decisions.has(kind):
 			failures.append("no %s decision reached the human: pick other seeds" % kind)

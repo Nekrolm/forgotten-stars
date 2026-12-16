@@ -48,7 +48,9 @@ func decision_title(request: Dictionary) -> String:
 				params["upgrade"] = names.order_upgrade(String(value))
 			"by":
 				params["who"] = names.seat(int(value))
-			"seat", "options", "decision":
+			"tile":
+				params["tile"] = names.tile(String(value))
+			"seat", "options", "decision", "last":
 				pass
 			_:
 				params[field] = _plain(value)
@@ -189,6 +191,25 @@ func option_label(option: Dictionary, request: Dictionary, view: Dictionary) -> 
 		"shift_order":
 			p["system"] = names.system(int(option["system"]))
 			p["place"] = tr("ui.stack_top") if option["top"] else tr("ui.stack_bottom")
+		"setup_tile":
+			p["tile"] = names.tile(String(option["tile"]))
+		"setup_cell":
+			p["x"] = int(option["x"])
+			p["y"] = int(option["y"])
+		"setup_orientation":
+			p["side"] = tr("ui.side_" + String(option["side"]))
+			p["degrees"] = int(option["rotation"]) * 90
+		"setup_unit":
+			p["unit"] = names.unit_kind(String(option["unit"]))
+			p["area"] = names.area(int(option["area"]))
+		"setup_structure":
+			p["structure"] = tr("structure." + String(option["structure"]))
+			p["area"] = names.area(int(option["area"]))
+		"setup_objective":
+			p["who"] = names.seat(int(option["owner"]))
+			p["area"] = names.area(int(option["area"]))
+		"setup_storm":
+			p["storm"] = names.border(option["border"])
 		"done":
 			match String(request.get("decision", "")):
 				"orbital_strike":
@@ -250,6 +271,17 @@ func option_group(option: Dictionary) -> Array:
 				Texts.fmt("group.combat_upgrade", {"card": names.combat_card(card)})]
 		"buy_order_upgrade":
 			return ["order_upgrades", tr("group.order_upgrades")]
+		"setup_unit":
+			var kind := String(option["unit"])
+			return ["unit:" + kind, Texts.fmt("group.unit", {"unit": names.unit_kind(kind)})]
+		"setup_structure":
+			var kind := String(option["structure"])
+			return ["structure:" + kind,
+				Texts.fmt("group.structure", {"structure": tr("structure." + kind)})]
+		"setup_objective":
+			var owner := int(option["owner"])
+			return ["objective:%d" % owner,
+				Texts.fmt("group.objective", {"who": names.seat(owner)})]
 	return ["options", tr("group.options")]
 
 
@@ -336,6 +368,8 @@ func log_line(event: Dictionary) -> String:
 	if kind == "materiel_gained" and int(event.get("gained", 0)) == 0:
 		return ""
 	var key := "log." + kind
+	if kind == "unit_placed" and event.get("source", {}).get("source", "") == "setup":
+		key = "log.unit_set_up"
 	if not Texts.has(key):
 		return ""
 	return Texts.fmt(key, event_params(event))
@@ -369,6 +403,8 @@ func event_params(event: Dictionary) -> Dictionary:
 				p["faces"] = ", ".join(faces)
 			"units", "ships":
 				p["count"] = (value as Array).size()
+			"structures":
+				p["structures"] = (value as Array).size()
 			"by":
 				p["by"] = tr("victory." + String(value))
 			"cause":
@@ -438,6 +474,16 @@ func event_params(event: Dictionary) -> Dictionary:
 			p["upgrade"] = names.order_upgrade(String(event["upgrade"]))
 		"faction_ability_used":
 			p["ability"] = tr("ability." + String(event["faction"]))
+		"systems_dealt":
+			var tiles: Array[String] = []
+			for tile: String in event["tiles"]:
+				tiles.append(names.tile(tile))
+			p["tiles"] = ", ".join(tiles)
+		"objective_placed", "objectives_returned":
+			p["who"] = names.seat(int(event["seat"]))
+			p["owner"] = names.seat(int(event["owner"]))
+		"storm_placed":
+			p["storm"] = names.border(event["border"])
 		"game_ended":
 			var result: Dictionary = event["result"]
 			var winners: Array[String] = []

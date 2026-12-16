@@ -11,6 +11,8 @@ var human: int = -1
 var factions: Array = []
 var board: Dictionary = {}
 var _units: Dictionary = {}
+## Тайлы систем, пока идёт подготовка поля: по ним называются тайлы на руках.
+var _tiles: Dictionary = {}
 
 
 ## Обновить по свежему виду партии.
@@ -22,6 +24,10 @@ func update(view: Dictionary) -> void:
 		factions.append(player["faction"])
 	for unit: Dictionary in view.get("units", []):
 		_units[int(unit["id"])] = unit
+	var setup: Variant = view.get("setup")
+	if setup is Dictionary:
+		for tile: Dictionary in setup.get("tiles", []):
+			_tiles[String(tile["id"])] = tile
 
 
 ## Запомнить отряд из события (куплен, поставлен, заменён), пока он не появился в виде.
@@ -70,6 +76,22 @@ func system(system_index: int) -> String:
 		if int(item["system"]) == system_index and item["def"]["kind"] == "world":
 			return Texts.fmt("ui.system_named", {"world": tr("world." + String(item["def"]["id"]))})
 	return String(data.get("tile", "?"))
+
+
+## Название тайла системы до того, как он лёг на поле: домашний по фракции, остальные
+## по первому миру стороны «а».
+func tile(id: String) -> String:
+	var def: Dictionary = _tiles.get(id, {})
+	if def.is_empty():
+		return id
+	if def.get("home") != null:
+		return Texts.fmt("ui.home_system", {"faction": tr("faction." + String(def["home"]))})
+	var side: Dictionary = def.get("a", {})
+	for quadrant: String in ["nw", "ne", "se", "sw"]:
+		var area_def: Dictionary = side.get(quadrant, {})
+		if area_def.get("kind", "") == "world":
+			return Texts.fmt("ui.system_named", {"world": tr("world." + String(area_def["id"]))})
+	return id
 
 
 func area(area_index: int) -> String:

@@ -2,10 +2,14 @@ extends Node3D
 ## Главное меню: новая партия (своя фракция, фракция и бот соперника, зерно), продолжение
 ## сохранённой партии, язык, выход. Фон — медленно вращающиеся планета и корабль-заглушка.
 ##
-## Партия идёт по раскладке дуэли; любая пара фракций подстраивает её под себя в ядре.
-## Человек сидит на месте 0, соперник на месте 1.
+## Игроков от двух до четырёх. Поле либо готовое (раскладка под число игроков, ядро
+## подстраивает её под выбранные фракции), либо собирается игроками в начале партии.
+## Человек сидит на месте 0, выбранный соперник на месте 1, остальные места занимают
+## следующие по списку фракции; все соперники — боты одного вида.
 
 const BOTS := ["random", "aggressive"]
+const PLAYERS := [2, 3, 4]
+const MODES := ["preset", "full"]
 
 var _factions: Array = []
 
@@ -18,6 +22,8 @@ var _factions: Array = []
 @onready var _faction: OptionButton = %FactionOption
 @onready var _rival: OptionButton = %RivalOption
 @onready var _bot: OptionButton = %BotOption
+@onready var _players: OptionButton = %PlayersOption
+@onready var _mode: OptionButton = %ModeOption
 @onready var _seed: LineEdit = %SeedEdit
 @onready var _error: Label = %ErrorLabel
 
@@ -56,6 +62,16 @@ func _refresh_texts() -> void:
 	for bot: String in BOTS:
 		_bot.add_item(tr("ui.bot_" + bot))
 	_bot.select(bot_index)
+	var players_index := maxi(_players.selected, 0)
+	_players.clear()
+	for count: int in PLAYERS:
+		_players.add_item(str(count))
+	_players.select(players_index)
+	var mode_index := maxi(_mode.selected, 0)
+	_mode.clear()
+	for mode: String in MODES:
+		_mode.add_item(tr("ui.setup_" + mode))
+	_mode.select(mode_index)
 	_seed.placeholder_text = tr("ui.seed_hint")
 	_continue.disabled = not FileAccess.file_exists(GameClient.AUTOSAVE_PATH)
 
@@ -80,8 +96,15 @@ func _on_start() -> void:
 		_error.text = tr("ui.same_faction")
 		return
 	var factions := [_factions[_faction.selected], _factions[_rival.selected]]
-	var seats := ["human", BOTS[_bot.selected]]
-	Launch.new_game({"seed": absi(seed_value), "seats": seats, "factions": factions})
+	var players: int = mini(PLAYERS[_players.selected], _factions.size())
+	for faction: String in _factions:
+		if factions.size() < players and not faction in factions:
+			factions.append(faction)
+	var seats := ["human"]
+	for _index in players - 1:
+		seats.append(BOTS[_bot.selected])
+	Launch.new_game({"seed": absi(seed_value), "seats": seats, "factions": factions,
+		"mode": MODES[_mode.selected]})
 	get_tree().change_scene_to_file(Launch.GAME_SCENE)
 
 

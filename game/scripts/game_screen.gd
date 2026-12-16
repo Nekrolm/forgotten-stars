@@ -273,12 +273,18 @@ func _on_menu() -> void:
 	get_tree().change_scene_to_file(Launch.MENU_SCENE)
 
 
-## Новая партия с теми же местами и новым зерном.
+## Новая партия с теми же местами, фракциями и видом поля и новым зерном.
 func _on_new_game() -> void:
-	var seats: Array = Launch.config.get("seats", [])
+	var settings: Dictionary = Launch.config.duplicate()
+	var seats: Array = settings.get("seats", [])
 	if seats.is_empty():
 		var human := client.human_seat()
+		var factions: Array = []
 		for player: Dictionary in client.view.get("players", []):
 			seats.append("human" if int(player["seat"]) == human else "random")
-	Launch.new_game({"seed": randi(), "seats": seats})
+			factions.append(player["faction"])
+		settings["seats"] = seats
+		settings["factions"] = factions
+	settings["seed"] = randi()
+	Launch.new_game(settings)
 	get_tree().reload_current_scene()

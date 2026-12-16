@@ -17,7 +17,8 @@ const STEP_KINDS := ["move_ships", "move_ground_units", "deploy_units", "deploy_
 ## и «игрок» отвечает в ней случайной кнопкой. Для остальных видов панель — ошибка.
 const PANEL_KINDS := [
 	"buy_upgrades", "use_scheme", "use_order_upgrade", "destroy_for_upgrade", "choose_player",
-	"lose_asset",
+	"lose_asset", "setup_tile", "setup_cell", "setup_orientation", "setup_forces",
+	"setup_objective", "setup_storm",
 ]
 
 var failures: Array[String] = []

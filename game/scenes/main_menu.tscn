@@ -195,6 +195,26 @@ custom_minimum_size = Vector2(220, 40)
 layout_mode = 2
 size_flags_horizontal = 3
 
+[node name="PlayersLabel" type="Label" parent="UI/Margin/Column/SetupPanel/Pad/Grid"]
+layout_mode = 2
+text = "ui.players"
+
+[node name="PlayersOption" type="OptionButton" parent="UI/Margin/Column/SetupPanel/Pad/Grid"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(220, 40)
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="ModeLabel" type="Label" parent="UI/Margin/Column/SetupPanel/Pad/Grid"]
+layout_mode = 2
+text = "ui.setup_mode"
+
+[node name="ModeOption" type="OptionButton" parent="UI/Margin/Column/SetupPanel/Pad/Grid"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(220, 40)
+layout_mode = 2
+size_flags_horizontal = 3
+
 [node name="SeedLabel" type="Label" parent="UI/Margin/Column/SetupPanel/Pad/Grid"]
 layout_mode = 2
 text = "ui.seed"
