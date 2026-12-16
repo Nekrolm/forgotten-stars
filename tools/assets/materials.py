@@ -51,8 +51,8 @@ MATERIALS = {
     # Арена: камень и бетон нейтральные (загрузчик может подкрасить `rock*` под мир).
     "rock": {"color": (0.42, 0.4, 0.37), "metallic": 0.0, "roughness": 0.95},
     "rock_dark": {"color": (0.29, 0.28, 0.27), "metallic": 0.0, "roughness": 0.95},
-    "concrete": {"color": (0.55, 0.54, 0.51), "metallic": 0.0, "roughness": 0.9},
-    "concrete_dark": {"color": (0.33, 0.33, 0.33), "metallic": 0.0, "roughness": 0.9},
+    "concrete": {"color": (0.45, 0.44, 0.41), "metallic": 0.0, "roughness": 0.9},
+    "concrete_dark": {"color": (0.28, 0.28, 0.28), "metallic": 0.0, "roughness": 0.9},
     "sandbag": {"color": (0.56, 0.5, 0.37), "metallic": 0.0, "roughness": 0.95},
     "mud": {"color": (0.12, 0.1, 0.08), "metallic": 0.0, "roughness": 1.0},
     "timber": {"color": (0.3, 0.21, 0.13), "metallic": 0.0, "roughness": 0.9},
