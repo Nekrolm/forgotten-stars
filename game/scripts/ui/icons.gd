@@ -9,7 +9,7 @@ extends RefCounted
 ## - `units/<вид отряда>` (заглушка — пешка или корабль по классу);
 ## - `structures/<вид постройки>` (`bastion`, `city`, `factory`);
 ## - `resources/<ресурс>` (`capacity`, `materiel`, `forge`, `cache`, `reinforcement`,
-##   `any`, `objective`, `command`) — [constant RESOURCES];
+##   `any`, `objective`, `command`, `strength`, `health`, `control`, `storm`) — [constant RESOURCES];
 ## - `orders/<вид приказа>` (`advance`, `deploy`, `dominate`, `strategize`);
 ## - `faces/<грань>` (`offence`, `defence`, `morale`) — значки кубиков и жетонов боя.
 ## Картинка квадратная, на прозрачном фоне, светлая (белая): интерфейс красит её через
@@ -19,7 +19,8 @@ extends RefCounted
 
 const CATEGORIES := ["units", "structures", "resources", "orders", "faces"]
 ## Значки ресурсов и счётчиков, которые просит интерфейс.
-const RESOURCES := ["capacity", "materiel", "forge", "cache", "reinforcement", "any", "objective", "command"]
+const RESOURCES := ["capacity", "materiel", "forge", "cache", "reinforcement", "any", "objective", "command",
+	"strength", "health", "control", "storm"]
 
 static var _cache: Dictionary = {}
 

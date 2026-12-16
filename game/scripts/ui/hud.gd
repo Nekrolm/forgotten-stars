@@ -193,6 +193,7 @@ func update_view(new_view: Dictionary, with_names: Names) -> void:
 		return
 	view = new_view
 	names = with_names
+	legend.show_storms(not (view.get("board", {}).get("storms", []) as Array).is_empty())
 	_round.text = Texts.fmt("ui.round", {"round": int(view["round"]), "max": ROUNDS})
 	_phase.text = tr("phase." + String(view["phase"]))
 	var human := int(view["viewer"])

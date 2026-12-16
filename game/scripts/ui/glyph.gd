@@ -23,6 +23,10 @@ const COLORS := {
 	"orders": Color(0.8, 0.84, 0.92),
 	"worlds": Color(0.55, 0.8, 0.95),
 	"upgrade": Color(1.0, 0.85, 0.4),
+	"strength": Color(1.0, 0.62, 0.42),
+	"health": Color(0.95, 0.5, 0.55),
+	"control": Color(0.8, 0.84, 0.92),
+	"storm": Color(0.72, 0.58, 1.0),
 }
 
 @export var kind := "capacity":

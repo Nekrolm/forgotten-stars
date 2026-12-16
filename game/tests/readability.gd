@@ -85,7 +85,8 @@ func _faction_tables_have_icons() -> void:
 # --- Шторм ---------------------------------------------------------------------------------
 
 ## Модель шторма с клипом `idle` играет его по кругу; поверх модели — своё движение:
-## пульс свечения на копиях материалов (общий ресурс не меняется) и завеса.
+## пульс свечения на копиях материалов (общий ресурс не меняется); своей завесы у такой
+## модели нет (у неё свои), у статичной модели — есть.
 func _storm_plays_idle() -> void:
 	DirAccess.make_dir_recursive_absolute(TEST_ROOT + "models/tokens")
 	var model := Node3D.new()
@@ -141,9 +142,25 @@ func _storm_plays_idle() -> void:
 		var mesh := made.get_node("Body") as MeshInstance3D
 		if mesh.get_surface_override_material(0) == null or mesh.get_surface_override_material(0) == mesh.mesh.surface_get_material(0):
 			failures.append("storm motion changes the shared model material")
-		if storm.get_node_or_null("Veil") == null or storm.get_node_or_null("Motion") == null:
-			failures.append("the storm has no veil or motion node")
+		# У модели со своим клипом свои завесы: своя завеса не ставится, движение есть.
+		if storm.get_node_or_null("Motion") == null:
+			failures.append("the storm has no motion node")
+		if storm.get_node_or_null("Veil") != null:
+			failures.append("an animated storm model gets a second veil")
 	storm.free()
+	# Статичная модель: движение и своя бегущая завеса позади.
+	var still := Node3D.new()
+	still.name = "Storm_still"
+	root.add_child(still)
+	var plain := Node3D.new()
+	var plain_body := MeshInstance3D.new()
+	plain_body.mesh = BoxMesh.new()
+	plain.add_child(plain_body)
+	still.add_child(plain)
+	StormMotion.attach(still, plain, ShaderMaterial.new())
+	if still.get_node_or_null("Veil") == null or still.get_node_or_null("Motion") == null:
+		failures.append("a still storm model has no veil or motion node")
+	still.free()
 	Assets.overrides = []
 	Assets.overrides_only = false
 	Assets.clear_cache()

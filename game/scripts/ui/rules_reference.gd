@@ -282,7 +282,7 @@ func _icons() -> void:
 	for order: String in ["advance", "deploy", "dominate", "strategize"]:
 		_icon_row(grid, Icons.order(order, 22.0, Color(0.85, 0.87, 0.92)), tr("order." + order),
 			tr("order_text." + order))
-	for asset: String in ["materiel", "forge", "cache", "reinforcement", "any", "capacity", "objective"]:
+	for asset: String in ["materiel", "forge", "cache", "reinforcement", "any", "capacity", "objective", "storm"]:
 		_icon_row(grid, Icons.resource(asset, 22.0, Glyph.COLORS.get(asset, Color.WHITE)),
 			tr("rules.icon_name_" + asset), tr("rules.icon_" + asset))
 	for structure: String in ["bastion", "city", "factory"]:

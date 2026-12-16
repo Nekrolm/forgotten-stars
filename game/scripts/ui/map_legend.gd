@@ -2,7 +2,8 @@ class_name MapLegend
 extends PanelContainer
 ## Постоянная легенда карты в левом верхнем углу: что значат значки на плашках областей
 ## ([AreaPlates]) — вместимость, доход, жетоны ресурсов мира, цель. Значок и одно-два слова;
-## подробности — в подсказке строки и в справочнике. Легенду можно свернуть до заголовка;
+## подробности — в подсказке строки и в справочнике. Строка шторма видна, только когда
+## на поле есть штормы ([method show_storms]). Легенду можно свернуть до заголовка;
 ## по умолчанию она развёрнута. На постановке боя карты нет, и легенда прячется.
 
 ## Строки легенды: значок ресурса и ключ подписи. Вместимость и доход — числа на плашке,
@@ -15,6 +16,7 @@ const ROWS := [
 	["reinforcement", "rules.icon_name_reinforcement", "rules.icon_reinforcement"],
 	["any", "ui.legend_any", "rules.icon_any"],
 	["objective", "rules.icon_name_objective", "rules.icon_objective"],
+	["storm", "rules.icon_name_storm", "rules.icon_storm"],
 ]
 const ICON_SIZE := 18.0
 
@@ -91,9 +93,18 @@ func set_expanded(expanded: bool) -> void:
 	reset_size()
 
 
-## Виды значков, которые объясняет легенда.
+## Показать строку шторма, если штормы на поле есть.
+func show_storms(shown: bool) -> void:
+	var line := _rows.get_node_or_null("Row_storm") as Control
+	if line != null and line.visible != shown:
+		line.visible = shown
+		reset_size()
+
+
+## Виды значков, которые объясняет легенда (видимые строки).
 func kinds() -> Array:
 	var result := []
-	for line in _rows.get_children():
-		result.append(String(line.get_meta("kind")))
+	for line: Control in _rows.get_children():
+		if line.visible:
+			result.append(String(line.get_meta("kind")))
 	return result

@@ -82,6 +82,11 @@ func show_world(world_area: int, view: Dictionary, names: Names) -> void:
 		owner_text = names.seat(int(owners[0]))
 		owner_color = _color(view, int(owners[0])).lightened(0.45)
 		owner_row.add_child(_swatch(_color(view, int(owners[0]))))
+	# Знамя контроля: строка о том, кто владеет областью.
+	var flag := Icons.resource("control", 15.0, owner_color)
+	flag.name = "Control"
+	owner_row.add_child(flag)
+	owner_row.move_child(flag, 0)
 	owner_row.add_child(_label(owner_text, 13, owner_color))
 	column.add_child(owner_row)
 
