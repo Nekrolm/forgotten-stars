@@ -35,7 +35,7 @@ impl Materiel {
 }
 
 /// Вид жетона ресурса.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AssetKind {
     /// Нужен для покупки некоторых войск и снижает требование к уровню командования.
@@ -44,6 +44,10 @@ pub enum AssetKind {
     Cache,
     /// Дополнительный отряд нулевого уровня на один бой.
     Reinforcement,
+}
+
+impl AssetKind {
+    pub const ALL: [AssetKind; 3] = [AssetKind::Forge, AssetKind::Cache, AssetKind::Reinforcement];
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]

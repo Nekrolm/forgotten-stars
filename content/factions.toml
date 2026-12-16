@@ -1,0 +1,162 @@
+# Фракции: отряды, постройки, стартовые силы и жетоны приказов.
+# Формат и законы составления описаны в docs/factions.md. Названия отрядов и фракций
+# лежат в text/ru.toml и text/en.toml под ключами [faction] и [unit].
+#
+# Отряд: class (ground или ship), level (требование к уровню командования, 0-3),
+# cost (цена в снабжении), forge (нужен ли жетон кузни сверх цены, по умолчанию нет),
+# strength (боевая сила: сколько кубиков даёт в бою), health (здоровье), morale (боевой дух),
+# figures (сколько фигурок этого вида есть у фракции).
+
+# ---------------------------------------------------------------- Конклав Стражей
+
+[[faction]]
+id = "wardens"
+materiel = 6
+objective_tokens = 6
+control_markers = 9
+orders = { advance = 2, deploy = 2, dominate = 2, strategize = 2 }
+structure_costs = { bastion = 2, city = 3, factory = 2 }
+bastion = { strength = 2, health = 3, morale = 2 }
+
+[[faction.unit]]
+id = "watcher"
+class = "ground"
+level = 0
+cost = 2
+strength = 1
+health = 2
+morale = 2
+figures = 8
+
+[[faction.unit]]
+id = "lantern_frigate"
+class = "ship"
+level = 0
+cost = 2
+strength = 2
+health = 2
+morale = 2
+figures = 4
+
+[[faction.unit]]
+id = "plated_guard"
+class = "ground"
+level = 1
+cost = 3
+strength = 2
+health = 3
+morale = 3
+figures = 6
+
+[[faction.unit]]
+id = "siege_ark"
+class = "ground"
+level = 2
+cost = 4
+strength = 3
+health = 4
+morale = 3
+figures = 4
+
+[[faction.unit]]
+id = "beacon_ship"
+class = "ship"
+level = 2
+cost = 5
+forge = true
+strength = 4
+health = 5
+morale = 4
+figures = 3
+
+[[faction.unit]]
+id = "lantern_colossus"
+class = "ground"
+level = 3
+cost = 5
+forge = true
+strength = 3
+health = 5
+morale = 4
+figures = 2
+
+[faction.start]
+units = { watcher = 4, plated_guard = 1, lantern_frigate = 1 }
+structures = { factory = 1 }
+
+# ---------------------------------------------------------------- Багровый Хор
+
+[[faction]]
+id = "choir"
+materiel = 6
+objective_tokens = 6
+control_markers = 9
+orders = { advance = 2, deploy = 2, dominate = 2, strategize = 2 }
+structure_costs = { bastion = 2, city = 3, factory = 2 }
+bastion = { strength = 2, health = 3, morale = 2 }
+
+[[faction.unit]]
+id = "novice"
+class = "ground"
+level = 0
+cost = 2
+strength = 1
+health = 2
+morale = 2
+figures = 8
+
+[[faction.unit]]
+id = "herald_corvette"
+class = "ship"
+level = 0
+cost = 2
+strength = 2
+health = 2
+morale = 2
+figures = 4
+
+[[faction.unit]]
+id = "blade_cantor"
+class = "ground"
+level = 1
+cost = 3
+strength = 3
+health = 3
+morale = 2
+figures = 6
+
+[[faction.unit]]
+id = "bone_reaper"
+class = "ground"
+level = 2
+cost = 4
+strength = 3
+health = 4
+morale = 3
+figures = 4
+
+[[faction.unit]]
+id = "cathedral_cruiser"
+class = "ship"
+level = 2
+cost = 5
+forge = true
+strength = 4
+health = 5
+morale = 4
+figures = 3
+
+[[faction.unit]]
+id = "rift_voice"
+class = "ground"
+level = 3
+cost = 5
+forge = true
+strength = 4
+health = 5
+morale = 3
+figures = 2
+
+[faction.start]
+units = { novice = 2, blade_cantor = 2, herald_corvette = 1 }
+structures = { factory = 1 }

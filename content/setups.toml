@@ -1,0 +1,117 @@
+# Готовые раскладки партии. Формат описан в docs/factions.md, раздел «Готовые раскладки».
+#
+# Раскладка задаёт то, что в полной процедуре подготовки игроки выбирают сами: где лежат
+# системы, какой стороной и в каком повороте, где стоят стартовые силы, где лежат жетоны
+# целей и штормы. Повороты считаются четвертями оборота по часовой стрелке.
+# Области указываются системой и четвертью уже после поворота: nw, ne, se, sw.
+# Шторм лежит на стороне системы: north, east, south, west.
+
+[[setup]]
+id = "duel"
+factions = ["wardens", "choir"]
+
+# Поле 3×2: x растёт на восток, y на юг.
+#
+#   (0,0) home-wardens  (1,0) n01  (2,0) n02
+#   (0,1) n03           (1,1) n04  (2,1) home-choir
+[[setup.system]]
+tile = "home-wardens"
+side = "a"
+rotation = 0
+x = 0
+y = 0
+
+[[setup.system]]
+tile = "n01"
+side = "a"
+rotation = 0
+x = 1
+y = 0
+
+[[setup.system]]
+tile = "n02"
+side = "b"
+rotation = 0
+x = 2
+y = 0
+
+[[setup.system]]
+tile = "n03"
+side = "b"
+rotation = 2
+x = 0
+y = 1
+
+[[setup.system]]
+tile = "n04"
+side = "a"
+rotation = 0
+x = 1
+y = 1
+
+[[setup.system]]
+tile = "home-choir"
+side = "a"
+rotation = 2
+x = 2
+y = 1
+
+# Стартовые силы Конклава Стражей.
+[[setup.forces]]
+faction = "wardens"
+area = { tile = "home-wardens", quadrant = "ne" }
+units = { watcher = 2, plated_guard = 1 }
+structures = ["factory"]
+
+[[setup.forces]]
+faction = "wardens"
+area = { tile = "home-wardens", quadrant = "nw" }
+units = { watcher = 2 }
+
+[[setup.forces]]
+faction = "wardens"
+area = { tile = "home-wardens", quadrant = "sw" }
+units = { lantern_frigate = 1 }
+
+# Стартовые силы Багрового Хора.
+[[setup.forces]]
+faction = "choir"
+area = { tile = "home-choir", quadrant = "sw" }
+units = { blade_cantor = 2 }
+structures = ["factory"]
+
+[[setup.forces]]
+faction = "choir"
+area = { tile = "home-choir", quadrant = "se" }
+units = { novice = 2 }
+
+[[setup.forces]]
+faction = "choir"
+area = { tile = "home-choir", quadrant = "ne" }
+units = { herald_corvette = 1 }
+
+# Жетоны целей: фракция, которая их собирает, и мир.
+[[setup.objective]]
+faction = "wardens"
+world = "wyndral"
+
+[[setup.objective]]
+faction = "wardens"
+world = "praxum"
+
+[[setup.objective]]
+faction = "choir"
+world = "jurmund"
+
+[[setup.objective]]
+faction = "choir"
+world = "umbrath"
+
+# Штормы: по одному от каждого игрока.
+[[setup.storm]]
+tile = "n01"
+edge = "east"
+
+[[setup.storm]]
+tile = "n03"
+edge = "east"

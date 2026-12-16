@@ -27,7 +27,7 @@ pub const MAX_WORLD_CAPACITY: u8 = 4;
 pub const MAX_WORLD_MATERIEL: u8 = 2;
 
 /// Четверть системы. Порядок в [`Quadrant::ALL`] идёт по часовой стрелке.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Quadrant {
     Nw,
@@ -37,7 +37,7 @@ pub enum Quadrant {
 }
 
 /// Сторона системы, по которой она граничит с соседней.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Edge {
     North,
@@ -46,10 +46,15 @@ pub enum Edge {
     West,
 }
 
+impl Edge {
+    pub const ALL: [Edge; 4] = [Edge::North, Edge::East, Edge::South, Edge::West];
+}
+
 impl Quadrant {
     pub const ALL: [Quadrant; 4] = [Quadrant::Nw, Quadrant::Ne, Quadrant::Se, Quadrant::Sw];
 
-    fn index(self) -> u8 {
+    /// Номер четверти по часовой стрелке от северо-западной.
+    pub fn index(self) -> u8 {
         match self {
             Quadrant::Nw => 0,
             Quadrant::Ne => 1,
@@ -208,7 +213,7 @@ impl SideDef {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Side {
     /// Миры по диагонали.
