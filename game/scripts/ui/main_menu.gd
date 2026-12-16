@@ -1,6 +1,9 @@
 extends Node3D
-## Главное меню: новая партия (своя фракция, соперник, зерно), продолжение сохранённой
-## партии, язык, выход. Фон — медленно вращающиеся планета и корабль-заглушка.
+## Главное меню: новая партия (своя фракция, фракция и бот соперника, зерно), продолжение
+## сохранённой партии, язык, выход. Фон — медленно вращающиеся планета и корабль-заглушка.
+##
+## Партия идёт по раскладке дуэли; любая пара фракций подстраивает её под себя в ядре.
+## Человек сидит на месте 0, соперник на месте 1.
 
 const BOTS := ["random", "aggressive"]
 
@@ -13,6 +16,7 @@ var _factions: Array = []
 @onready var _setup: Control = %SetupPanel
 @onready var _continue: Button = %ContinueButton
 @onready var _faction: OptionButton = %FactionOption
+@onready var _rival: OptionButton = %RivalOption
 @onready var _bot: OptionButton = %BotOption
 @onready var _seed: LineEdit = %SeedEdit
 @onready var _error: Label = %ErrorLabel
@@ -27,9 +31,8 @@ func _ready() -> void:
 	%QuitButton.pressed.connect(func() -> void: get_tree().quit())
 	_continue.pressed.connect(_on_continue)
 	var content: Dictionary = JSON.parse_string(StarsSession.content())
-	for setup: Dictionary in content.get("setups", []):
-		if setup["id"] == "duel":
-			_factions = setup["factions"]
+	for faction: Dictionary in content.get("factions", []):
+		_factions.append(String(faction["id"]))
 	_show_setup(false)
 	_refresh_texts()
 
@@ -41,11 +44,13 @@ func _notification(what: int) -> void:
 
 func _refresh_texts() -> void:
 	_version_label.text = Texts.fmt("ui.core_version", {"version": StarsCore.version()})
-	var faction_index := maxi(_faction.selected, 0)
-	_faction.clear()
-	for faction: String in _factions:
-		_faction.add_item(tr("faction." + faction))
-	_faction.select(faction_index)
+	for pair: Array in [[_faction, 0], [_rival, 1]]:
+		var option: OptionButton = pair[0]
+		var index := option.selected if option.selected >= 0 else int(pair[1])
+		option.clear()
+		for faction: String in _factions:
+			option.add_item(tr("faction." + faction))
+		option.select(mini(index, _factions.size() - 1))
 	var bot_index := maxi(_bot.selected, 0)
 	_bot.clear()
 	for bot: String in BOTS:
@@ -71,11 +76,12 @@ func _on_start() -> void:
 	if not seed_text.is_empty() and not seed_text.is_valid_int():
 		_error.text = tr("ui.seed")
 		return
-	var human := _faction.selected
-	var seats: Array = []
-	for index in _factions.size():
-		seats.append("human" if index == human else BOTS[_bot.selected])
-	Launch.new_game({"seed": absi(seed_value), "seats": seats})
+	if _faction.selected == _rival.selected:
+		_error.text = tr("ui.same_faction")
+		return
+	var factions := [_factions[_faction.selected], _factions[_rival.selected]]
+	var seats := ["human", BOTS[_bot.selected]]
+	Launch.new_game({"seed": absi(seed_value), "seats": seats, "factions": factions})
 	get_tree().change_scene_to_file(Launch.GAME_SCENE)
 
 

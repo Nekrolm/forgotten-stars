@@ -21,6 +21,10 @@ const GAMES := [
 	{"config": {"seed": 2, "seats": ["human", "aggressive"]}, "rng": 17, "restart": false},
 	{"config": {"seed": 19, "seats": ["human", "aggressive"]}, "rng": 136, "restart": false},
 	{"config": {"seed": 2, "seats": ["human", "aggressive"]}, "rng": 3, "restart": true},
+	{"config": {"seed": 7, "seats": ["human", "aggressive"], "factions": ["clans", "remnant"]},
+		"rng": 11, "restart": false},
+	{"config": {"seed": 7, "seats": ["aggressive", "human"], "factions": ["clans", "remnant"]},
+		"rng": 12, "restart": false},
 ]
 ## Партия, которая сохраняется посреди боя и продолжается из сохранения.
 const RESUME_GAME := {"config": {"seed": 3, "seats": ["aggressive", "human"]}, "rng": 24}

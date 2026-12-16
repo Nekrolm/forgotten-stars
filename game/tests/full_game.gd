@@ -37,6 +37,10 @@ func _initialize() -> void:
 	_play({"seed": 1, "seats": ["human", "aggressive"]}, 11)
 	_play({"seed": 4, "seats": ["aggressive", "human"]}, 2)
 	_play({"seed": 21, "seats": ["aggressive", "human"]}, 2)
+	# Новые фракции: по партии за каждую, соперник — тоже новая или первая фракция.
+	_play({"seed": 5, "seats": ["human", "aggressive"], "factions": ["remnant", "clans"]}, 3)
+	_play({"seed": 9, "seats": ["aggressive", "human"], "factions": ["wardens", "clans"]}, 5)
+	_play({"seed": 12, "seats": ["human", "aggressive"], "factions": ["remnant", "choir"]}, 7)
 	for kind in COVERED:
 		if not decisions.has(kind):
 			failures.append("no %s decision reached the human: pick other seeds" % kind)
