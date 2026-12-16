@@ -262,6 +262,22 @@ pub fn event(board: &Board, session: &Session, kind: &EventKind) -> Option<Strin
             who(*seat),
             border(*storm)
         ),
+        EventKind::OrderUpgradeUsed { seat, upgrade } => {
+            format!("{} uses the order upgrade {}", who(*seat), upgrade.0)
+        }
+        EventKind::StructureSwapped {
+            seat,
+            area,
+            from,
+            to,
+        } => format!(
+            "{} turns the {from:?} on {} into a {to:?}",
+            who(*seat),
+            at(*area)
+        ),
+        EventKind::EventTokenAdded { seat, kind } => {
+            format!("{} puts a {kind:?} token on the event deck", who(*seat))
+        }
         EventKind::SchemeEntered { seat, card } => {
             format!("{} puts the scheme {} into play", who(*seat), card.0)
         }

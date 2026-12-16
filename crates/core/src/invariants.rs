@@ -441,6 +441,11 @@ fn stack(state: &GameState, errors: &mut Vec<String>) {
                         | Frame::EventStep(_)
                 )
             ),
+            // Улучшения приказов спрашивает приказ, развёртывание, наступление и удар.
+            Frame::Upgrade(_) => matches!(
+                parent,
+                Some(Frame::Order(_) | Frame::Deploy(_) | Frame::Advance(_) | Frame::Orbital(_))
+            ),
         };
         if !fits {
             errors.push(format!("step {index} lies on a wrong parent"));

@@ -13,7 +13,7 @@ use crate::content::{CardEffect, EventCardId, OrderUpgradeId};
 use crate::dice::Face;
 use crate::economy::AssetKind;
 use crate::orders::OrderKind;
-use crate::pieces::{StructureKind, UnitId};
+use crate::pieces::{StructureId, StructureKind, UnitId};
 use crate::player::Seat;
 use crate::storm::Direction;
 
@@ -173,6 +173,17 @@ pub enum Command {
     UseScheme { card: EventCardId },
     /// Выбрать систему целью способности.
     ChooseSystem { system: SystemId },
+    /// Заменить свою постройку вида `from` на мире `area` постройкой вида `to`
+    /// (улучшение приказа).
+    SwapStructure {
+        area: AreaId,
+        from: StructureKind,
+        to: StructureKind,
+    },
+    /// Положить жетон приказа из запаса на свою колоду событий (улучшение приказа).
+    AddEventToken { kind: OrderKind },
+    /// Уничтожить свою постройку: требование чужого улучшения приказа.
+    DestroyStructure { structure: StructureId },
     /// Закончить текущий шаг: больше ничего не покупать, не двигать и т. п.
     /// В выборе орбитального удара означает отказ от удара, в способности — отказ от неё.
     Done,
@@ -283,6 +294,18 @@ pub enum DecisionKind {
     /// или `Done` — оставить замысел.
     UseScheme {
         card: EventCardId,
+    },
+    /// Применить ли своё улучшение приказа сейчас и как: `Execute`, выбор (постройка,
+    /// отряд, жетон, кубик) или `Done` — не применять. Улучшение, которым уже
+    /// воспользовались, может спрашивать продолжение (ещё один жетон).
+    UseOrderUpgrade {
+        upgrade: OrderUpgradeId,
+    },
+    /// Чужое улучшение приказа `upgrade` требует уничтожить на мире `area` свой отряд
+    /// или постройку по своему выбору.
+    DestroyForUpgrade {
+        upgrade: OrderUpgradeId,
+        area: AreaId,
     },
     /// Решение внутри способности боевой карты игрока `owner`. `effect` — разыгрываемая
     /// часть способности в том виде, как она описана в данных; варианты ответа зависят

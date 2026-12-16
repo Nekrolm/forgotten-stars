@@ -251,6 +251,22 @@
 
 Новые модификаторы: `Effect::StartingDie { face }` — лишний кубик грани в начале боя (кубик боевого духа гула пустоты), `Allow(CrossStorm)` на время приказа. Новая причина уничтожения — `DestroyCause::EventCard`. Инварианты проверяют, что замысел — карта вида `scheme` и учитывается в составе колоды, что окно лежит над боем, ударом, наступлением, операциями или шагом события, и что на мире не больше одного бастиона сверх обычной постройки.
 
+### Улучшения приказов
+
+Способности улучшений (`content::OrderUpgradeEffect`) разыгрывает модуль `abilities::upgrades`. Купленное улучшение готово, пока его нет в `PlayerState::used_upgrades`; применение отмечается событием `OrderUpgradeUsed`, отметки снимаются в конце раунда. Спрашивает общий шаг `UpgradeFrame` (запрос `DecisionKind::UseOrderUpgrade { upgrade }`, `Done` — отказ) в местах `UpgradePlace`:
+
+| Место | Кто ставит шаг | Улучшения | Варианты |
+|---|---|---|---|
+| `Execute` | `OrderFrame`, стадия `Prepare` | `swap_structure` | `SwapStructure { area, from, to }` |
+| `Deploy` | `DeployFrame`, стадия `Start` | `bastion_factories` | `Execute` → `Allow(BastionsAsFactories)` на время приказа |
+| `AfterOrder` | `OrderFrame` после возврата жетона, до проверки вместимости | `summon_after_order`, `extra_event_tokens` | `BuyUnit`; `AddEventToken { kind }` повторно, пока есть жетоны и лимит |
+| `Advance` | `AdvanceFrame`, стадия `Start`, до окна замыслов | `cross_storms` | `Execute` → `Allow(CrossStorm)` на время приказа |
+| `StrikeBeforeRoll` | `OrbitalFrame` после выбора цели | все улучшения удара | `Execute` — объявить |
+| `StrikeAfterRoll` | `OrbitalFrame` после броска | `strike_volley` | `ConvertDie` |
+| `StrikeSpend` | `OrbitalFrame` до урона | `strike_landing`, `strike_demolition`, `strike_terror` | `Execute` |
+
+Улучшение относится к одному виду приказа (`OrderUpgradeDef::order`) и спрашивается только при исполнении приказа этого вида. Объявленные улучшения удара лежат в `OrbitalStrike::upgrades`; «ещё один кубик» — модификатор `StrikeDice`. Мир с бастионом становится целью, если есть готовое улучшение, снимающее запрет: выбор такой цели объявляет его. Высадка ставит отряд (`PlacementSource::OrderUpgrade`) и откладывает бой (`combat::defer`), он начнётся после удара. Разрушение спрашивает противника `DecisionKind::DestroyForUpgrade` (варианты `DestroyUnit`, `DestroyStructure`), причина уничтожения `DestroyCause::OrderUpgrade`. Устрашение отмечает `OrbitalStrike::terror`; уцелевшие с уроном (`OrbitalStrike::damaged`) дрожат после урона. Жетон подкрепления за бой вдали от своих миров выдаёт `upgrades::reinforce_abroad` перед боем наступления. Новые события: `StructureSwapped`, `EventTokenAdded`.
+
 ## Что уже есть в ядре вне боя
 
 - Способности фракций при господстве: шаг `abilities::FactionAbilityFrame`, описание в данных фракции (`DominateAbility`): замена отряда на следующий вид за снабжение и переброска отряда в соседнюю систему.

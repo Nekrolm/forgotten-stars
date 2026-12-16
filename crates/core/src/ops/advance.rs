@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::movement::Movement;
-use crate::abilities;
+use crate::abilities::{self, UpgradePlace, upgrades};
 use crate::board::SystemId;
 use crate::combat::{CombatFrame, CombatSetup};
 use crate::content::Content;
@@ -18,8 +18,9 @@ use crate::state::GameState;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum Stage {
-    /// Начало приказа: окно замыслов и улучшений.
+    /// Начало приказа: улучшения приказа, затем окно замыслов.
     Start,
+    Window,
     Ships,
     Ground,
     /// Движение закончено: бой, если есть спорная область, иначе орбитальный удар.
@@ -50,7 +51,7 @@ impl AdvanceFrame {
         let moves = match self.stage {
             Stage::Ships => self.movement.ship_moves(state),
             Stage::Ground => self.movement.ground_moves(state),
-            Stage::Start | Stage::Resolve | Stage::Finished => Vec::new(),
+            Stage::Start | Stage::Window | Stage::Resolve | Stage::Finished => Vec::new(),
         };
         moves
             .into_iter()
@@ -64,6 +65,13 @@ impl Step for AdvanceFrame {
         loop {
             match self.stage {
                 Stage::Start => {
+                    self.stage = Stage::Window;
+                    let (seat, system) = (self.movement.seat, self.movement.active);
+                    if let Some(frame) = upgrades::offer(ctx, seat, system, UpgradePlace::Advance) {
+                        return Flow::Push(frame);
+                    }
+                }
+                Stage::Window => {
                     self.stage = Stage::Ships;
                     let (seat, system) = (self.movement.seat, self.movement.active);
                     if let Some(frame) = abilities::advance_window(ctx, seat, system) {
@@ -85,6 +93,8 @@ impl Step for AdvanceFrame {
                 Stage::Resolve => {
                     self.stage = Stage::Finished;
                     if let Some(area) = self.movement.contested {
+                        let (seat, system) = (self.movement.seat, self.movement.active);
+                        upgrades::reinforce_abroad(ctx, seat, system);
                         let setup = CombatSetup::after_advance(ctx.state, area, &self.movement);
                         return Flow::Push(Frame::Combat(CombatFrame::new(setup)));
                     }
@@ -104,7 +114,9 @@ impl Step for AdvanceFrame {
         let kind = match self.stage {
             Stage::Ships => DecisionKind::MoveShips { system },
             Stage::Ground => DecisionKind::MoveGroundUnits { system },
-            Stage::Start | Stage::Resolve | Stage::Finished => return Vec::new(),
+            Stage::Start | Stage::Window | Stage::Resolve | Stage::Finished => {
+                return Vec::new();
+            }
         };
         let mut options = self.moves(state);
         options.push(Command::Done);

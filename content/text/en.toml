@@ -549,6 +549,7 @@ orbital_strike = "by an orbital strike"
 no_control_marker = "no control marker left"
 combat_card = "by a combat card"
 event_card = "by an event card"
+order_upgrade = "by an order upgrade"
 
 [bounty]
 asset = "take the {asset} token"
@@ -579,6 +580,8 @@ card_ability = "{card}: {effect}"
 other = "Decision"
 buy_upgrades = "Upgrades"
 use_scheme = "Scheme: {card}"
+use_order_upgrade = "Upgrade: {upgrade}"
+destroy_for_upgrade = "{upgrade}: destroy a unit or a structure, {area}"
 
 # Option labels, keyed by the command.
 
@@ -618,6 +621,9 @@ buy_combat_upgrade = "Instead of {replace} for {cost}"
 buy_order_upgrade = "{upgrade} for {cost}"
 use_scheme = "Scheme: {card}"
 choose_system = "{system}"
+swap_structure = "{area}: {from} → {to}"
+add_event_token = "{order}"
+destroy_structure = "Raze: {structure}"
 
 # Groups of options in the decision panel.
 
@@ -740,6 +746,9 @@ scheme_entered = "{who} puts the scheme {card} into play"
 scheme_discarded = "{who} returns the scheme {card} to the event deck"
 scheme_used = "{who} discards the scheme {card} for its effect"
 storm_move_cancelled = "Storm move cancelled: {who} does not move the storm {storm}"
+order_upgrade_used = "{who} uses the upgrade {upgrade}"
+structure_swapped = "{who} rebuilds: {from} → {to}, {area}"
+event_token_added = "{who} puts one more token on the event deck: {order}"
 
 [order_upgrade]
 landing_under_fire = "Landing Under Fire"

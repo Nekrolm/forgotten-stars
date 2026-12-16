@@ -44,6 +44,8 @@ func decision_title(request: Dictionary) -> String:
 					else names.event_card(String(value))
 			"effect":
 				params["effect"] = effect(value)
+			"upgrade":
+				params["upgrade"] = names.order_upgrade(String(value))
 			"seat", "options", "decision":
 				pass
 			_:
@@ -61,6 +63,8 @@ func decision_tooltip(request: Dictionary) -> String:
 		"faction_ability":
 			var faction: String = names.factions[names.human] if names.human >= 0 else ""
 			return tr("ability_text." + faction)
+		"use_order_upgrade", "destroy_for_upgrade":
+			return tr("order_upgrade_text." + String(request["upgrade"]))
 	return ""
 
 
@@ -131,6 +135,14 @@ func option_label(option: Dictionary, request: Dictionary, view: Dictionary) -> 
 			p["card"] = names.event_card(String(option["card"]))
 		"choose_system":
 			p["system"] = names.system(int(option["system"]))
+		"swap_structure":
+			p["area"] = names.area(int(option["area"]))
+			p["from"] = tr("structure." + String(option["from"]))
+			p["to"] = tr("structure." + String(option["to"]))
+		"add_event_token":
+			p["order"] = names.order(String(option["kind"]))
+		"destroy_structure":
+			p["structure"] = tr("structure." + _structure_kind(view, int(option["structure"])))
 		"discard_card":
 			p["card"] = names.combat_card(String(option["card"]))
 		"buy_combat_upgrade":
@@ -166,6 +178,8 @@ func option_label(option: Dictionary, request: Dictionary, view: Dictionary) -> 
 				"orbital_strike":
 					return tr("command.no_strike")
 				"card_ability", "resolve_event", "faction_ability", "use_scheme":
+					return tr("command.decline")
+				"use_order_upgrade":
 					return tr("command.decline")
 	var text := Texts.fmt("command." + command, p)
 	var extras: Array[String] = []
@@ -254,6 +268,14 @@ static func _offer_cost(offers: Array, id: String) -> int:
 		if String(offer.get("id", "")) == id:
 			return int(offer.get("cost", 0))
 	return 0
+
+
+## Вид постройки по её номеру в виде партии.
+static func _structure_kind(view: Dictionary, id: int) -> String:
+	for structure: Dictionary in view.get("structures", []):
+		if int(structure.get("id", -1)) == id:
+			return String(structure.get("kind", ""))
+	return ""
 
 
 ## Числа из JSON приходят дробными; в тексте они целые.
@@ -380,6 +402,13 @@ func event_params(event: Dictionary) -> Dictionary:
 			p["replaced"] = names.combat_card(String(event["replaced"]))
 		"storm_move_cancelled":
 			p["storm"] = names.border(event["storm"])
+		"order_upgrade_used":
+			p["upgrade"] = names.order_upgrade(String(event["upgrade"]))
+		"structure_swapped":
+			p["from"] = tr("structure." + String(event["from"]))
+			p["to"] = tr("structure." + String(event["to"]))
+		"event_token_added":
+			p["order"] = names.order(String(event["kind"]))
 		"order_upgrade_purchased":
 			p["upgrade"] = names.order_upgrade(String(event["upgrade"]))
 		"faction_ability_used":

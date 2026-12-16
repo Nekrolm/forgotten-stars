@@ -195,6 +195,13 @@ impl DamageFrame {
         if routs {
             effects::rout(ctx, owner, self.area, target);
         }
+        // Улучшение удара может привести в дрожь уцелевших, получивших урон.
+        if let (Combatant::Unit { unit }, Some(strike)) = (target, ctx.state.orbital.as_mut())
+            && damage > 0
+            && !strike.damaged.contains(&unit)
+        {
+            strike.damaged.push(unit);
+        }
     }
 }
 

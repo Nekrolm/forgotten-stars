@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::abilities::{UpgradePlace, upgrades};
 use crate::board::{AreaId, SystemId};
 use crate::content::{Content, UnitDef};
 use crate::decision::{
@@ -21,8 +22,12 @@ pub const CACHE_DISCOUNT: u8 = 2;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "stage", rename_all = "snake_case")]
 enum Stage {
+    /// Начало приказа: улучшения, которые меняют предел развёртывания.
     Start,
-    Units { remaining: u8 },
+    Limit,
+    Units {
+        remaining: u8,
+    },
     Structure,
     Finished,
 }
@@ -47,11 +52,13 @@ impl DeployFrame {
 /// Сколько отрядов игрок может купить этим приказом: предел развёртывания, если есть
 /// своя фабрика в системе или способность разрешает обойтись без неё.
 pub(crate) fn unit_limit(state: &GameState, seat: Seat, system: SystemId) -> u8 {
+    let bastions = modifiers::bastions_as_factories(state, seat);
     let has_factory = state.board().areas_of(system).any(|area| {
-        state
-            .pieces()
-            .structures_in(area.id)
-            .any(|s| s.owner == seat && s.kind == StructureKind::Factory)
+        state.pieces().structures_in(area.id).any(|s| {
+            s.owner == seat
+                && (s.kind == StructureKind::Factory
+                    || (bastions && s.kind == StructureKind::Bastion))
+        })
     });
     if !has_factory && modifiers::factory_required(state, seat) {
         return 0;
@@ -296,6 +303,12 @@ impl Step for DeployFrame {
         loop {
             match self.stage {
                 Stage::Start => {
+                    self.stage = Stage::Limit;
+                    if let Some(frame) = upgrades::offer(ctx, seat, system, UpgradePlace::Deploy) {
+                        return Flow::Push(frame);
+                    }
+                }
+                Stage::Limit => {
                     self.stage = Stage::Units {
                         remaining: unit_limit(ctx.state, seat, system),
                     };
@@ -345,7 +358,7 @@ impl Step for DeployFrame {
                     options.into_iter().flatten().collect::<Vec<_>>(),
                 )
             }
-            Stage::Start | Stage::Finished => return Vec::new(),
+            Stage::Start | Stage::Limit | Stage::Finished => return Vec::new(),
         };
         options.push(Command::Done);
         vec![DecisionRequest {

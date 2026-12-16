@@ -10,16 +10,20 @@
 //! урон пропадает. Участвуют все недрогнувшие корабли выбранной пустоты: меньший набор
 //! только уменьшил бы бросок.
 //!
-//! Стадии: выбор удара → окно `BeforeRoll` (объявить улучшения приказа) → бросок → окно
-//! `AfterRoll` (получить, перевернуть, перебросить кубики) → окно `SpendDice` (кубики,
-//! которые способность требует потратить, тратятся до урона) → урон → окно `AfterDamage`.
+//! Стадии: выбор удара → объявление улучшений приказа (`abilities::upgrades`) и окно
+//! `BeforeRoll` → бросок → улучшения и окно `AfterRoll` (получить, перевернуть,
+//! перебросить кубики) → улучшения и окно `SpendDice` (кубики, которые способность
+//! требует потратить, тратятся до урона) → урон → окно `AfterDamage`. Если целью выбран
+//! мир с бастионом, улучшение, которое это разрешает, объявляется вместе с выбором цели.
 
 use serde::{Deserialize, Serialize};
 
 use crate::abilities;
+use crate::abilities::UpgradePlace;
+use crate::abilities::upgrades;
 use crate::board::{AreaId, SystemId};
 use crate::combat::DamageFrame;
-use crate::content::{Content, UnitDef};
+use crate::content::{Content, OrderUpgradeId, UnitDef};
 use crate::decision::{Command, DecisionKind, DecisionRequest};
 use crate::dice::{DicePool, Face};
 use crate::effects;
@@ -39,6 +43,15 @@ pub struct OrbitalStrike {
     pub target: AreaId,
     pub ships: Vec<UnitId>,
     pub dice: DicePool,
+    /// Объявленные для этого удара улучшения приказа.
+    #[serde(default)]
+    pub upgrades: Vec<OrderUpgradeId>,
+    /// Потрачен кубик устрашения: уцелевшие отряды, получившие урон, дрогнут.
+    #[serde(default)]
+    pub terror: bool,
+    /// Отряды на мире-цели, получившие урон и уцелевшие.
+    #[serde(default)]
+    pub damaged: Vec<UnitId>,
 }
 
 /// Окна орбитального удара, см. `docs/effect-hooks.md`. Выбор цели и распределение урона
@@ -61,9 +74,13 @@ pub enum StrikeWindow {
 #[serde(rename_all = "snake_case")]
 enum Stage {
     Choose,
+    /// Объявить улучшения приказа для удара.
+    BeforeRollUpgrades,
     BeforeRollWindow,
     Roll,
+    AfterRollUpgrades,
     AfterRollWindow,
+    SpendDiceUpgrades,
     SpendDiceWindow,
     Damage,
     AfterDamageWindow,
@@ -80,7 +97,7 @@ pub(crate) struct OrbitalFrame {
 
 /// Шаг орбитального удара, если в активной системе есть хоть одна цель.
 pub(crate) fn offer(ctx: &mut Ctx<'_>, seat: Seat, system: SystemId) -> Option<Frame> {
-    if targets(ctx.state, seat, system).is_empty() {
+    if targets(ctx.content, ctx.state, seat, system).is_empty() {
         return None;
     }
     Some(Frame::Orbital(OrbitalFrame {
@@ -99,9 +116,16 @@ fn unrouted_ships(state: &GameState, seat: Seat, void: AreaId) -> Vec<UnitId> {
         .collect()
 }
 
-/// Допустимые удары: пустота с кораблями и соседний вражеский мир той же системы.
-pub(crate) fn targets(state: &GameState, seat: Seat, system: SystemId) -> Vec<(AreaId, AreaId)> {
+/// Допустимые удары: пустота с кораблями и соседний вражеский мир той же системы. Мир
+/// с бастионом доступен, если это разрешает способность или готовое улучшение приказа.
+pub(crate) fn targets(
+    content: &Content,
+    state: &GameState,
+    seat: Seat,
+    system: SystemId,
+) -> Vec<(AreaId, AreaId)> {
     let board = state.board();
+    let bastion_allowed = upgrades::may_strike_bastion(content, state, seat);
     let mut result = Vec::new();
     for void in board.areas_of(system).filter(|area| area.is_void()) {
         if unrouted_ships(state, seat, void.id).is_empty() {
@@ -119,7 +143,7 @@ pub(crate) fn targets(state: &GameState, seat: Seat, system: SystemId) -> Vec<(A
                 .pieces()
                 .structures_in(link.to)
                 .any(|s| s.kind == StructureKind::Bastion);
-            if bastion && !modifiers::can_strike_bastion_world(state, seat) {
+            if bastion && !bastion_allowed {
                 continue;
             }
             result.push((void.id, link.to));
@@ -159,7 +183,12 @@ impl OrbitalFrame {
             .as_mut()
             .expect("strike is under way")
             .dice = pool;
-        self.stage = Stage::AfterRollWindow;
+        self.stage = Stage::AfterRollUpgrades;
+    }
+
+    fn upgrades(&mut self, ctx: &mut Ctx<'_>, place: UpgradePlace, next: Stage) -> Option<Flow> {
+        self.stage = next;
+        upgrades::offer(ctx, self.seat, self.system, place).map(Flow::Push)
     }
 
     fn damage(&mut self, ctx: &mut Ctx<'_>) -> Option<Flow> {
@@ -187,17 +216,27 @@ impl Step for OrbitalFrame {
         loop {
             let flow = match self.stage {
                 Stage::Choose => return Flow::Await,
+                Stage::BeforeRollUpgrades => {
+                    self.upgrades(ctx, UpgradePlace::StrikeBeforeRoll, Stage::BeforeRollWindow)
+                }
                 Stage::BeforeRollWindow => self.window(ctx, StrikeWindow::BeforeRoll, Stage::Roll),
                 Stage::Roll => {
                     self.roll(ctx);
                     None
                 }
+                Stage::AfterRollUpgrades => {
+                    self.upgrades(ctx, UpgradePlace::StrikeAfterRoll, Stage::AfterRollWindow)
+                }
                 Stage::AfterRollWindow => {
-                    self.window(ctx, StrikeWindow::AfterRoll, Stage::SpendDiceWindow)
+                    self.window(ctx, StrikeWindow::AfterRoll, Stage::SpendDiceUpgrades)
+                }
+                Stage::SpendDiceUpgrades => {
+                    self.upgrades(ctx, UpgradePlace::StrikeSpend, Stage::SpendDiceWindow)
                 }
                 Stage::SpendDiceWindow => self.window(ctx, StrikeWindow::SpendDice, Stage::Damage),
                 Stage::Damage => self.damage(ctx),
                 Stage::AfterDamageWindow => {
+                    upgrades::after_strike_damage(ctx);
                     self.window(ctx, StrikeWindow::AfterDamage, Stage::Finish)
                 }
                 Stage::Finish => {
@@ -219,11 +258,11 @@ impl Step for OrbitalFrame {
         }
     }
 
-    fn requests(&self, _content: &Content, state: &GameState) -> Vec<DecisionRequest> {
+    fn requests(&self, content: &Content, state: &GameState) -> Vec<DecisionRequest> {
         if self.stage != Stage::Choose {
             return Vec::new();
         }
-        let mut options: Vec<Command> = targets(state, self.seat, self.system)
+        let mut options: Vec<Command> = targets(content, state, self.seat, self.system)
             .into_iter()
             .map(|(from, target)| Command::OrbitalStrike { from, target })
             .collect();
@@ -247,6 +286,9 @@ impl Step for OrbitalFrame {
                     target,
                     ships: ships.clone(),
                     dice: DicePool::default(),
+                    upgrades: Vec::new(),
+                    terror: false,
+                    damaged: Vec::new(),
                 });
                 ctx.emit(EventKind::OrbitalStrikeStarted {
                     seat,
@@ -254,7 +296,15 @@ impl Step for OrbitalFrame {
                     target,
                     ships,
                 });
-                self.stage = Stage::BeforeRollWindow;
+                let bastion = ctx
+                    .state
+                    .pieces()
+                    .structures_in(target)
+                    .any(|s| s.kind == StructureKind::Bastion);
+                if bastion {
+                    upgrades::declare_for_bastion(ctx, seat);
+                }
+                self.stage = Stage::BeforeRollUpgrades;
             }
             Command::Done => self.stage = Stage::Finished,
             other => unreachable!("orbital strike got {other:?}"),

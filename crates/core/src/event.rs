@@ -67,6 +67,8 @@ pub enum DestroyCause {
     CombatCard,
     /// Способность карты события.
     EventCard,
+    /// Улучшение приказа.
+    OrderUpgrade,
 }
 
 /// Откуда взялся бесплатный отряд.
@@ -79,6 +81,8 @@ pub enum PlacementSource {
     Faction(String),
     /// Способность боевой карты.
     CombatCard(CombatCardId),
+    /// Улучшение приказа.
+    OrderUpgrade(OrderUpgradeId),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -161,6 +165,23 @@ pub enum EventKind {
         seat: Seat,
         upgrade: OrderUpgradeId,
         materiel: u8,
+    },
+    /// Игрок применил улучшение приказа; до конца раунда оно больше не действует.
+    OrderUpgradeUsed {
+        seat: Seat,
+        upgrade: OrderUpgradeId,
+    },
+    /// Постройка заменена постройкой другого вида (улучшение приказа).
+    StructureSwapped {
+        seat: Seat,
+        area: AreaId,
+        from: StructureKind,
+        to: StructureKind,
+    },
+    /// Жетон приказа из запаса лёг на колоду событий (улучшение приказа).
+    EventTokenAdded {
+        seat: Seat,
+        kind: OrderKind,
     },
     /// Замысел вошёл в игру у игрока.
     SchemeEntered {

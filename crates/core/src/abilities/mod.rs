@@ -15,14 +15,18 @@
 //!   удара (`crate::combat::CombatWindow`, `crate::orbital::StrikeWindow`): способность
 //!   вернёт шаг, а бой или удар продолжится после него;
 //! - [`combat_card`] вызывается, когда раскрыта боевая карта: шаг розыгрыша общей
-//!   способности, затем способности отряда ([`CardFrame`]).
+//!   способности, затем способности отряда ([`CardFrame`]);
+//! - [`upgrades::offer`] вызывается в местах приказов, где правила спрашивают об
+//!   улучшениях приказов (`UpgradePlace`), и возвращает шаг [`UpgradeFrame`].
 
 mod cards;
 mod dominate;
+pub(crate) mod upgrades;
 mod windows;
 
 pub(crate) use cards::CardFrame;
 pub(crate) use dominate::FactionAbilityFrame;
+pub(crate) use upgrades::{UpgradeFrame, UpgradePlace};
 pub(crate) use windows::WindowFrame;
 pub(crate) use windows::{advance_window, instead_of_reveal_options, storm_window};
 

@@ -20,6 +20,7 @@ mod engine;
 mod events;
 mod operations;
 mod orbital;
+mod order_upgrades;
 mod planning;
 mod refresh;
 mod schemes;

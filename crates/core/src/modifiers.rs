@@ -44,6 +44,8 @@ pub enum Source {
     Faction(String),
     /// Карта по её идентификатору.
     Card(String),
+    /// Улучшение приказа по его идентификатору.
+    Upgrade(String),
 }
 
 /// Правило, которое способность может разрешить или запретить.
@@ -64,6 +66,9 @@ pub enum Rule {
     /// Орбитальный удар по миру с бастионом. Обычно запрещено; бастион тогда получает
     /// урон как отряд.
     StrikeBastionWorld,
+    /// Бастионы считаются фабриками при развёртывании; предел развёртывания меньше
+    /// на 1 за каждый свой бастион в системе.
+    BastionsAsFactories,
 }
 
 /// Что именно меняет модификатор. Числовые поправки складываются.
@@ -238,27 +243,45 @@ pub fn unit_capacity(state: &GameState, seat: Seat, area: AreaId) -> u8 {
 
 /// Предел развёртывания: сумма вместимостей своих миров с фабриками в системе.
 /// Мир с двумя фабриками считается дважды. Без фабрик предел равен нулю, если только
-/// способность не разрешает покупать без фабрики.
+/// способность не разрешает покупать без фабрики. Если бастионы считаются фабриками,
+/// они добавляют вместимость своего мира, но предел меньше на 1 за каждый бастион.
 pub fn deploy_limit(state: &GameState, seat: Seat, system: SystemId) -> u8 {
+    let bastions_count = bastions_as_factories(state, seat);
     let mut base: u8 = 0;
+    let mut bastions: u8 = 0;
     for area in state.board.areas_of(system) {
         if state.pieces.status(area.id, seat) != AreaStatus::Friendly {
             continue;
         }
-        let factories = state
-            .pieces
-            .structures_in(area.id)
-            .filter(|s| s.owner == seat && s.kind == StructureKind::Factory)
-            .count();
-        for _ in 0..factories {
-            base = base.saturating_add(unit_capacity(state, seat, area.id));
+        for structure in state.pieces.structures_in(area.id) {
+            if structure.owner != seat {
+                continue;
+            }
+            let counts = match structure.kind {
+                StructureKind::Factory => true,
+                StructureKind::Bastion if bastions_count => {
+                    bastions = bastions.saturating_add(1);
+                    true
+                }
+                _ => false,
+            };
+            if counts {
+                base = base.saturating_add(unit_capacity(state, seat, area.id));
+            }
         }
     }
     let delta = state.modifiers.sum(seat, |effect| match effect {
         Effect::DeployLimit { delta } => Some(*delta),
         _ => None,
     });
-    adjust(base, delta)
+    adjust(base.saturating_sub(bastions), delta)
+}
+
+/// Считаются ли бастионы игрока фабриками при развёртывании.
+pub fn bastions_as_factories(state: &GameState, seat: Seat) -> bool {
+    state.modifiers.permits(seat, false, |rule| {
+        matches!(rule, Rule::BastionsAsFactories)
+    })
 }
 
 /// Сколько построек может стоять на одном мире.
