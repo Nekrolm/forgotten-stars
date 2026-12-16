@@ -279,9 +279,27 @@ def _triangulate(poly: np.ndarray) -> list[tuple[int, int, int]]:
     return result
 
 
-def prism(poly, depth, taper=1.0) -> np.ndarray:
+def inflate(poly, distance, limit=2.5) -> np.ndarray:
+    """Раздвинуть (или сжать, если `distance` < 0) простой многоугольник на `distance` по
+    нормалям сторон. Острые углы не вытягиваются дальше `limit` × `distance`."""
+    p = np.asarray(poly, dtype=np.float64)
+    n = len(p)
+    if sum(p[i][0] * p[(i + 1) % n][1] - p[(i + 1) % n][0] * p[i][1] for i in range(n)) < 0:
+        p = p[::-1]
+    edge = np.roll(p, -1, axis=0) - p
+    edge /= np.maximum(np.linalg.norm(edge, axis=1, keepdims=True), 1e-12)
+    normal = np.column_stack([edge[:, 1], -edge[:, 0]])
+    before = np.roll(normal, 1, axis=0)
+    shift = (before + normal) / np.maximum(1.0 + np.sum(before * normal, axis=1, keepdims=True), 1.0 / limit)
+    length = np.linalg.norm(shift, axis=1, keepdims=True)
+    shift *= np.minimum(1.0, limit / np.maximum(length, 1e-12))
+    return p + shift * distance
+
+
+def prism(poly, depth, taper=1.0, inset=0.0) -> np.ndarray:
     """Пластина: многоугольник в плоскости XY (можно невыпуклый), выдавленный по Z на `depth`
-    с центром на z = 0. `taper` сужает заднюю грань (+Z) к центру многоугольника."""
+    с центром на z = 0. `taper` сужает заднюю грань (+Z) к центру многоугольника, `inset`
+    сжимает её на одинаковую ширину по всему контуру (фаска для тонких и составных знаков)."""
     p = np.asarray(poly, dtype=np.float64)
     n = len(p)
     # Обход контура приводится к одному направлению, иначе торцы и бока смотрят в разные стороны.
@@ -289,6 +307,8 @@ def prism(poly, depth, taper=1.0) -> np.ndarray:
         p = p[::-1]
     center = p.mean(axis=0)
     back2 = center + (p - center) * taper
+    if inset:
+        back2 = inflate(back2, -inset)
     front = np.column_stack([p, np.full(n, -depth / 2)])
     back = np.column_stack([back2, np.full(n, depth / 2)])
     tris = []
