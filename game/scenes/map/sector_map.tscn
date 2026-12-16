@@ -1,0 +1,41 @@
+[gd_scene load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://scripts/map/sector_map.gd" id="1_map"]
+[ext_resource type="Script" path="res://scripts/map/camera_rig.gd" id="2_rig"]
+
+[sub_resource type="Environment" id="env"]
+background_mode = 1
+background_color = Color(0.008, 0.01, 0.025, 1)
+ambient_light_source = 2
+ambient_light_color = Color(0.35, 0.4, 0.55, 1)
+ambient_light_energy = 0.6
+glow_enabled = true
+glow_intensity = 0.6
+
+[node name="SectorMap" type="Node3D"]
+script = ExtResource("1_map")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("env")
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0.866, -0.25, 0.433, 0, 0.866, 0.5, -0.5, -0.433, 0.75, 0, 20, 0)
+light_color = Color(1, 0.95, 0.88, 1)
+light_energy = 1.2
+shadow_enabled = true
+
+[node name="Systems" type="Node3D" parent="."]
+
+[node name="Storms" type="Node3D" parent="."]
+
+[node name="Pieces" type="Node3D" parent="."]
+
+[node name="CameraRig" type="Node3D" parent="."]
+script = ExtResource("2_rig")
+
+[node name="Camera" type="Camera3D" parent="CameraRig"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 40)
+current = true
+fov = 40.0
+near = 0.1
+far = 600.0

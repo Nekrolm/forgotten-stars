@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::board::{AreaId, SystemId};
 use crate::content::{Content, EventCardId, EventEffect, FreeUnitsChoice, PlacementWorld};
-use crate::decision::{Bounty, Command, DecisionKind, DecisionRequest};
+use crate::decision::{Bounty, Command, DecisionKind, DecisionRequest, StormMove};
 use crate::economy::MAX_ASSETS_PER_KIND;
 use crate::effects;
 use crate::engine::frame::{Ctx, Flow, FrameResult, Step, faction_of};
@@ -344,13 +344,28 @@ impl Step for EventStepFrame {
                     .map(|card| Command::ChooseEventCard { card: card.clone() })
                     .collect(),
             ),
-            Stage::Storm { card, .. } => (
-                DecisionKind::MoveStorm { card: card.clone() },
-                storm::legal_moves(state, &content.event(card).storm)
-                    .into_iter()
-                    .map(|(storm, direction)| Command::MoveStorm { storm, direction })
-                    .collect(),
-            ),
+            Stage::Storm { card, .. } => {
+                let legal = storm::legal_moves(state, &content.event(card).storm);
+                let moves = legal
+                    .iter()
+                    .map(|&(storm, direction)| StormMove {
+                        storm,
+                        direction,
+                        to: storm::shifted(storm, direction)
+                            .expect("legal moves stay on the board"),
+                    })
+                    .collect();
+                (
+                    DecisionKind::MoveStorm {
+                        card: card.clone(),
+                        moves,
+                    },
+                    legal
+                        .into_iter()
+                        .map(|(storm, direction)| Command::MoveStorm { storm, direction })
+                        .collect(),
+                )
+            }
             Stage::Ability { card } => {
                 let mut options = ability_options(content, state, self.seat, card);
                 options.push(Command::Done);

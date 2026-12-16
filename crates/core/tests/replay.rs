@@ -1,10 +1,11 @@
 //! Сохранение и повтор партии.
 //!
-//! Эталонный повтор: `tests/data/golden-duel.json` — записанная партия ботов (бои
-//! с боевыми картами и их решениями, способность фракции, выбывание). Повтор журнала обязан привести к тому же состоянию, что
-//! записано в отпечатке. Если правило меняется намеренно и партия расходится, эталон
-//! перезаписывается командой
-//! `cargo run -p stars-cli -- play --seed 268 --bots aggressive --quiet --save crates/core/tests/data/golden-duel.json`
+//! Эталонный повтор: `tests/data/golden-duel.json` — записанная партия ботов на все восемь
+//! раундов (бои с боевыми картами и их решениями, подкрепления, отступление, орбитальный
+//! удар, способность фракции, карты событий). Повтор журнала обязан привести к тому же
+//! состоянию, что записано в отпечатке. Если правило меняется намеренно и партия расходится,
+//! эталон перезаписывается командой
+//! `cargo run -p stars-cli -- play --seed 23 --bots aggressive --quiet --save crates/core/tests/data/golden-duel.json`
 //! и изменение объясняется в описании pull request.
 
 use std::sync::Arc;
@@ -35,7 +36,7 @@ fn golden_replay_reaches_the_recorded_state() {
     assert_eq!(game.pending(), Pending::GameOver);
     let result = game.result().expect("the recorded game is over");
     assert_eq!(result.winners, [Seat(0)]);
-    assert_eq!(result.reason, EndReason::LastStanding);
+    assert_eq!(result.reason, EndReason::RoundLimit);
 }
 
 #[test]

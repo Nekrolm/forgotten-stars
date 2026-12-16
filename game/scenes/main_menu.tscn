@@ -1,6 +1,6 @@
 [gd_scene load_steps=11 format=3]
 
-[ext_resource type="Script" path="res://scripts/main_menu.gd" id="1_script"]
+[ext_resource type="Script" path="res://scripts/ui/main_menu.gd" id="1_script"]
 
 [sub_resource type="Environment" id="env"]
 background_mode = 1
@@ -98,36 +98,117 @@ theme_override_constants/margin_bottom = 48
 layout_mode = 2
 size_flags_horizontal = 8
 size_flags_vertical = 4
-theme_override_constants/separation = 16
+theme_override_constants/separation = 14
 
 [node name="Title" type="Label" parent="UI/Margin/Column"]
 layout_mode = 2
-text = "FORGOTTEN STARS"
+text = "ui.title"
 label_settings = SubResource("title_settings")
 horizontal_alignment = 2
 
 [node name="Subtitle" type="Label" parent="UI/Margin/Column"]
 layout_mode = 2
-text = "Заготовка проекта"
+text = "ui.subtitle"
 label_settings = SubResource("note_settings")
 horizontal_alignment = 2
 
 [node name="Spacer" type="Control" parent="UI/Margin/Column"]
-custom_minimum_size = Vector2(0, 32)
+custom_minimum_size = Vector2(0, 24)
 layout_mode = 2
 
-[node name="RollButton" type="Button" parent="UI/Margin/Column"]
+[node name="MainButtons" type="VBoxContainer" parent="UI/Margin/Column"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(320, 56)
 layout_mode = 2
 size_flags_horizontal = 8
-text = "Бросить пять кубиков"
+theme_override_constants/separation = 10
 
-[node name="RollResult" type="Label" parent="UI/Margin/Column"]
+[node name="NewGameButton" type="Button" parent="UI/Margin/Column/MainButtons"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 28)
+custom_minimum_size = Vector2(320, 52)
 layout_mode = 2
-label_settings = SubResource("note_settings")
+text = "ui.new_game"
+
+[node name="ContinueButton" type="Button" parent="UI/Margin/Column/MainButtons"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(320, 52)
+layout_mode = 2
+text = "ui.continue"
+
+[node name="LanguageButton" type="Button" parent="UI/Margin/Column/MainButtons"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(320, 44)
+layout_mode = 2
+text = "ui.language"
+
+[node name="QuitButton" type="Button" parent="UI/Margin/Column/MainButtons"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(320, 44)
+layout_mode = 2
+text = "ui.quit"
+
+[node name="SetupPanel" type="PanelContainer" parent="UI/Margin/Column"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(420, 0)
+layout_mode = 2
+size_flags_horizontal = 8
+
+[node name="Pad" type="MarginContainer" parent="UI/Margin/Column/SetupPanel"]
+layout_mode = 2
+theme_override_constants/margin_left = 18
+theme_override_constants/margin_top = 16
+theme_override_constants/margin_right = 18
+theme_override_constants/margin_bottom = 16
+
+[node name="Grid" type="GridContainer" parent="UI/Margin/Column/SetupPanel/Pad"]
+layout_mode = 2
+theme_override_constants/h_separation = 16
+theme_override_constants/v_separation = 12
+columns = 2
+
+[node name="FactionLabel" type="Label" parent="UI/Margin/Column/SetupPanel/Pad/Grid"]
+layout_mode = 2
+text = "ui.your_faction"
+
+[node name="FactionOption" type="OptionButton" parent="UI/Margin/Column/SetupPanel/Pad/Grid"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(220, 40)
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="BotLabel" type="Label" parent="UI/Margin/Column/SetupPanel/Pad/Grid"]
+layout_mode = 2
+text = "ui.opponent"
+
+[node name="BotOption" type="OptionButton" parent="UI/Margin/Column/SetupPanel/Pad/Grid"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(220, 40)
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="SeedLabel" type="Label" parent="UI/Margin/Column/SetupPanel/Pad/Grid"]
+layout_mode = 2
+text = "ui.seed"
+
+[node name="SeedEdit" type="LineEdit" parent="UI/Margin/Column/SetupPanel/Pad/Grid"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(220, 40)
+layout_mode = 2
+
+[node name="BackButton" type="Button" parent="UI/Margin/Column/SetupPanel/Pad/Grid"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 44)
+layout_mode = 2
+text = "ui.back"
+
+[node name="StartButton" type="Button" parent="UI/Margin/Column/SetupPanel/Pad/Grid"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 44)
+layout_mode = 2
+text = "ui.start"
+
+[node name="ErrorLabel" type="Label" parent="UI/Margin/Column"]
+unique_name_in_owner = true
+layout_mode = 2
 horizontal_alignment = 2
 
 [node name="VersionLabel" type="Label" parent="UI/Margin"]

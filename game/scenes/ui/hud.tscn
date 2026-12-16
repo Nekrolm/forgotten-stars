@@ -1,0 +1,405 @@
+[gd_scene load_steps=10 format=3]
+
+[ext_resource type="Script" path="res://scripts/ui/hud.gd" id="1_hud"]
+[ext_resource type="PackedScene" path="res://scenes/ui/decision_panel.tscn" id="2_panel"]
+[ext_resource type="PackedScene" path="res://scenes/ui/mode_bar.tscn" id="3_bar"]
+[ext_resource type="PackedScene" path="res://scenes/ui/combat_hud.tscn" id="4_combat"]
+[ext_resource type="Script" path="res://scripts/ui/faction_panel.gd" id="5_faction"]
+
+[sub_resource type="LabelSettings" id="faction"]
+font_size = 20
+
+[sub_resource type="LabelSettings" id="result"]
+font_size = 44
+font_color = Color(0.96, 0.92, 0.8, 1)
+outline_size = 6
+outline_color = Color(0, 0, 0, 0.6)
+
+[sub_resource type="LabelSettings" id="cue"]
+font_size = 26
+font_color = Color(0.96, 0.92, 0.8, 1)
+outline_size = 8
+outline_color = Color(0, 0, 0, 0.75)
+
+[sub_resource type="LabelSettings" id="toast"]
+font_size = 18
+font_color = Color(1, 0.75, 0.6, 1)
+outline_size = 6
+outline_color = Color(0, 0, 0, 0.8)
+
+[node name="Hud" type="CanvasLayer"]
+script = ExtResource("1_hud")
+
+[node name="Root" type="Control" parent="."]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="TopBar" type="PanelContainer" parent="Root"]
+layout_mode = 1
+anchors_preset = 10
+anchor_right = 1.0
+offset_bottom = 44.0
+grow_horizontal = 2
+
+[node name="Pad" type="MarginContainer" parent="Root/TopBar"]
+layout_mode = 2
+theme_override_constants/margin_left = 14
+theme_override_constants/margin_top = 4
+theme_override_constants/margin_right = 10
+theme_override_constants/margin_bottom = 4
+
+[node name="Row" type="HBoxContainer" parent="Root/TopBar/Pad"]
+layout_mode = 2
+theme_override_constants/separation = 18
+
+[node name="RoundLabel" type="Label" parent="Root/TopBar/Pad/Row"]
+unique_name_in_owner = true
+layout_mode = 2
+auto_translate_mode = 2
+
+[node name="PhaseLabel" type="Label" parent="Root/TopBar/Pad/Row"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.62, 0.71, 0.85, 1)
+auto_translate_mode = 2
+
+[node name="TurnLabel" type="Label" parent="Root/TopBar/Pad/Row"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 0.86, 0.45, 1)
+auto_translate_mode = 2
+
+[node name="FirstLabel" type="Label" parent="Root/TopBar/Pad/Row"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.7, 0.72, 0.78, 1)
+auto_translate_mode = 2
+
+[node name="Spacer" type="Control" parent="Root/TopBar/Pad/Row"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="ThinkingLabel" type="Label" parent="Root/TopBar/Pad/Row"]
+unique_name_in_owner = true
+layout_mode = 2
+mouse_filter = 0
+tooltip_text = "ui.waiting_bots"
+theme_override_colors/font_color = Color(0.7, 0.72, 0.78, 1)
+text = "• • •"
+
+[node name="Opponents" type="HBoxContainer" parent="Root/TopBar/Pad/Row"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/separation = 4
+
+[node name="SpeedTitle" type="Label" parent="Root/TopBar/Pad/Row"]
+layout_mode = 2
+text = "ui.speed"
+
+[node name="Speeds" type="HBoxContainer" parent="Root/TopBar/Pad/Row"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/separation = 2
+
+[node name="SkipButton" type="Button" parent="Root/TopBar/Pad/Row"]
+unique_name_in_owner = true
+layout_mode = 2
+tooltip_text = "ui.skip_tip"
+text = "ui.skip"
+
+[node name="LogButton" type="Button" parent="Root/TopBar/Pad/Row"]
+unique_name_in_owner = true
+layout_mode = 2
+tooltip_text = "ui.log_tip"
+text = "ui.log"
+
+[node name="OverviewButton" type="Button" parent="Root/TopBar/Pad/Row"]
+unique_name_in_owner = true
+layout_mode = 2
+tooltip_text = "ui.overview_tip"
+text = "ui.overview"
+
+[node name="HelpButton" type="Button" parent="Root/TopBar/Pad/Row"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(34, 0)
+layout_mode = 2
+tooltip_text = "ui.help_tip"
+toggle_mode = true
+text = "?"
+
+[node name="MenuButton" type="Button" parent="Root/TopBar/Pad/Row"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "ui.menu"
+
+[node name="PlayerPanel" type="PanelContainer" parent="Root"]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 2
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = 12.0
+offset_top = -60.0
+offset_right = 252.0
+offset_bottom = -12.0
+grow_vertical = 0
+
+[node name="Pad" type="MarginContainer" parent="Root/PlayerPanel"]
+layout_mode = 2
+theme_override_constants/margin_left = 12
+theme_override_constants/margin_top = 8
+theme_override_constants/margin_right = 12
+theme_override_constants/margin_bottom = 8
+
+[node name="Column" type="VBoxContainer" parent="Root/PlayerPanel/Pad"]
+layout_mode = 2
+
+[node name="FactionLabel" type="Label" parent="Root/PlayerPanel/Pad/Column"]
+unique_name_in_owner = true
+layout_mode = 2
+label_settings = SubResource("faction")
+auto_translate_mode = 2
+
+[node name="Stats" type="GridContainer" parent="Root/PlayerPanel/Pad/Column"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/h_separation = 10
+theme_override_constants/v_separation = 2
+columns = 4
+
+[node name="PanelButtons" type="HBoxContainer" parent="Root/PlayerPanel/Pad/Column"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="DecksButton" type="Button" parent="Root/PlayerPanel/Pad/Column/PanelButtons"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+tooltip_text = "ui.decks_tip"
+text = "ui.decks"
+
+[node name="SheetButton" type="Button" parent="Root/PlayerPanel/Pad/Column/PanelButtons"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+tooltip_text = "ui.sheet_tip"
+text = "ui.sheet"
+
+[node name="DecisionPanel" parent="Root" instance=ExtResource("2_panel")]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -432.0
+offset_top = 56.0
+offset_right = -12.0
+offset_bottom = 120.0
+grow_horizontal = 0
+
+[node name="LogPanel" type="PanelContainer" parent="Root"]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 3
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -432.0
+offset_top = -232.0
+offset_right = -12.0
+offset_bottom = -12.0
+grow_horizontal = 0
+grow_vertical = 0
+
+[node name="Log" type="RichTextLabel" parent="Root/LogPanel"]
+unique_name_in_owner = true
+layout_mode = 2
+bbcode_enabled = true
+scroll_following = true
+meta_underlined = false
+auto_translate_mode = 2
+theme_override_font_sizes/normal_font_size = 14
+theme_override_font_sizes/bold_font_size = 15
+
+[node name="CombatHud" parent="Root" instance=ExtResource("4_combat")]
+unique_name_in_owner = true
+layout_mode = 1
+
+[node name="ModeBar" parent="Root" instance=ExtResource("3_bar")]
+unique_name_in_owner = true
+layout_mode = 0
+
+[node name="InfoLabel" type="Label" parent="Root"]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 7
+anchor_left = 0.5
+anchor_top = 1.0
+anchor_right = 0.5
+anchor_bottom = 1.0
+offset_left = -340.0
+offset_top = -32.0
+offset_right = 340.0
+offset_bottom = -8.0
+grow_horizontal = 2
+grow_vertical = 0
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.8, 0.82, 0.88, 1)
+theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
+theme_override_constants/outline_size = 6
+horizontal_alignment = 1
+text_overrun_behavior = 3
+auto_translate_mode = 2
+
+[node name="Cue" type="Label" parent="Root"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 1
+anchors_preset = 5
+anchor_left = 0.5
+anchor_right = 0.5
+offset_left = -400.0
+offset_top = 96.0
+offset_right = 400.0
+offset_bottom = 136.0
+grow_horizontal = 2
+mouse_filter = 2
+label_settings = SubResource("cue")
+horizontal_alignment = 1
+auto_translate_mode = 2
+
+[node name="FactionPanel" type="PanelContainer" parent="Root"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -300.0
+offset_top = -240.0
+offset_right = 300.0
+offset_bottom = 240.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("5_faction")
+
+[node name="HelpPanel" type="PanelContainer" parent="Root"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 1
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -472.0
+offset_top = 52.0
+offset_right = -12.0
+offset_bottom = 200.0
+grow_horizontal = 0
+
+[node name="Pad" type="MarginContainer" parent="Root/HelpPanel"]
+layout_mode = 2
+theme_override_constants/margin_left = 12
+theme_override_constants/margin_top = 10
+theme_override_constants/margin_right = 12
+theme_override_constants/margin_bottom = 10
+
+[node name="HelpText" type="Label" parent="Root/HelpPanel/Pad"]
+layout_mode = 2
+text = "ui.help_text"
+autowrap_mode = 3
+
+[node name="Toast" type="Label" parent="Root"]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 5
+anchor_left = 0.5
+anchor_right = 0.5
+offset_left = -400.0
+offset_top = 60.0
+offset_right = 400.0
+offset_bottom = 90.0
+grow_horizontal = 2
+label_settings = SubResource("toast")
+horizontal_alignment = 1
+autowrap_mode = 3
+auto_translate_mode = 2
+
+[node name="GameOver" type="PanelContainer" parent="Root"]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -320.0
+offset_top = -190.0
+offset_right = 320.0
+offset_bottom = 190.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Pad" type="MarginContainer" parent="Root/GameOver"]
+layout_mode = 2
+theme_override_constants/margin_left = 24
+theme_override_constants/margin_top = 20
+theme_override_constants/margin_right = 24
+theme_override_constants/margin_bottom = 20
+
+[node name="Column" type="VBoxContainer" parent="Root/GameOver/Pad"]
+layout_mode = 2
+theme_override_constants/separation = 14
+
+[node name="ResultTitle" type="Label" parent="Root/GameOver/Pad/Column"]
+unique_name_in_owner = true
+layout_mode = 2
+label_settings = SubResource("result")
+horizontal_alignment = 1
+auto_translate_mode = 2
+
+[node name="ResultText" type="Label" parent="Root/GameOver/Pad/Column"]
+unique_name_in_owner = true
+layout_mode = 2
+horizontal_alignment = 1
+autowrap_mode = 3
+auto_translate_mode = 2
+
+[node name="Standings" type="GridContainer" parent="Root/GameOver/Pad/Column"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 4
+size_flags_vertical = 3
+theme_override_constants/h_separation = 22
+theme_override_constants/v_separation = 6
+columns = 5
+
+[node name="Buttons" type="HBoxContainer" parent="Root/GameOver/Pad/Column"]
+layout_mode = 2
+alignment = 1
+theme_override_constants/separation = 12
+
+[node name="ResultMapButton" type="Button" parent="Root/GameOver/Pad/Column/Buttons"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(180, 44)
+layout_mode = 2
+text = "ui.show_map"
+
+[node name="NewGameButton" type="Button" parent="Root/GameOver/Pad/Column/Buttons"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(180, 44)
+layout_mode = 2
+text = "ui.new_game"
+
+[node name="ResultMenuButton" type="Button" parent="Root/GameOver/Pad/Column/Buttons"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(180, 44)
+layout_mode = 2
+text = "ui.main_menu"

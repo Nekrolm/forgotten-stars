@@ -46,7 +46,7 @@ mod testkit;
 
 pub use combat::{CombatOutcome, CombatSetup};
 pub use decision::{Command, DecisionKind, DecisionRequest, Pending};
-pub use engine::{Game, GameConfig, RuleFlags};
+pub use engine::{Game, GameConfig};
 pub use error::{RuleError, SetupError};
 pub use event::{Event, EventKind, Visibility};
 pub use flow::order_systems;

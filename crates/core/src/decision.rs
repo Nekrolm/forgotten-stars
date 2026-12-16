@@ -17,6 +17,61 @@ use crate::pieces::{StructureKind, UnitId};
 use crate::player::Seat;
 use crate::storm::Direction;
 
+/// Почему покупку из витрины развёртывания сейчас сделать нельзя. Клиент показывает это
+/// коротко в подсказке к недоступному товару.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Unavailable {
+    /// Все фигурки этого вида уже на поле (у построек — все жетоны этого вида).
+    NoFigures,
+    /// Кончились маркеры контроля: новую постройку нечем отметить.
+    NoMarkers,
+    /// Требование уровня командования выше, чем можно покрыть кузней.
+    CommandLevel,
+    /// Не хватает жетонов кузни.
+    Forge,
+    /// Не хватает снабжения даже с тайником.
+    Materiel,
+    /// В активной системе нет подходящей области: для отряда — своей или ничьей области
+    /// его вида, для постройки — своего мира со свободным местом.
+    NoArea,
+}
+
+/// Отряд в витрине развёртывания: цена и требования с поправками способностей.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UnitOffer {
+    pub unit: String,
+    /// Цена снабжением без тайника.
+    pub cost: u8,
+    /// Цена с тайником, если тайник здесь можно потратить.
+    pub cache_cost: Option<u8>,
+    /// Требование уровня командования.
+    pub command: u8,
+    /// Отряд требует жетон кузни.
+    pub forge: bool,
+    /// Почему купить нельзя; `None`, если среди вариантов есть его покупка.
+    pub unavailable: Option<Unavailable>,
+}
+
+/// Постройка в витрине развёртывания.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StructureOffer {
+    pub structure: StructureKind,
+    /// Цена снабжением без тайника.
+    pub cost: u8,
+    /// Цена с тайником, если тайник здесь можно потратить.
+    pub cache_cost: Option<u8>,
+    pub unavailable: Option<Unavailable>,
+}
+
+/// Ход шторма из запроса: какой шторм, куда по указателю и где он окажется.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StormMove {
+    pub storm: Border,
+    pub direction: Direction,
+    pub to: Border,
+}
+
 /// Ответ игрока на запрос решения.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "command", rename_all = "snake_case")]
@@ -117,9 +172,13 @@ pub enum DecisionKind {
         system: SystemId,
         /// Сколько отрядов ещё можно купить по этому приказу.
         remaining: u8,
+        /// Витрина: все отряды фракции с ценами и причиной, если купить нельзя.
+        offers: Vec<UnitOffer>,
     },
     DeployStructure {
         system: SystemId,
+        /// Витрина: все виды построек с ценами и причиной, если купить нельзя.
+        offers: Vec<StructureOffer>,
     },
     ChooseAsset {
         world: AreaId,
@@ -168,6 +227,8 @@ pub enum DecisionKind {
     /// Какой шторм и куда двинуть по указателю карты.
     MoveStorm {
         card: EventCardId,
+        /// Те же ходы, что в вариантах, по порядку, с границей, куда встанет шторм.
+        moves: Vec<StormMove>,
     },
     /// Применять ли способность карты события и как. `Execute` применяет способность
     /// без дальнейшего выбора, `Done` отказывается от неё.

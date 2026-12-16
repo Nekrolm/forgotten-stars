@@ -27,7 +27,7 @@ cost = 2
 strength = 1
 health = 2
 morale = 2
-figures = 8
+figures = 6
 
 [[faction.unit]]
 id = "lantern_frigate"
@@ -37,7 +37,7 @@ cost = 2
 strength = 2
 health = 2
 morale = 2
-figures = 4
+figures = 3
 
 [[faction.unit]]
 id = "plated_guard"
@@ -57,7 +57,7 @@ cost = 4
 strength = 3
 health = 4
 morale = 3
-figures = 4
+figures = 6
 
 [[faction.unit]]
 id = "beacon_ship"
@@ -79,7 +79,7 @@ forge = true
 strength = 3
 health = 5
 morale = 4
-figures = 2
+figures = 3
 
 [faction.start]
 units = { watcher = 4, plated_guard = 1, lantern_frigate = 1 }
@@ -114,7 +114,7 @@ cost = 2
 strength = 1
 health = 2
 morale = 2
-figures = 8
+figures = 9
 
 [[faction.unit]]
 id = "herald_corvette"
@@ -124,7 +124,7 @@ cost = 2
 strength = 2
 health = 2
 morale = 2
-figures = 4
+figures = 3
 
 [[faction.unit]]
 id = "blade_cantor"
@@ -144,7 +144,7 @@ cost = 4
 strength = 3
 health = 4
 morale = 3
-figures = 4
+figures = 3
 
 [[faction.unit]]
 id = "cathedral_cruiser"
@@ -166,7 +166,7 @@ forge = true
 strength = 4
 health = 5
 morale = 3
-figures = 2
+figures = 3
 
 [faction.start]
 units = { novice = 2, blade_cantor = 2, herald_corvette = 1 }

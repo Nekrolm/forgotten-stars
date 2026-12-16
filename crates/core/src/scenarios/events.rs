@@ -172,8 +172,8 @@ fn new_voices_places_only_the_figures_left() {
     let wyndral = scenario.world("wyndral");
     scenario.unit(CHOIR, "blade_cantor", wyndral);
     let undrel = scenario.world("undrel");
-    // Восемь фигурок послушников: две на поле, ещё пять ставим, остаётся одна.
-    scenario.units(CHOIR, "novice", undrel, 5);
+    // Девять фигурок послушников: две на поле, ещё шесть ставим, остаётся одна.
+    scenario.units(CHOIR, "novice", undrel, 6);
     let options = to_ability(&mut scenario, CHOIR, "new_voices");
     assert!(options.contains(&Command::PlaceUnits {
         unit: "novice".into(),

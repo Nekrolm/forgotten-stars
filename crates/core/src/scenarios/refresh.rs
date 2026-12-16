@@ -140,11 +140,8 @@ fn without_order_tokens_the_top_card_only_moves_a_storm() {
         card: card("tithe")
     }));
     let request = scenario.request(WARDENS);
-    assert_eq!(
-        request.kind,
-        DecisionKind::MoveStorm {
-            card: card("tithe")
-        }
+    assert!(
+        matches!(&request.kind, DecisionKind::MoveStorm { card: c, .. } if *c == card("tithe"))
     );
     // Юг и запад: восточный шторм уходит на юг или на запад, западный только на запад
     // (на юге у него край поля).
@@ -165,6 +162,19 @@ fn without_order_tokens_the_top_card_only_moves_a_storm() {
             },
         ]
     );
+    // Запрос называет и границу, куда встанет шторм: ходы идут в порядке вариантов.
+    let DecisionKind::MoveStorm { moves, .. } = &request.kind else {
+        unreachable!("checked above");
+    };
+    let shown: Vec<Command> = moves
+        .iter()
+        .map(|m| Command::MoveStorm {
+            storm: m.storm,
+            direction: m.direction,
+        })
+        .collect();
+    assert_eq!(shown, request.options);
+    assert_eq!(moves[1].to, Border::Vertical { x: 2, y: 1 });
     let events = scenario.play(
         WARDENS,
         Command::MoveStorm {
@@ -264,12 +274,10 @@ fn a_single_drawn_card_is_kept_without_asking() {
         seat: WARDENS,
         card: card("quiet_watch")
     }));
-    assert_eq!(
-        scenario.request(WARDENS).kind,
-        DecisionKind::MoveStorm {
-            card: card("quiet_watch")
-        }
-    );
+    assert!(matches!(
+        &scenario.request(WARDENS).kind,
+        DecisionKind::MoveStorm { card: c, .. } if *c == card("quiet_watch")
+    ));
 }
 
 #[test]

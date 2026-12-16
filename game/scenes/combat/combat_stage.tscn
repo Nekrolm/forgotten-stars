@@ -1,0 +1,18 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/combat/combat_stage.gd" id="1_stage"]
+[ext_resource type="Script" path="res://scripts/combat/dice_tray.gd" id="2_tray"]
+
+[node name="CombatStage" type="Node3D"]
+script = ExtResource("1_stage")
+
+[node name="DiceTray" type="Node3D" parent="."]
+script = ExtResource("2_tray")
+
+[node name="Tokens" type="Node3D" parent="."]
+
+[node name="Anchor_Left" type="Marker3D" parent="."]
+position = Vector3(-3.3, 0, 0)
+
+[node name="Anchor_Right" type="Marker3D" parent="."]
+position = Vector3(3.3, 0, 0)

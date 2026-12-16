@@ -1,7 +1,7 @@
 //! Приказ развёртывания: покупки, пределы и оплата.
 
 use crate::board::AreaId;
-use crate::decision::{Command, DecisionKind};
+use crate::decision::{Command, DecisionKind, Unavailable, UnitOffer};
 use crate::economy::AssetKind;
 use crate::event::{DestroyCause, EventKind};
 use crate::orders::OrderKind;
@@ -44,13 +44,14 @@ fn units_go_to_own_and_uncontrolled_areas_of_matching_kind() {
     deploy_at_home(&mut scenario);
     let request = scenario.request(WARDENS);
     let home = scenario.system("home-wardens");
-    assert_eq!(
+    assert!(matches!(
         request.kind,
         DecisionKind::DeployUnits {
-            system: home,
-            remaining: 3
-        }
-    );
+            system,
+            remaining: 3,
+            ..
+        } if system == home
+    ));
     let void = scenario.area("home-wardens", Quadrant::Sw);
     let expected = vec![
         buy("watcher", scenario.world("varnketh")),
@@ -76,17 +77,21 @@ fn deploy_limit_is_capacity_of_factory_worlds() {
     let mut scenario = Scenario::duel();
     scenario.set_materiel(WARDENS, 14);
     let tirrem = scenario.world("tirrem");
+    let void = scenario.area("home-wardens", Quadrant::Sw);
     deploy_at_home(&mut scenario);
-    for remaining in (1..=3).rev() {
+    // Дозорных в запасе только два, третьим покупаем фрегат.
+    let purchases = [
+        buy("watcher", tirrem),
+        buy("watcher", tirrem),
+        buy("lantern_frigate", void),
+    ];
+    for (purchase, remaining) in purchases.into_iter().zip((1..=3).rev()) {
         let home = scenario.system("home-wardens");
-        assert_eq!(
-            scenario.request(WARDENS).kind,
-            DecisionKind::DeployUnits {
-                system: home,
-                remaining
-            }
+        let kind = scenario.request(WARDENS).kind;
+        assert!(
+            matches!(kind, DecisionKind::DeployUnits { system, remaining: r, .. } if system == home && r == remaining)
         );
-        scenario.play(WARDENS, buy("watcher", tirrem));
+        scenario.play(WARDENS, purchase);
     }
     // Предел исчерпан: дальше только постройка.
     assert!(matches!(
@@ -273,9 +278,9 @@ fn cache_lowers_the_price_by_two_once_per_purchase() {
 #[test]
 fn units_are_limited_by_figures() {
     let mut scenario = Scenario::duel();
-    // Восемь фигурок дозорных уже на поле: четыре стартовых и ещё четыре.
+    // Все шесть фигурок дозорных уже на поле: четыре стартовых и ещё две.
     let ioskara = scenario.world("ioskara");
-    scenario.units(WARDENS, "watcher", ioskara, 4);
+    scenario.units(WARDENS, "watcher", ioskara, 2);
     deploy_at_home(&mut scenario);
     assert_eq!(units_offered(&scenario), ["lantern_frigate"]);
 }
@@ -289,7 +294,7 @@ fn without_a_factory_only_a_structure_can_be_bought() {
     scenario.reveal(WARDENS, n01, OrderKind::Deploy);
     scenario.play(WARDENS, Command::Execute);
     let request = scenario.request(WARDENS);
-    assert_eq!(request.kind, DecisionKind::DeployStructure { system: n01 });
+    assert!(matches!(request.kind, DecisionKind::DeployStructure { system, .. } if system == n01));
     // Город 3, фабрика 2, бастион 2 при шести снабжения: все три вида на свой мир.
     assert_eq!(request.options.len(), 3 + 1);
 }
@@ -388,4 +393,108 @@ fn deploying_beyond_capacity_destroys_the_excess_after_the_order() {
         }
     )));
     assert_eq!(scenario.state().pieces().unit_count(WARDENS, varnketh), 2);
+}
+
+fn unit_offer(scenario: &Scenario, unit: &str) -> UnitOffer {
+    let DecisionKind::DeployUnits { offers, .. } = scenario.request(WARDENS).kind else {
+        panic!("expected a unit purchase");
+    };
+    offers
+        .into_iter()
+        .find(|offer| offer.unit == unit)
+        .expect("every faction unit is in the shop")
+}
+
+#[test]
+fn shop_lists_every_unit_with_its_price_and_why_it_is_unavailable() {
+    let mut scenario = Scenario::duel();
+    // Все шесть фигурок дозорных уже на поле.
+    let ioskara = scenario.world("ioskara");
+    scenario.units(WARDENS, "watcher", ioskara, 2);
+    deploy_at_home(&mut scenario);
+    let DecisionKind::DeployUnits { offers, .. } = scenario.request(WARDENS).kind else {
+        panic!("expected a unit purchase");
+    };
+    let content = crate::testkit::content();
+    let faction = content.faction("wardens").unwrap();
+    assert_eq!(offers.len(), faction.units.len());
+    for offer in &offers {
+        let def = faction.unit(&offer.unit).unwrap();
+        assert_eq!(offer.cost, def.cost);
+        assert_eq!(offer.forge, def.forge);
+        // Тайника нет: цены с тайником тоже нет.
+        assert_eq!(offer.cache_cost, None);
+    }
+    assert_eq!(
+        unit_offer(&scenario, "watcher").unavailable,
+        Some(Unavailable::NoFigures)
+    );
+    assert_eq!(unit_offer(&scenario, "lantern_frigate").unavailable, None);
+}
+
+#[test]
+fn shop_availability_matches_the_options() {
+    // Для каждого товара: доступен ровно тогда, когда среди вариантов есть его покупка.
+    for materiel in [0, 2, 6, 14] {
+        let mut scenario = Scenario::duel();
+        scenario.set_materiel(WARDENS, materiel);
+        deploy_at_home(&mut scenario);
+        let Some(request) = scenario.pending().for_seat(WARDENS).cloned() else {
+            continue;
+        };
+        let check = |available: bool, offered: bool, what: &str| {
+            assert_eq!(available, offered, "{what} with {materiel} materiel");
+        };
+        match &request.kind {
+            DecisionKind::DeployUnits { offers, .. } => {
+                for offer in offers {
+                    let offered = request.options.iter().any(
+                        |option| matches!(option, Command::BuyUnit { unit, .. } if *unit == offer.unit),
+                    );
+                    check(offer.unavailable.is_none(), offered, &offer.unit);
+                }
+            }
+            DecisionKind::DeployStructure { offers, .. } => {
+                for offer in offers {
+                    let offered = request.options.iter().any(|option| {
+                        matches!(option, Command::BuyStructure { structure, .. } if *structure == offer.structure)
+                    });
+                    check(offer.unavailable.is_none(), offered, "structure");
+                }
+            }
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn shop_says_when_materiel_level_or_forge_is_short() {
+    // Уровень командования 0. Латникам нужен уровень 1 (кузня может его покрыть),
+    // осадному ковчегу — 2 (кузни не хватит).
+    let mut scenario = Scenario::duel();
+    scenario.set_materiel(WARDENS, 2);
+    deploy_at_home(&mut scenario);
+    assert_eq!(unit_offer(&scenario, "watcher").unavailable, None);
+    assert_eq!(
+        unit_offer(&scenario, "plated_guard").unavailable,
+        Some(Unavailable::Forge)
+    );
+    assert_eq!(
+        unit_offer(&scenario, "siege_ark").unavailable,
+        Some(Unavailable::CommandLevel)
+    );
+    // С кузней уровень покрыт, но латники стоят 3, а снабжения 2.
+    let mut scenario = Scenario::duel();
+    scenario.set_materiel(WARDENS, 2);
+    scenario.give(WARDENS, AssetKind::Forge, 1);
+    deploy_at_home(&mut scenario);
+    assert_eq!(
+        unit_offer(&scenario, "plated_guard").unavailable,
+        Some(Unavailable::Materiel)
+    );
+    // С тайником латники стоят 1: теперь по карману.
+    scenario.give(WARDENS, AssetKind::Cache, 1);
+    let offer = unit_offer(&scenario, "plated_guard");
+    assert_eq!(offer.cache_cost, Some(1));
+    assert_eq!(offer.unavailable, None);
 }

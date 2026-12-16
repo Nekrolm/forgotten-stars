@@ -1,0 +1,355 @@
+class_name Labels
+extends RefCounted
+## Подписи для запросов решений, вариантов ответа и событий журнала.
+##
+## Здесь только перевод данных ядра в текст и в ссылки на объекты карты. Какие варианты
+## допустимы, решает ядро: панель решения показывает ровно то, что пришло в запросе.
+
+## События, которые в журнал не попадают: слишком мелкие или повторяют соседние строки.
+const QUIET_EVENTS := [
+	"order_resolved", "combat_deck_shuffled", "own_combat_cards_drawn", "own_combat_card_chosen",
+	"card_unit_ability", "damage_suffered", "execution_round_ended", "own_event_cards_drawn",
+	"event_deck_shuffled",
+]
+
+var names: Names
+
+
+func _init(with_names: Names) -> void:
+	names = with_names
+
+
+# --- Запрос решения ------------------------------------------------------------------------
+
+## Заголовок запроса решения.
+func decision_title(request: Dictionary) -> String:
+	var kind := String(request.get("decision", ""))
+	var key := "decision." + kind
+	if not Texts.has(key):
+		return tr("decision.other")
+	var params := {}
+	for field: String in request:
+		var value: Variant = request[field]
+		match field:
+			"system":
+				params["system"] = names.system(int(value))
+			"area", "from":
+				params["area"] = names.area(int(value))
+			"world":
+				params["world"] = names.area(int(value))
+			"kind":
+				params["order"] = names.order(String(value))
+			"card":
+				params["card"] = names.combat_card(String(value)) if kind == "card_ability" \
+					else names.event_card(String(value))
+			"effect":
+				params["effect"] = effect(value)
+			"seat", "options", "decision":
+				pass
+			_:
+				params[field] = _plain(value)
+	return Texts.fmt(key, params)
+
+
+## Подсказка к заголовку: полный текст карты, если запрос про карту.
+func decision_tooltip(request: Dictionary) -> String:
+	match String(request.get("decision", "")):
+		"card_ability":
+			return tr("combat_card_text." + String(request["card"]))
+		"move_storm", "resolve_event":
+			return tr("event_text." + String(request["card"]))
+		"faction_ability":
+			var faction: String = names.factions[names.human] if names.human >= 0 else ""
+			return tr("ability_text." + faction)
+	return ""
+
+
+## Краткое описание эффекта боевой карты.
+func effect(value: Variant) -> String:
+	if typeof(value) != TYPE_DICTIONARY:
+		return ""
+	var tag := String(value.get("effect", ""))
+	var params := {}
+	for field: String in ["count", "up_to"]:
+		if value.has(field):
+			params[field] = int(value[field])
+	for field: String in ["token", "face", "to"]:
+		if value.has(field):
+			params[field] = names.face(String(value[field]))
+	if value.has("die"):
+		params["die"] = tr("ui.die_rolled") if value["die"] == "rolled" else names.face(String(value["die"]))
+	var text := Texts.fmt("effect." + tag, params)
+	if value.has("then") and tag in ["may", "if", "spend_dice", "trigger"]:
+		text += ": " + effect(value["then"])
+	return text
+
+
+# --- Варианты ответа -----------------------------------------------------------------------
+
+## Подпись варианта ответа.
+func option_label(option: Dictionary, request: Dictionary, view: Dictionary) -> String:
+	var command := String(option.get("command", ""))
+	var p := {}
+	match command:
+		"place_order":
+			p["system"] = names.system(int(option["system"]))
+		"reveal_order":
+			p["system"] = names.system(int(option["system"]))
+			p["order"] = names.order(_own_top_order(view, int(option["system"])))
+		"buy_unit":
+			p["unit"] = names.unit_kind(String(option["unit"]))
+			p["area"] = names.area(int(option["area"]))
+		"buy_structure":
+			p["structure"] = tr("structure." + String(option["structure"]))
+			p["area"] = names.area(int(option["area"]))
+		"choose_asset":
+			p["asset"] = tr("asset." + String(option["kind"]))
+		"move_unit":
+			var unit := names.unit_info(int(option["unit"]))
+			p["unit"] = names.unit(int(option["unit"]))
+			p["from"] = names.area(int(unit.get("area", -1)))
+			p["to"] = names.area(int(option["to"]))
+		"destroy_unit", "retreat_unit":
+			p["unit"] = names.unit(int(option["unit"]), true)
+		"reinforce":
+			p["count"] = int(option["count"])
+		"play_combat_card":
+			p["card"] = names.combat_card(String(option["card"]))
+		"assign_damage", "rally_unit", "rout_unit":
+			p["target"] = names.combatant(option["target"], _combat_area(request, view))
+		"retreat":
+			p["area"] = names.area(int(option["to"]))
+		"orbital_strike":
+			p["from"] = names.area(int(option["from"]))
+			p["target"] = names.area(int(option["target"]))
+		"replace_unit":
+			p["unit"] = names.unit(int(option["unit"]), true)
+			p["with"] = names.unit_kind(String(option["with"]))
+		"choose_event_card":
+			p["card"] = names.event_card(String(option["card"]))
+		"move_storm":
+			p["storm"] = names.border(option["storm"])
+			p["direction"] = tr("direction." + String(option["direction"]))
+		"place_units":
+			p["count"] = int(option["count"])
+			p["unit"] = names.unit_kind(String(option["unit"]))
+			p["area"] = names.area(int(option["area"]))
+		"world_bounty":
+			p["world"] = names.area(int(option["world"]))
+			var take: Dictionary = option["take"]
+			p["take"] = Texts.fmt("bounty." + String(take["take"]),
+				{"asset": tr("asset." + String(take.get("kind", "")))})
+		"choose_alternative":
+			var alternatives: Array = request.get("effect", {}).get("options", [])
+			var index := int(option["index"])
+			p["effect"] = effect(alternatives[index]) if index < alternatives.size() \
+				else str(index + 1)
+		"convert_die":
+			p["face"] = names.face(String(option["from"]))
+		"spend_die":
+			p["face"] = names.face(String(option["face"]))
+		"done":
+			match String(request.get("decision", "")):
+				"orbital_strike":
+					return tr("command.no_strike")
+				"card_ability", "resolve_event", "faction_ability":
+					return tr("command.decline")
+	var text := Texts.fmt("command." + command, p)
+	var extras: Array[String] = []
+	if option.get("cache", false):
+		extras.append(tr("ui.cache_discount"))
+	if option.get("forge_for_level", false):
+		extras.append(tr("ui.forge_for_level"))
+	if not extras.is_empty():
+		text += " (" + ", ".join(extras) + ")"
+	return text
+
+
+## Подсказка к варианту: текст карты, если вариант про карту.
+func option_tooltip(option: Dictionary) -> String:
+	match String(option.get("command", "")):
+		"play_combat_card":
+			return tr("combat_card_text." + String(option["card"]))
+		"choose_event_card":
+			return tr("event_text." + String(option["card"]))
+	return ""
+
+
+## Ключ и заголовок группы, в которую панель кладёт вариант. Пустой ключ — общие действия
+## (исполнить, отложить, готово), они идут кнопками внизу панели.
+func option_group(option: Dictionary) -> Array:
+	var command := String(option.get("command", ""))
+	match command:
+		"execute", "defer", "done":
+			return ["", tr("group.actions")]
+		"place_order":
+			var kind := String(option["kind"])
+			return ["order:" + kind, Texts.fmt("group.order", {"order": names.order(kind)})]
+		"buy_unit":
+			var unit := String(option["unit"])
+			return ["unit:" + unit, Texts.fmt("group.unit", {"unit": names.unit_kind(unit)})]
+		"buy_structure":
+			var structure := String(option["structure"])
+			return ["structure:" + structure,
+				Texts.fmt("group.structure", {"structure": tr("structure." + structure)})]
+		"move_unit":
+			var id := int(option["unit"])
+			return ["move:%d" % id, Texts.fmt("group.move", {"unit": names.unit(id, true)})]
+	return ["options", tr("group.options")]
+
+
+## На что на карте указывает вариант: системы, области и отряды для подсветки.
+func option_refs(option: Dictionary, request: Dictionary, view: Dictionary) -> Dictionary:
+	var refs := {"systems": [], "areas": [], "units": []}
+	for field in ["system"]:
+		if option.has(field):
+			refs["systems"].append(int(option[field]))
+	for field in ["area", "to", "from", "target", "world"]:
+		if option.has(field) and typeof(option[field]) == TYPE_FLOAT:
+			refs["areas"].append(int(option[field]))
+	if option.has("unit") and typeof(option["unit"]) == TYPE_FLOAT:
+		refs["units"].append(int(option["unit"]))
+	if option.has("target") and typeof(option["target"]) == TYPE_DICTIONARY:
+		var target: Dictionary = option["target"]
+		if target.has("unit"):
+			refs["units"].append(int(target["unit"]))
+		else:
+			refs["areas"].append(_combat_area(request, view))
+	if refs["systems"].is_empty() and refs["areas"].is_empty() and refs["units"].is_empty():
+		for field in ["system"]:
+			if request.has(field):
+				refs["systems"].append(int(request[field]))
+		for field in ["area", "from", "world"]:
+			if request.has(field):
+				refs["areas"].append(int(request[field]))
+	return refs
+
+
+## Числа из JSON приходят дробными; в тексте они целые.
+static func _plain(value: Variant) -> Variant:
+	return int(value) if typeof(value) == TYPE_FLOAT else value
+
+
+func _own_top_order(view: Dictionary, system: int) -> String:
+	for stack: Dictionary in view.get("order_stacks", []):
+		if int(stack["system"]) == system and not stack["tokens"].is_empty():
+			var top: Dictionary = stack["tokens"].back()
+			if top.get("kind") != null:
+				return String(top["kind"])
+	return ""
+
+
+func _combat_area(request: Dictionary, view: Dictionary) -> int:
+	if request.has("area"):
+		return int(request["area"])
+	var combat: Variant = view.get("combat")
+	if combat is Dictionary:
+		return int(combat["area"])
+	var strike: Variant = view.get("orbital_strike")
+	if strike is Dictionary and strike.has("target"):
+		return int(strike["target"])
+	return -1
+
+
+# --- Журнал --------------------------------------------------------------------------------
+
+## Строка журнала для события или пустая строка, если событие в журнал не идёт.
+func log_line(event: Dictionary) -> String:
+	var kind := String(event.get("event", ""))
+	if kind in QUIET_EVENTS:
+		return ""
+	if kind == "reinforcements_committed" and int(event["count"]) == 0:
+		return ""
+	if kind == "damage_assessed" and int(event["damage"]) == 0:
+		return ""
+	if kind == "materiel_gained" and int(event.get("gained", 0)) == 0:
+		return ""
+	var key := "log." + kind
+	if not Texts.has(key):
+		return ""
+	return Texts.fmt(key, event_params(event))
+
+
+## Подстановки для строки журнала. Поля событий переводятся по имени, с поправками там,
+## где одно имя поля означает разное.
+func event_params(event: Dictionary) -> Dictionary:
+	var kind := String(event.get("event", ""))
+	var p := {}
+	for field: String in event:
+		var value: Variant = event[field]
+		match field:
+			"seat", "owner", "first_player":
+				p["who"] = names.seat(int(value))
+			"system":
+				p["system"] = names.system(int(value))
+			"area", "target":
+				if value is Dictionary:
+					p["target"] = names.combatant(value, int(event.get("area", -1)))
+				else:
+					p[field] = names.area(int(value))
+			"phase":
+				p["phase"] = tr("phase." + String(value))
+			"face":
+				p["face"] = names.face(String(value))
+			"faces":
+				var faces: Array[String] = []
+				for face: String in value:
+					faces.append(names.face(face))
+				p["faces"] = ", ".join(faces)
+			"units", "ships":
+				p["count"] = (value as Array).size()
+			"by":
+				p["by"] = tr("victory." + String(value))
+			"cause":
+				p["cause"] = tr("cause." + String(value))
+			"direction":
+				p["direction"] = tr("direction." + String(value))
+			"card":
+				p["card"] = names.event_card(String(value)) if kind.begins_with("event_card") \
+					or kind == "storm_stayed" else names.combat_card(String(value))
+			"kind":
+				if kind.begins_with("order") or kind == "own_order_placed":
+					p["order"] = names.order(String(value))
+				elif kind.begins_with("structure"):
+					p["structure"] = tr("structure." + String(value))
+				elif kind.begins_with("asset"):
+					p["asset"] = tr("asset." + String(value))
+				else:
+					p["unit"] = names.unit_kind(String(value))
+			"unit":
+				if not event.has("kind"):
+					p["unit"] = names.unit(int(value))
+			"visibility", "event", "structure":
+				pass
+			_:
+				if typeof(value) != TYPE_DICTIONARY and typeof(value) != TYPE_ARRAY:
+					p[field] = _plain(value)
+	match kind:
+		"unit_moved":
+			p["unit"] = names.unit(int(event["unit"]))
+			p["from"] = names.area(int(event["from"]))
+			p["to"] = names.area(int(event["to"]))
+		"units_retreated":
+			p["to"] = names.area(int(event["to"]))
+		"combat_started":
+			p["attacker"] = names.seat(int(event["attacker"]))
+			p["defender"] = names.seat(int(event["defender"]))
+		"combat_decided":
+			p["who"] = names.seat(int(event["winner"]))
+		"structure_captured":
+			p["who"] = names.seat(int(event["to"]))
+		"die_rerolled", "die_converted":
+			p["from"] = names.face(String(event["from"]))
+			p["to"] = names.face(String(event["to"]))
+		"unit_replaced":
+			p["old"] = names.unit_kind(String(event["old_kind"]))
+		"faction_ability_used":
+			p["ability"] = tr("ability." + String(event["faction"]))
+		"game_ended":
+			var result: Dictionary = event["result"]
+			var winners: Array[String] = []
+			for seat in result["winners"]:
+				winners.append(names.seat(int(seat)))
+			p["who"] = ", ".join(winners)
+			p["reason"] = tr("end_reason." + String(result["reason"]))
+	return p

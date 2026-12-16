@@ -22,6 +22,10 @@ window/size/viewport_height=900
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 
+[gui]
+
+theme/custom="res://scenes/ui/theme.tres"
+
 [internationalization]
 
 locale/fallback="en"

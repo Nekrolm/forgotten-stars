@@ -1,0 +1,204 @@
+extends SceneTree
+## Экран партии без графики: партии целиком «щелчками» через режимы взаимодействия.
+##
+## «Игрок» ([ScenePlayer]) на каждом шаге выбирает случайную цель из тех, что режим сейчас
+## предлагает: область, отряд, стопку, метку шторма, кубик, жетон подкрепления, бастион
+## или кнопку полосы или руки карт — то же, что сделал бы щелчок мышью. Проверяется, что
+## партии доходят до конца, каждое решение (планирование, приказы, бой, способности боевых
+## карт) показал свой режим, а общая панель не открывалась ни разу; карта строит узлы для
+## всех объектов; «Начать заново» возвращает фигуры к началу приказа; партия, сохранённая
+## посреди боя, продолжается в бою: постановка и интерфейс боя на месте, тот же запрос.
+## Запуск: godot --headless --path game --script res://tests/game_scene.gd
+
+## Партии: настройки, зерно «игрока» и пробовать ли «Начать заново». Зёрна подобраны так,
+## чтобы вместе партии дошли до всех решений из [constant COVERED] и форм вопросов карт
+## из [constant SHAPES]; если правила или режимы изменятся и что-то пропадёт, тест скажет
+## что — тогда нужно подобрать другие зёрна.
+const GAMES := [
+	{"config": {"seed": 2, "seats": ["human", "aggressive"]}, "rng": 3, "restart": true},
+	{"config": {"seed": 3, "seats": ["aggressive", "human"]}, "rng": 5, "restart": true},
+	{"config": {"seed": 6, "seats": ["aggressive", "human"]}, "rng": 11, "restart": true},
+	{"config": {"seed": 22, "seats": ["human", "aggressive"]}, "rng": 155, "restart": false},
+	{"config": {"seed": 22, "seats": ["aggressive", "human"]}, "rng": 155, "restart": false},
+	{"config": {"seed": 16, "seats": ["human", "aggressive"]}, "rng": 113, "restart": false},
+	{"config": {"seed": 23, "seats": ["human", "aggressive"]}, "rng": 162, "restart": false},
+]
+## Партия, которая сохраняется посреди боя и продолжается из сохранения.
+const RESUME_GAME := {"config": {"seed": 22, "seats": ["aggressive", "human"]}, "rng": 155}
+## Решения, которые партии теста должны показать через свои режимы.
+const COVERED := [
+	"place_order", "reveal_order", "execute_or_defer", "deploy_units", "deploy_structure",
+	"move_ships", "move_ground_units", "choose_asset", "faction_ability", "destroy_excess",
+	"choose_event_card", "move_storm", "resolve_event", "orbital_strike",
+	"commit_reinforcements", "choose_combat_card", "assign_damage", "retreat", "card_ability",
+]
+## Решения боя, до которых человек должен дойти на обоих местах.
+const BOTH_SEATS := ["choose_combat_card", "card_ability", "assign_damage"]
+## Формы вопросов способностей боевых карт: выбор варианта, переворот и плата кубиком,
+## привести в дрожь, поставить отряды, согласиться и отказаться.
+const SHAPES := [
+	"choose_alternative", "convert_die", "spend_die", "rout_unit", "place_units", "execute", "done",
+]
+
+var failures: Array[String] = []
+var handled := {}
+var kinds := {}
+var shapes := {}
+var restarts := 0
+
+
+func _initialize() -> void:
+	# Сторож: зависшая сцена не должна вешать проверки.
+	create_timer(170.0).timeout.connect(func() -> void:
+		printerr("FAIL: game scene test timed out")
+		quit(1))
+	Texts.ensure_loaded()
+	var started := Time.get_ticks_msec()
+	for game: Dictionary in GAMES:
+		await _play(game)
+	await _resume_in_combat()
+	for kind: String in COVERED:
+		if not kinds.has(kind):
+			failures.append("no %s decision reached the human: pick other seeds" % kind)
+	for kind: String in BOTH_SEATS:
+		for seat in [0, 1]:
+			if kinds.has(kind) and not kinds[kind].has(seat):
+				failures.append("no %s decision reached the human on seat %d" % [kind, seat])
+	for shape: String in SHAPES:
+		if not shapes.has(shape):
+			failures.append("no card ability asked %s: pick other seeds" % shape)
+	for kind: String in handled:
+		if handled[kind] == "panel":
+			failures.append("%s was shown by the fallback panel" % kind)
+	if restarts == 0:
+		failures.append("the order restart was never tried")
+	for failure in failures.slice(0, 30):
+		printerr("FAIL: ", failure)
+	print("decisions by mode: ", handled)
+	print("card ability shapes: ", shapes.keys())
+	if failures.is_empty():
+		print("game scene test passed in %d ms" % (Time.get_ticks_msec() - started))
+	quit(1 if not failures.is_empty() else 0)
+
+
+func _new_game(config: Dictionary, save := "") -> Node:
+	if save.is_empty():
+		Launch.new_game(config)
+	else:
+		Launch.continue_game(save)
+	var game: Node = load("res://scenes/game.tscn").instantiate()
+	root.add_child(game)
+	return game
+
+
+func _play(spec: Dictionary) -> void:
+	var game := _new_game(spec["config"])
+	await process_frame
+	var client: GameClient = game.get_node("GameClient")
+	client.autosave = false
+	client.bot_delay = 0.0
+	var player := ScenePlayer.new()
+	player.try_restart = spec["restart"]
+	var checked := [false]
+	var actions: int = await player.play(self, game, spec["rng"], func() -> bool:
+		if not checked[0] and not client.request.is_empty():
+			checked[0] = true
+			_check_map(game.get_node("SectorMap"), client)
+		return false)
+	if not (game.get_node("Hud").get_node("%GameOver") as Control).visible:
+		failures.append("game %s did not finish (%d actions)" % [spec["config"], actions])
+	_collect(player)
+	print("game %s: %d actions" % [spec["config"]["seats"], actions])
+	game.queue_free()
+	await process_frame
+
+
+func _collect(player: ScenePlayer) -> void:
+	failures.append_array(player.failures)
+	restarts += player.restarts
+	for kind: String in player.handled:
+		handled[kind] = player.handled[kind]
+	for kind: String in player.kinds:
+		if not kinds.has(kind):
+			kinds[kind] = []
+		for seat: int in player.kinds[kind]:
+			if not kinds[kind].has(seat):
+				kinds[kind].append(seat)
+	for shape: String in player.ability_shapes:
+		shapes[shape] = true
+
+
+## Сохранить партию на выборе боевой карты, продолжить её из сохранения и доиграть.
+func _resume_in_combat() -> void:
+	var game := _new_game(RESUME_GAME["config"])
+	await process_frame
+	var client: GameClient = game.get_node("GameClient")
+	client.autosave = false
+	client.bot_delay = 0.0
+	var player := ScenePlayer.new()
+	player.try_restart = false
+	player.save_at = "choose_combat_card"
+	await player.play(self, game, RESUME_GAME["rng"], func() -> bool: return not player.saved.is_empty())
+	game.queue_free()
+	await process_frame
+	if player.saved.is_empty():
+		failures.append("the resume game reached no combat card choice")
+		return
+	var resumed := _new_game({}, player.saved)
+	await process_frame
+	var resumed_client: GameClient = resumed.get_node("GameClient")
+	resumed_client.autosave = false
+	resumed_client.bot_delay = 0.0
+	for _i in 60:
+		await process_frame
+		resumed_client.queue.skip()
+		if not resumed_client.request.is_empty():
+			break
+	var stage: CombatStage = resumed.get_node("CombatStage")
+	var hud: Hud = resumed.get_node("Hud")
+	if String(resumed_client.request.get("decision", "")) != player.saved_kind:
+		failures.append("resumed at %s, saved at %s" % [resumed_client.request.get("decision"), player.saved_kind])
+	if not stage.is_active() or stage.kind != "combat":
+		failures.append("the resumed game does not show the combat stage")
+	if not hud.combat_hud.is_open() or hud.combat_hud.hand_buttons().is_empty():
+		failures.append("the resumed game does not show the combat interface with the hand")
+	var mode: InteractionMode = resumed.current_mode
+	if mode == null or mode.mode_name() != "combat":
+		failures.append("the resumed combat decision has no combat mode")
+	var rest := ScenePlayer.new()
+	rest.try_restart = false
+	var actions: int = await rest.play(self, resumed, 77)
+	if not hud.get_node("%GameOver").visible:
+		failures.append("the resumed game did not finish (%d actions)" % actions)
+	if stage.is_active():
+		failures.append("the combat stage stayed on after the game")
+	_collect(rest)
+	print("resumed game: %d actions" % actions)
+	resumed.queue_free()
+	await process_frame
+
+
+func _check_map(map: SectorMap, client: GameClient) -> void:
+	var view := client.shown_view
+	var systems: Array = view["board"]["systems"]
+	for system: Dictionary in systems:
+		if map.system_node(int(system["id"])) == null:
+			failures.append("no node for system %d" % int(system["id"]))
+	for area: Dictionary in view["board"]["areas"]:
+		var node := map.area_node(int(area["id"]))
+		if node == null:
+			failures.append("no node for area %d" % int(area["id"]))
+		elif area["def"]["kind"] == "world" and node.get_node_or_null("Summary") == null:
+			failures.append("world %d has no summary" % int(area["id"]))
+	for unit: Dictionary in view["units"]:
+		var node := map.unit_node(int(unit["id"]))
+		if node == null:
+			failures.append("no node for unit %d" % int(unit["id"]))
+		elif node.get_node_or_null("Model") == null or node.get_node_or_null("Anchor_Top") == null:
+			failures.append("unit %d lacks Model or Anchor_Top" % int(unit["id"]))
+	for structure: Dictionary in view["structures"]:
+		if map.structure_node(int(structure["id"])) == null:
+			failures.append("no node for structure %d" % int(structure["id"]))
+	var storms: Array = view["board"]["storms"]
+	if map.get_node("Storms").get_child_count() != storms.size():
+		failures.append("storm count differs from the view")

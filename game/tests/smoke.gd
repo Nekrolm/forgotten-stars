@@ -24,12 +24,23 @@ func _init() -> void:
 		if typeof(capped) != TYPE_ARRAY or capped.size() != 8:
 			failures.append("roll_dice must cap at 8 dice")
 
-		var scene: PackedScene = load("res://scenes/main_menu.tscn")
-		var menu: Node = scene.instantiate() if scene != null else null
-		if menu == null:
-			failures.append("main_menu.tscn failed to load")
+		for path in ["res://scenes/main_menu.tscn", "res://scenes/game.tscn"]:
+			var scene: PackedScene = load(path)
+			var node: Node = scene.instantiate() if scene != null else null
+			if node == null:
+				failures.append("%s failed to load" % path)
+			else:
+				node.free()
+
+		if not ClassDB.class_exists("StarsSession"):
+			failures.append("class StarsSession is not registered")
 		else:
-			menu.free()
+			var locales: Variant = JSON.parse_string(StarsSession.locales())
+			if typeof(locales) != TYPE_ARRAY or not locales.has("ru") or not locales.has("en"):
+				failures.append("StarsSession.locales() returned %s" % locales)
+			var texts: Variant = JSON.parse_string(StarsSession.texts("ru"))
+			if typeof(texts) != TYPE_DICTIONARY or not texts.has("ui.new_game"):
+				failures.append("StarsSession.texts(ru) lacks ui.new_game")
 
 	for failure in failures:
 		printerr("FAIL: ", failure)
