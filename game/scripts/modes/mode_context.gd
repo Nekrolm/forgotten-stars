@@ -35,3 +35,11 @@ func event_card(id: String) -> Dictionary:
 		if String(item.get("id", "")) == id:
 			return item
 	return {}
+
+
+## Данные улучшения приказа по идентификатору: к какому приказу оно относится и т. п.
+func order_upgrade(id: String) -> Dictionary:
+	for item: Dictionary in content.get("order_upgrades", []):
+		if String(item.get("id", "")) == id:
+			return item
+	return {}

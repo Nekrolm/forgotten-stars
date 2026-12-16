@@ -1,4 +1,4 @@
-extends InteractionMode
+extends TargetMode
 ## Бой и орбитальный удар: подкрепления (`commit_reinforcements`), выбор боевой карты
 ## (`choose_combat_card`), распределение урона (`assign_damage`, и в бою, и при ударе),
 ## отступление (`retreat`) и вопросы способностей боевых карт (`card_ability`).
@@ -8,6 +8,10 @@ extends InteractionMode
 ## или платы — щелчком по кубику в лотке, место для отступления — щелчком по подсвеченной
 ## области (постановка на время открывает карту вокруг). Кнопки полосы повторяют те же
 ## варианты, когда их немного, и дают «Применить», «Отказаться», «Не платить».
+##
+## Вопросы способностей карт разбираются по общим правилам [TargetMode]: у каждого варианта
+## своя цель (участник боя, кубик, область, отряд для вывода из боя) или кнопка (вариант
+## способности, карта для сброса, плата кубиками, кубик на выбор, соперник).
 
 const DIRECT_COMMANDS := ["assign_damage", "rally_unit", "rout_unit", "retreat_unit"]
 
@@ -126,6 +130,9 @@ func _target_seat(_option: Dictionary) -> int:
 
 
 func pick_unit(unit: int) -> void:
+	if decision() == "card_ability":
+		super.pick_unit(unit)
+		return
 	for option: Dictionary in options():
 		var target := _target_of(option)
 		if String(target.get("combatant", "")) == "unit" and int(target["unit"]) == unit:
@@ -135,6 +142,9 @@ func pick_unit(unit: int) -> void:
 
 
 func pick_token(seat: int, id: int) -> void:
+	if decision() == "card_ability":
+		super.pick_token(seat, id)
+		return
 	if seat != int(request.get("seat", -1)):
 		return
 	for option: Dictionary in options():
@@ -145,6 +155,9 @@ func pick_token(seat: int, id: int) -> void:
 
 
 func pick_structure(id: int) -> void:
+	if decision() == "card_ability":
+		super.pick_structure(id)
+		return
 	for option: Dictionary in options():
 		var target := _target_of(option)
 		if String(target.get("combatant", "")) == "bastion" and int(target["structure"]) == id:
@@ -166,6 +179,9 @@ func _show_retreat() -> void:
 
 
 func pick_area(area: int) -> void:
+	if decision() == "card_ability":
+		super.pick_area(area)
+		return
 	for option: Dictionary in options():
 		var command := String(option.get("command", ""))
 		if command == "retreat" and int(option["to"]) == area:
@@ -179,57 +195,25 @@ func pick_area(area: int) -> void:
 # --- Способности карт ----------------------------------------------------------------------
 
 func _show_ability() -> void:
-	var commands := _commands()
-	if commands.has("place_units"):
-		var areas := []
-		for option: Dictionary in options():
-			if option.has("area"):
-				areas.append(int(option["area"]))
-		var hidden := areas.any(func(area: int) -> bool: return not ctx.map.is_area_shown(area))
-		if hidden:
-			ctx.stage.open_map([ctx.map.area_system(ctx.stage.area)])
-		open_bar()
-		ctx.bar.set_info(tr("ui.pick_area"))
-		ctx.map.highlight({"areas": areas}, "option")
-		_add_buttons(["place_units", "execute", "done"])
-		return
-	if commands.has("convert_die") or commands.has("spend_die"):
-		open_bar()
-		ctx.bar.set_info(tr("ui.pick_die"))
-		var faces := []
-		for option: Dictionary in options():
-			for field: String in ["from", "face"]:
-				if option.has(field) and String(option["command"]) in ["convert_die", "spend_die"]:
-					faces.append(String(option[field]))
-		ctx.stage.tray.highlight(ctx.stage.side_of(int(request["seat"])), faces)
-		# Плата бывает и отрядом: «привести в дрожь свой отряд».
-		if commands.has("rout_unit"):
-			_highlight_fighters()
-		_add_buttons(["convert_die", "spend_die", "rout_unit", "execute", "done"])
-		return
-	if commands.any(func(command: String) -> bool: return command in DIRECT_COMMANDS):
-		_show_targets(tr("ui.pick_unit_hint"))
-		_add_buttons(["execute", "done"])
-		return
 	open_bar()
-	_add_buttons(["choose_alternative", "execute", "done"])
-
-
-func _highlight_fighters() -> void:
-	var refs := {"units": []}
-	var tokens := []
+	var hint := ""
 	for option: Dictionary in options():
-		var target := _target_of(option)
-		match String(target.get("combatant", "")):
-			"unit":
-				refs["units"].append(int(target["unit"]))
-			"reinforcement":
-				tokens.append([int(request["seat"]), int(target["token"])])
-	ctx.map.add_highlight(refs, "option")
-	ctx.stage.highlight_tokens(tokens, SectorMap.STYLE_COLORS["option"])
+		var key := target_key(option)
+		if key.begins_with("die:"):
+			hint = tr("ui.pick_die")
+			break
+		if key.begins_with("unit:") or key.begins_with("token:") or key.begins_with("structure:"):
+			hint = tr("ui.pick_unit_hint")
+		elif key.begins_with("area:") and hint.is_empty():
+			hint = tr("ui.pick_area")
+	ctx.bar.set_info(hint)
+	show_targets()
 
 
 func pick_die(target: Dictionary) -> void:
+	if decision() == "card_ability":
+		super.pick_die(target)
+		return
 	if int(target.get("seat", -1)) != int(request.get("seat", -2)):
 		return
 	var face := String(target.get("face", ""))
@@ -266,6 +250,15 @@ func _add_buttons(commands: Array) -> void:
 			add_option_action(index, label, _button_tip(option))
 
 
+func button_label(option: Dictionary) -> String:
+	return _button_label(option)
+
+
+func button_tooltip(option: Dictionary) -> String:
+	var tip := _button_tip(option)
+	return tip if not tip.is_empty() else super.button_tooltip(option)
+
+
 func _button_label(option: Dictionary) -> String:
 	match String(option.get("command", "")):
 		"execute":
@@ -294,10 +287,14 @@ func hover_text(target: Dictionary) -> String:
 
 
 func cancel() -> bool:
+	if decision() == "card_ability":
+		return super.cancel()
 	return false
 
 
 func targets() -> Array:
+	if decision() == "card_ability":
+		return super.targets()
 	var result := button_targets()
 	match decision():
 		"choose_combat_card":

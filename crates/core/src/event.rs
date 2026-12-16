@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::board::{AreaId, Border, SystemId};
 use crate::combat::{CombatCardId, Combatant, DamageResult, RetreatBlocked, Victory};
-use crate::content::EventCardId;
+use crate::content::{EventCardId, OrderUpgradeId};
 use crate::dice::Face;
 use crate::economy::AssetKind;
 use crate::orders::OrderKind;
@@ -15,6 +15,7 @@ use crate::pieces::{StructureId, StructureKind, UnitId};
 use crate::player::Seat;
 use crate::round::Phase;
 use crate::storm::Direction;
+use crate::system::Side;
 use crate::victory::GameResult;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -65,6 +66,10 @@ pub enum DestroyCause {
     NoControlMarker,
     /// Способность боевой карты.
     CombatCard,
+    /// Способность карты события.
+    EventCard,
+    /// Улучшение приказа.
+    OrderUpgrade,
 }
 
 /// Откуда взялся бесплатный отряд.
@@ -77,6 +82,10 @@ pub enum PlacementSource {
     Faction(String),
     /// Способность боевой карты.
     CombatCard(CombatCardId),
+    /// Улучшение приказа.
+    OrderUpgrade(OrderUpgradeId),
+    /// Стартовые силы при подготовке партии.
+    Setup,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -85,6 +94,56 @@ pub enum EventKind {
     GameStarted {
         first_player: Seat,
     },
+    /// Подготовка: игрок получил системы для выкладки — домашнюю и две случайные нейтральные.
+    SystemsDealt {
+        seat: Seat,
+        tiles: Vec<String>,
+    },
+    /// Подготовка: игрок выложил систему стороной `side` вверх с поворотом `rotation`
+    /// (четверти оборота по часовой стрелке) в клетку `x`, `y`.
+    SystemPlaced {
+        seat: Seat,
+        system: SystemId,
+        tile: String,
+        side: Side,
+        rotation: u8,
+        x: u8,
+        y: u8,
+    },
+    /// Подготовка: постройка из стартовых сил поставлена на мир. Отряды стартовых сил
+    /// приходят событием `UnitPlaced` с источником `setup`.
+    StructurePlaced {
+        seat: Seat,
+        structure: StructureId,
+        kind: StructureKind,
+        area: AreaId,
+    },
+    /// Подготовка: игрок `seat` положил жетон цели фракции `owner` на мир.
+    ObjectivePlaced {
+        seat: Seat,
+        owner: Seat,
+        area: AreaId,
+    },
+    /// Подготовка: стартовые силы, которым на последней системе игрока не нашлось места,
+    /// вернулись в запас.
+    ForcesReturned {
+        seat: Seat,
+        units: Vec<String>,
+        structures: Vec<StructureKind>,
+    },
+    /// Подготовка: чужие жетоны целей, которые некуда было положить, ушли из партии.
+    ObjectivesReturned {
+        seat: Seat,
+        owner: Seat,
+        count: u8,
+    },
+    /// Подготовка: игрок положил шторм на сторону системы.
+    StormPlaced {
+        seat: Seat,
+        border: Border,
+    },
+    /// Подготовка закончена, начинается первый раунд.
+    SetupFinished,
     RoundStarted {
         round: u8,
     },
@@ -146,9 +205,70 @@ pub enum EventKind {
         materiel: u8,
         cache: bool,
     },
+    /// Куплено боевое улучшение: две копии `card` заменили две копии `replaced` в боевой
+    /// колоде, колода перетасована.
+    CombatUpgradePurchased {
+        seat: Seat,
+        card: CombatCardId,
+        replaced: CombatCardId,
+        materiel: u8,
+    },
+    /// Куплено улучшение приказа.
+    OrderUpgradePurchased {
+        seat: Seat,
+        upgrade: OrderUpgradeId,
+        materiel: u8,
+    },
+    /// Игрок применил улучшение приказа; до конца раунда оно больше не действует.
+    OrderUpgradeUsed {
+        seat: Seat,
+        upgrade: OrderUpgradeId,
+    },
+    /// Постройка заменена постройкой другого вида (улучшение приказа).
+    StructureSwapped {
+        seat: Seat,
+        area: AreaId,
+        from: StructureKind,
+        to: StructureKind,
+    },
+    /// Жетон приказа из запаса лёг на колоду событий (улучшение приказа).
+    EventTokenAdded {
+        seat: Seat,
+        kind: OrderKind,
+    },
+    /// Замысел вошёл в игру у игрока.
+    SchemeEntered {
+        seat: Seat,
+        card: EventCardId,
+    },
+    /// Прежний замысел вернулся в колоду событий: его вытеснил новый.
+    SchemeDiscarded {
+        seat: Seat,
+        card: EventCardId,
+    },
+    /// Игрок сбросил замысел ради эффекта.
+    SchemeUsed {
+        seat: Seat,
+        card: EventCardId,
+    },
+    /// Движение шторма игроком `seat` отменено замыслом другого игрока.
+    StormMoveCancelled {
+        seat: Seat,
+        storm: Border,
+    },
     AssetGained {
         seat: Seat,
         kind: AssetKind,
+    },
+    /// Игрок потерял жетон ресурса по чужой способности.
+    AssetLost {
+        seat: Seat,
+        kind: AssetKind,
+    },
+    /// Игрок потерял снабжение по чужой способности.
+    MaterielLost {
+        seat: Seat,
+        amount: u8,
     },
     /// Жетон не выдан: у игрока уже три жетона этого вида.
     AssetAtLimit {
@@ -208,6 +328,26 @@ pub enum EventKind {
     CombatTokenGained {
         seat: Seat,
         face: Face,
+        /// Жетон получен повтором чужого получения: такие триггеров не вызывают.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        mirrored: bool,
+    },
+    /// Игрок выложил карту с руки на стол ради значков: её способности не действуют.
+    CombatCardPlayedForIcons {
+        seat: Seat,
+        card: CombatCardId,
+    },
+    /// Игрок сбросил верхнюю карту своей боевой колоды; её значки до конца раунда
+    /// исполнения получил `to`.
+    CombatIconsBorrowed {
+        seat: Seat,
+        card: CombatCardId,
+        to: Seat,
+    },
+    /// В бой поставлен бесплатный жетон подкрепления из общего запаса.
+    ReinforcementPlaced {
+        seat: Seat,
+        area: AreaId,
     },
     /// Личное событие для того, кто подсмотрел: карта соперника, лежащая лицом вниз.
     FaceDownCardSeen {
@@ -219,6 +359,15 @@ pub enum EventKind {
         seat: Seat,
         card: CombatCardId,
         active: bool,
+    },
+    /// Открытая карта сброшена со стола и замешана в боевую колоду владельца.
+    CombatCardDiscarded {
+        seat: Seat,
+        card: CombatCardId,
+    },
+    /// Шаг урона этого раунда исполнения повторяется (способность карты).
+    DamageStepRepeated {
+        round: u8,
     },
     /// Игрок отказался от необязательной способности карты.
     CardAbilityDeclined {
@@ -339,6 +488,24 @@ pub enum EventKind {
         winner: Seat,
     },
     /// Корабли из пустоты бьют по соседнему вражескому миру.
+    /// Игрок увёл все свои отряды из боя по замыслу.
+    UnitsWithdrawn {
+        seat: Seat,
+        units: Vec<UnitId>,
+        from: AreaId,
+        to: AreaId,
+    },
+    /// Игрок переложил свой жетон приказа в стопке системы наверх или вниз.
+    OrderShifted {
+        seat: Seat,
+        system: SystemId,
+        top: bool,
+    },
+    /// Способность выбрала вражеский отряд, который получит урон удара первым.
+    StrikeAimed {
+        seat: Seat,
+        unit: UnitId,
+    },
     OrbitalStrikeStarted {
         seat: Seat,
         from: AreaId,

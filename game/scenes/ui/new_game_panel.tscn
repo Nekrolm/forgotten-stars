@@ -1,0 +1,157 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/ui/new_game_panel.gd" id="1_panel"]
+
+[sub_resource type="LabelSettings" id="heading"]
+font_size = 22
+font_color = Color(0.96, 0.92, 0.8, 1)
+
+[node name="NewGamePanel" type="PanelContainer"]
+custom_minimum_size = Vector2(440, 0)
+script = ExtResource("1_panel")
+
+[node name="Pad" type="MarginContainer" parent="."]
+layout_mode = 2
+theme_override_constants/margin_left = 18
+theme_override_constants/margin_top = 14
+theme_override_constants/margin_right = 18
+theme_override_constants/margin_bottom = 16
+
+[node name="Column" type="VBoxContainer" parent="Pad"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="Heading" type="Label" parent="Pad/Column"]
+layout_mode = 2
+text = "ui.new_game"
+label_settings = SubResource("heading")
+
+[node name="Own" type="HBoxContainer" parent="Pad/Column"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="OwnLabel" type="Label" parent="Pad/Column/Own"]
+custom_minimum_size = Vector2(130, 0)
+layout_mode = 2
+text = "ui.your_faction"
+
+[node name="FactionOption" type="OptionButton" parent="Pad/Column/Own"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 38)
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="ReferenceButton" type="Button" parent="Pad/Column/Own"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(38, 38)
+layout_mode = 2
+tooltip_text = "ui.faction_reference_tip"
+text = "?"
+
+[node name="Blurb" type="Label" parent="Pad/Column"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(400, 0)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.68, 0.72, 0.8, 1)
+theme_override_font_sizes/font_size = 14
+autowrap_mode = 3
+auto_translate_mode = 2
+
+[node name="OpponentsHeader" type="HBoxContainer" parent="Pad/Column"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="OpponentsLabel" type="Label" parent="Pad/Column/OpponentsHeader"]
+custom_minimum_size = Vector2(130, 0)
+layout_mode = 2
+text = "ui.opponents"
+
+[node name="MinusButton" type="Button" parent="Pad/Column/OpponentsHeader"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(34, 32)
+layout_mode = 2
+tooltip_text = "ui.fewer_opponents"
+text = "−"
+
+[node name="CountLabel" type="Label" parent="Pad/Column/OpponentsHeader"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(24, 0)
+layout_mode = 2
+horizontal_alignment = 1
+auto_translate_mode = 2
+
+[node name="PlusButton" type="Button" parent="Pad/Column/OpponentsHeader"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(34, 32)
+layout_mode = 2
+tooltip_text = "ui.more_opponents"
+text = "+"
+
+[node name="OpponentRows" type="VBoxContainer" parent="Pad/Column"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="Map" type="HBoxContainer" parent="Pad/Column"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="MapLabel" type="Label" parent="Pad/Column/Map"]
+custom_minimum_size = Vector2(130, 0)
+layout_mode = 2
+text = "ui.setup_mode"
+
+[node name="ModeOption" type="OptionButton" parent="Pad/Column/Map"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 38)
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="AdvancedButton" type="Button" parent="Pad/Column"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 0
+toggle_mode = true
+flat = true
+text = "ui.advanced"
+
+[node name="Advanced" type="HBoxContainer" parent="Pad/Column"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="SeedLabel" type="Label" parent="Pad/Column/Advanced"]
+custom_minimum_size = Vector2(130, 0)
+layout_mode = 2
+text = "ui.seed"
+
+[node name="SeedEdit" type="LineEdit" parent="Pad/Column/Advanced"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 36)
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="ErrorLabel" type="Label" parent="Pad/Column"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 0.6, 0.5, 1)
+auto_translate_mode = 2
+
+[node name="Buttons" type="HBoxContainer" parent="Pad/Column"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="BackButton" type="Button" parent="Pad/Column/Buttons"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(120, 44)
+layout_mode = 2
+text = "ui.back"
+
+[node name="StartButton" type="Button" parent="Pad/Column/Buttons"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 44)
+layout_mode = 2
+size_flags_horizontal = 3
+text = "ui.start"

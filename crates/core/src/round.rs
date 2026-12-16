@@ -12,6 +12,9 @@ pub const ORDERS_PER_ROUND: usize = 4;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Phase {
+    /// Подготовка партии по полной процедуре: системы, силы, цели и штормы. Идёт один раз
+    /// до первого раунда.
+    Setup,
     Planning,
     Operations,
     Refresh,

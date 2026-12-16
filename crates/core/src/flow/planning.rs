@@ -17,6 +17,9 @@ pub(crate) struct PlanningFrame {
     /// Очередь ходов: порядок хода, повторённый четыре раза.
     queue: Vec<Seat>,
     next: usize,
+    /// Окно замыслов конца фазы уже открывалось.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    window: bool,
 }
 
 impl PlanningFrame {
@@ -25,7 +28,11 @@ impl PlanningFrame {
         let queue = (0..ORDERS_PER_ROUND)
             .flat_map(|_| order.iter().copied())
             .collect();
-        Self { queue, next: 0 }
+        Self {
+            queue,
+            next: 0,
+            window: false,
+        }
     }
 
     fn current(&self) -> Option<Seat> {
@@ -75,6 +82,12 @@ impl Step for PlanningFrame {
             }
             // Положить приказ некуда или нечего: такой игрок пропускает ход.
             self.next += 1;
+        }
+        if !self.window {
+            self.window = true;
+            if let Some(frame) = crate::abilities::planning_window(ctx) {
+                return Flow::Push(frame);
+            }
         }
         Flow::Done(FrameResult::Finished)
     }

@@ -53,6 +53,19 @@ static func present(event: Dictionary, map: SectorMap, client: GameClient, hud: 
 		"storm_moved":
 			map.float_text(map.border_center(event["to"]), TranslationServer.translate("ui.cue_storm"),
 				Color(0.8, 0.6, 1.0), 1.8)
+		"system_placed":
+			var cell := SectorMap.cell_center(Vector2i(int(event["x"]), int(event["y"])))
+			map.ensure_visible(cell)
+			if seat != client.human_seat():
+				map.float_text(cell, names.tile(String(event["tile"])), color, 1.4)
+		"objective_placed":
+			if seat != client.human_seat():
+				map.float_text(map.area_center(int(event["area"])),
+					TranslationServer.translate("ui.cue_objective"),
+					map.faction_color(int(event["owner"])).lightened(0.45), 1.0)
+		"storm_placed":
+			map.float_text(map.border_center(event["border"]),
+				TranslationServer.translate("ui.cue_storm_placed"), Color(0.8, 0.6, 1.0), 1.4)
 		"first_player_passed":
 			hud.cue(Texts.fmt("ui.first_player", {"who": names.seat(seat)}))
 		"player_eliminated":

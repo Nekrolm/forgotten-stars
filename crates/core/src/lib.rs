@@ -46,10 +46,10 @@ mod testkit;
 
 pub use combat::{CombatOutcome, CombatSetup};
 pub use decision::{Command, DecisionKind, DecisionRequest, Pending};
-pub use engine::{Game, GameConfig};
+pub use engine::{Game, GameConfig, SetupMode};
 pub use error::{RuleError, SetupError};
 pub use event::{Event, EventKind, Visibility};
-pub use flow::order_systems;
+pub use flow::{SETUP_ORIGIN, SetupHand, SetupView, legal_cells, order_systems};
 
 /// Версия ядра. Клиент и сервер сверяют её при подключении.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

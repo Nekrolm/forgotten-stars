@@ -82,6 +82,9 @@ pub struct SetupDef {
     pub factions: Vec<String>,
     #[serde(rename = "system")]
     pub systems: Vec<SystemPlacementDef>,
+    /// Стартовые силы. Фракция без единой записи получает расстановку по умолчанию в своей
+    /// домашней системе, см. [`complete`].
+    #[serde(default)]
     pub forces: Vec<ForcesDef>,
     #[serde(rename = "objective")]
     pub objectives: Vec<ObjectiveDef>,
@@ -108,12 +111,179 @@ impl SetupDef {
         Board::new(&placements)
     }
 
+    /// Раскладка для другого набора фракций того же размера. Фракции раскладки, которых
+    /// нет в наборе, по порядку заменяются недостающими фракциями набора: домашняя система
+    /// заменённой фракции уступает место домашней системе новой (та же сторона, поворот
+    /// и место на поле), стартовые силы новой фракции расставляются по её данным, жетоны
+    /// целей и шторм остаются на своих местах и переходят к ней. Для того же набора
+    /// фракций раскладка не меняется.
+    pub fn for_factions(
+        &self,
+        wanted: &[String],
+        systems: &SystemCatalog,
+        factions: &FactionCatalog,
+    ) -> Result<SetupDef, String> {
+        if wanted.len() != self.factions.len() {
+            return Err(format!(
+                "{} factions, the setup is made for {}",
+                wanted.len(),
+                self.factions.len()
+            ));
+        }
+        let leaving: Vec<&String> = self
+            .factions
+            .iter()
+            .filter(|faction| !wanted.contains(faction))
+            .collect();
+        let coming: Vec<&String> = wanted
+            .iter()
+            .filter(|faction| !self.factions.contains(faction))
+            .collect();
+        if leaving.is_empty() {
+            return Ok(self.clone());
+        }
+        let swap: BTreeMap<&str, &str> = leaving
+            .iter()
+            .zip(&coming)
+            .map(|(old, new)| (old.as_str(), new.as_str()))
+            .collect();
+        let rename = |faction: &str| swap.get(faction).copied().unwrap_or(faction).to_owned();
+        let mut setup = self.clone();
+        setup.factions = self.factions.iter().map(|f| rename(f)).collect();
+        // Миры с местом для цели в порядке четвертей после поворота.
+        let slots = |tile: &crate::system::TileDef, side: Side, rotation: u8| -> Vec<String> {
+            let side = tile.side(side).rotated(rotation);
+            side.worlds()
+                .filter(|(_, world)| world.objective)
+                .map(|(_, world)| world.id.clone())
+                .collect()
+        };
+        let mut moved_worlds: BTreeMap<String, String> = BTreeMap::new();
+        for placed in &mut setup.systems {
+            let old_tile = systems.tile(&placed.tile);
+            let home = old_tile.and_then(|tile| tile.home.clone());
+            if let Some(new) = home.as_deref().and_then(|old| swap.get(old)) {
+                let new_tile = systems
+                    .home_tile(new)
+                    .ok_or_else(|| format!("no home system of `{new}`"))?;
+                // Цели на мирах прежней домашней системы переходят на места для целей новой.
+                let before = slots(old_tile.expect("home"), placed.side, placed.rotation);
+                let after = slots(new_tile, Side::A, placed.rotation);
+                moved_worlds.extend(before.into_iter().zip(after));
+                placed.tile = new_tile.id.clone();
+                // Сторона a: так выкладываются домашние системы в готовых раскладках.
+                placed.side = Side::A;
+            }
+        }
+        for objective in &mut setup.objectives {
+            if let Some(world) = moved_worlds.get(&objective.world) {
+                objective.world = world.clone();
+            }
+        }
+        setup
+            .forces
+            .retain(|forces| !swap.contains_key(forces.faction.as_str()));
+        for objective in &mut setup.objectives {
+            objective.faction = rename(&objective.faction);
+        }
+        let board = setup.board(systems);
+        for &new in swap.values() {
+            let faction = factions
+                .faction(new)
+                .ok_or_else(|| format!("unknown faction `{new}`"))?;
+            let tile = &systems.home_tile(new).expect("checked above").id;
+            setup.forces.extend(starting_forces(&board, tile, faction)?);
+        }
+        check(&setup, systems, factions)?;
+        Ok(setup)
+    }
+
     /// Найти область на поле этой раскладки.
     pub fn resolve(board: &Board, area: &AreaRef) -> Option<AreaId> {
         board
             .system_by_tile(&area.tile)
             .map(|system| board.area_at(system, area.quadrant))
     }
+}
+
+/// Стартовые силы фракции в её домашней системе: постройки на самые вместительные миры,
+/// наземные отряды (старшие первыми) на миры по вместимости, начиная с мира с постройкой,
+/// корабли в пустоты.
+fn starting_forces(
+    board: &Board,
+    tile: &str,
+    faction: &crate::content::FactionDef,
+) -> Result<Vec<ForcesDef>, String> {
+    let system = board
+        .system_by_tile(tile)
+        .ok_or_else(|| format!("home system `{tile}` is not on the board"))?;
+    let mut worlds: Vec<&crate::board::Area> = board
+        .areas_of(system)
+        .filter(|area| area.is_world())
+        .collect();
+    // Устойчивая сортировка: при равной вместимости порядок четвертей сохраняется.
+    worlds.sort_by_key(|area| std::cmp::Reverse(area.base_capacity()));
+    let voids: Vec<&crate::board::Area> = board
+        .areas_of(system)
+        .filter(|area| area.is_void())
+        .collect();
+    let mut forces: Vec<ForcesDef> = Vec::new();
+    let entry = |area: &crate::board::Area, forces: &mut Vec<ForcesDef>| -> usize {
+        if let Some(index) = forces.iter().position(|f| f.area.quadrant == area.quadrant) {
+            return index;
+        }
+        forces.push(ForcesDef {
+            faction: faction.id.clone(),
+            area: AreaRef {
+                tile: tile.to_owned(),
+                quadrant: area.quadrant,
+            },
+            units: BTreeMap::new(),
+            structures: Vec::new(),
+        });
+        forces.len() - 1
+    };
+    let mut next_world = 0;
+    for (&kind, &count) in &faction.start.structures {
+        for _ in 0..count {
+            let area = worlds
+                .get(next_world)
+                .ok_or("not enough worlds for the starting structures")?;
+            next_world += 1;
+            let index = entry(area, &mut forces);
+            forces[index].structures.push(kind);
+        }
+    }
+    let mut units: Vec<&crate::content::UnitDef> = faction
+        .start
+        .units
+        .keys()
+        .filter_map(|id| faction.unit(id))
+        .collect();
+    units.sort_by_key(|unit| std::cmp::Reverse(unit.level));
+    for unit in units {
+        let areas: &[&crate::board::Area] = if unit.class == UnitClass::Ship {
+            &voids
+        } else {
+            &worlds
+        };
+        for _ in 0..faction.start.units[&unit.id] {
+            let area = areas
+                .iter()
+                .find(|area| {
+                    let placed: u8 = forces
+                        .iter()
+                        .filter(|f| f.area.quadrant == area.quadrant)
+                        .flat_map(|f| f.units.values())
+                        .sum();
+                    placed < area.base_capacity()
+                })
+                .ok_or_else(|| format!("no room for the starting `{}`", unit.id))?;
+            let index = entry(area, &mut forces);
+            *forces[index].units.entry(unit.id.clone()).or_default() += 1;
+        }
+    }
+    Ok(forces)
 }
 
 #[derive(Debug, Deserialize)]
@@ -137,6 +307,56 @@ pub(super) fn parse(text: &str) -> Result<Vec<SetupDef>, ContentError> {
         }
     }
     Ok(file.setup)
+}
+
+/// Дополнить раскладку: фракции без единой записи сил получают расстановку по умолчанию
+/// в своей домашней системе (см. [`starting_forces`]). Раскладке на троих и четверых так
+/// не нужно перечислять силы вручную.
+pub(super) fn complete(
+    setup: &mut SetupDef,
+    systems: &SystemCatalog,
+    factions: &FactionCatalog,
+) -> Result<(), ContentError> {
+    let error = |reason: String| ContentError::Setup {
+        setup: setup.id.clone(),
+        reason,
+    };
+    let missing: Vec<String> = setup
+        .factions
+        .iter()
+        .filter(|faction| !setup.forces.iter().any(|f| &f.faction == *faction))
+        .cloned()
+        .collect();
+    if missing.is_empty() {
+        return Ok(());
+    }
+    for placed in &setup.systems {
+        if systems.tile(&placed.tile).is_none() {
+            return Err(error(format!("unknown tile `{}`", placed.tile)));
+        }
+    }
+    let mut positions = BTreeSet::new();
+    if !setup
+        .systems
+        .iter()
+        .all(|placed| positions.insert((placed.x, placed.y)))
+    {
+        return Err(error("two systems in one cell".into()));
+    }
+    let board = setup.board(systems);
+    let mut added = Vec::new();
+    for id in &missing {
+        let faction = factions
+            .faction(id)
+            .ok_or_else(|| error(format!("unknown faction `{id}`")))?;
+        let tile = &systems
+            .home_tile(id)
+            .ok_or_else(|| error(format!("no home system of `{id}`")))?
+            .id;
+        added.extend(starting_forces(&board, tile, faction).map_err(error)?);
+    }
+    setup.forces.extend(added);
+    Ok(())
 }
 
 pub(super) fn validate(
@@ -391,6 +611,7 @@ mod tests {
             &text,
             builtin::EVENTS,
             builtin::COMBAT_CARDS,
+            builtin::ORDER_UPGRADES,
         ) {
             Err(ContentError::Setup { reason, .. }) => reason,
             other => panic!("expected a setup error, got {other:?}"),

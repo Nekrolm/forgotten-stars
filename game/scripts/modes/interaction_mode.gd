@@ -281,6 +281,16 @@ func open_bar(title := "") -> void:
 		ctx.labels.decision_tooltip(request))
 
 
+## Свои улучшения приказа этого вида в заголовке полосы: какие есть и какие уже
+## применены в этом раунде. Улучшения удара относятся к наступлению.
+func add_upgrade_chips(order: String) -> void:
+	for owned: Dictionary in own_player().get("order_upgrades", []):
+		var id := String(owned["upgrade"])
+		var data := ctx.order_upgrade(id)
+		if String(data.get("order", "")) == order:
+			ctx.bar.add_chip(UpgradeChip.make(id, ctx.names, bool(owned.get("used", false))))
+
+
 ## Кнопка «Начать приказ заново», если ядро разрешает.
 func add_restart_action() -> void:
 	if ctx.client.can_restart_order:
@@ -314,3 +324,5 @@ func _clear_map() -> void:
 	ctx.map.clear_highlight()
 	ctx.map.clear_markers()
 	ctx.map.clear_arrows()
+	ctx.map.clear_badges()
+	ctx.map.clear_tile_preview()

@@ -76,6 +76,15 @@ var _summaries_far := true
 var _hover: Dictionary = {}
 ## Метки режимов: ключ → `{"node", "a", "b"}`, отрезок для попадания мышью.
 var _markers: Dictionary = {}
+## Метки клеток поля (куда можно положить систему): ключ → клетка `Vector2i`.
+var _cells: Dictionary = {}
+var _cell_nodes: Array = []
+## Предпросмотр системы, которую игрок поворачивает (подготовка поля).
+var _tile_preview: Node3D
+## Надписи над областями (вместимость при расстановке): область → `Label3D`.
+var _badges: Dictionary = {}
+## Обзор уже наведён на непустое поле: дальше камера не прыгает к обзору сама.
+var _framed := false
 var _arrows: Array = []
 var _storm_material: StandardMaterial3D
 var _time := 0.0
@@ -206,6 +215,9 @@ func _build_board() -> void:
 		child.free()
 	_areas.clear()
 	_systems.clear()
+	_pulses.clear()
+	_highlighted.clear()
+	_glows.clear()
 	var rect := AABB()
 	var first := true
 	for system: Dictionary in view["board"]["systems"]:
@@ -221,8 +233,16 @@ func _build_board() -> void:
 		first = false
 	for area: Dictionary in view["board"]["areas"]:
 		_build_area(area)
+	if first:
+		return
 	rig.set_bounds(rect)
-	rig.overview(true)
+	# Первое непустое поле — обзор сразу. Поле, которое растёт при подготовке, камеру
+	# не дёргает: она отъезжает, только если новая система не видна.
+	if not _framed:
+		_framed = true
+		rig.overview(true)
+	else:
+		frame_rect(rect)
 
 
 func _build_centre(system_node: Node3D) -> void:
@@ -346,12 +366,12 @@ func _build_world(node: Node3D, id: int, def: Dictionary) -> void:
 	summary.name = "Summary"
 	summary.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	summary.fixed_size = true
-	summary.pixel_size = 0.00045
-	summary.font_size = 34
-	summary.outline_size = 12
+	summary.pixel_size = 0.0004
+	summary.font_size = 30
+	summary.outline_size = 10
 	summary.no_depth_test = true
-	summary.position.y = radius * 2.0 + 1.5
-	summary.text = _summary_text(id, def)
+	summary.position.y = radius * 2.0 + 1.1
+	summary.text = _world_label(def)
 	node.add_child(summary)
 
 
@@ -371,7 +391,14 @@ func _build_void(node: Node3D) -> void:
 	node.add_child(dust)
 
 
-func _summary_text(id: int, def: Dictionary) -> String:
+## Подпись над миром на поле: только название. Вместимость, доход, ресурс, владелец
+## и отряды — в окошке при наведении ([PlanetTip]).
+func _world_label(def: Dictionary) -> String:
+	return tr("world." + String(def["id"]))
+
+
+## Полная сводка мира: для предпросмотра системы, которую ещё не выложили.
+func _summary_text(def: Dictionary) -> String:
 	var name := tr("world." + String(def["id"]))
 	var parts: Array[String] = ["▣%d" % int(def.get("capacity", 0))]
 	if int(def.get("materiel", 0)) > 0:
@@ -382,7 +409,11 @@ func _summary_text(id: int, def: Dictionary) -> String:
 
 
 func _world_color(world_id: String) -> Color:
-	# Цвет мира выводится из его идентификатора: у каждого мира свой оттенок.
+	return world_color(world_id)
+
+
+## Цвет мира выводится из его идентификатора: у каждого мира свой оттенок.
+static func world_color(world_id: String) -> Color:
 	var hue := float(hash(world_id) % 360) / 360.0
 	return Color.from_hsv(hue, 0.35, 0.55)
 
@@ -828,6 +859,161 @@ func clear_markers() -> void:
 	for marker: Dictionary in _markers.values():
 		(marker["node"] as Node3D).queue_free()
 	_markers.clear()
+	for node: Node3D in _cell_nodes:
+		if is_instance_valid(node):
+			node.queue_free()
+	_cell_nodes.clear()
+	_cells.clear()
+
+
+## Центр клетки поля (`x`, `y` как у систем в виде партии).
+static func cell_center(cell: Vector2i) -> Vector3:
+	return Vector3(float(cell.x) * PITCH, 0.0, float(cell.y) * PITCH)
+
+
+## Призрак системы в пустой клетке поля: туда можно положить систему. Щелчок по клетке
+## приходит как `{"type": "marker", "id": key}`.
+func add_cell_marker(key: String, cell: Vector2i, color: Color) -> void:
+	var node := MeshInstance3D.new()
+	node.name = "Cell_" + key.validate_node_name()
+	var box := BoxMesh.new()
+	box.size = Vector3(TILE - 0.6, 0.08, TILE - 0.6)
+	node.mesh = box
+	var material := _flat(Color(color, 0.16))
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	node.material_override = material
+	node.position = cell_center(cell) + Vector3(0, -0.05, 0)
+	add_child(node)
+	# Рамка: четыре тонких бруска по краям, чтобы клетку было видно на обзоре.
+	for side in 4:
+		var edge := MeshInstance3D.new()
+		var edge_box := BoxMesh.new()
+		edge_box.size = Vector3(TILE - 0.6, 0.12, 0.18) if side % 2 == 0 else Vector3(0.18, 0.12, TILE - 0.6)
+		edge.mesh = edge_box
+		edge.material_override = _flat(Color(color, 0.85))
+		var half := (TILE - 0.6) / 2.0
+		edge.position = [Vector3(0, 0.05, -half), Vector3(half, 0.05, 0), Vector3(0, 0.05, half),
+			Vector3(-half, 0.05, 0)][side]
+		node.add_child(edge)
+	_cells[key] = cell
+	_cell_nodes.append(node)
+	_glows.append(node)
+
+
+## Предпросмотр системы в клетке: как она ляжет при выбранных стороне и повороте.
+## `layout` — области по четвертям (`{"nw": AreaDef, ...}` из запроса ядра).
+func show_tile_preview(cell: Vector2i, layout: Dictionary) -> void:
+	clear_tile_preview()
+	_tile_preview = Node3D.new()
+	_tile_preview.name = "TilePreview"
+	_tile_preview.position = cell_center(cell)
+	add_child(_tile_preview)
+	for quadrant: String in QUADRANT_OFFSETS:
+		var def: Dictionary = layout.get(quadrant, {})
+		var offset: Vector2 = QUADRANT_OFFSETS[quadrant] * (TILE / 4.0)
+		var part := Node3D.new()
+		part.name = "Quadrant_" + quadrant
+		part.position = Vector3(offset.x, 0.0, offset.y)
+		_tile_preview.add_child(part)
+		var plate := MeshInstance3D.new()
+		var plate_mesh := BoxMesh.new()
+		plate_mesh.size = Vector3(TILE / 2 - 0.25, 0.1, TILE / 2 - 0.25)
+		plate.mesh = plate_mesh
+		var world: bool = def.get("kind", "") == "world"
+		var material := _flat(Color(0.35, 0.4, 0.55, 0.45) if world else Color(0.15, 0.2, 0.35, 0.3))
+		material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		plate.material_override = material
+		part.add_child(plate)
+		if not world:
+			_build_void(part)
+			continue
+		var radius := 0.7 + 0.2 * float(def.get("capacity", 1))
+		var sphere := MeshInstance3D.new()
+		var mesh := SphereMesh.new()
+		mesh.radius = radius
+		mesh.height = radius * 2.0
+		sphere.mesh = mesh
+		sphere.position.y = radius + 0.1
+		var world_material := StandardMaterial3D.new()
+		world_material.albedo_color = Color(_world_color(String(def["id"])), 0.8)
+		world_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		sphere.material_override = world_material
+		part.add_child(sphere)
+		var label := Label3D.new()
+		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		label.fixed_size = true
+		label.pixel_size = 0.0004
+		label.font_size = 32
+		label.outline_size = 10
+		label.no_depth_test = true
+		label.position.y = radius * 2.0 + 1.2
+		label.text = _summary_text(def)
+		part.add_child(label)
+
+
+func clear_tile_preview() -> void:
+	if _tile_preview != null and is_instance_valid(_tile_preview):
+		_tile_preview.queue_free()
+	_tile_preview = null
+
+
+## Короткие надписи над областями (например, сколько ещё помещается): область → текст.
+func set_badges(badges: Dictionary, color := HIGHLIGHT_COLOR) -> void:
+	clear_badges()
+	for area: int in badges:
+		if not _areas.has(area):
+			continue
+		var label := Label3D.new()
+		label.name = "Badge_%d" % area
+		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		label.fixed_size = true
+		label.pixel_size = 0.0005
+		label.font_size = 30
+		label.outline_size = 10
+		label.no_depth_test = true
+		label.modulate = color
+		label.text = String(badges[area])
+		label.position = area_center(area) + Vector3(TILE / 4.0 - 0.8, 0.6, TILE / 4.0 - 0.6)
+		add_child(label)
+		_badges[area] = label
+
+
+func clear_badges() -> void:
+	for label: Label3D in _badges.values():
+		if is_instance_valid(label):
+			label.queue_free()
+	_badges.clear()
+
+
+## Показать прямоугольник поля целиком, если он сейчас не весь в кадре: камера отъезжает
+## к его середине, не меняя поворота. Если всё видно, камера стоит.
+func frame_rect(rect: AABB) -> void:
+	var camera := rig.camera
+	if camera == null or not camera.is_inside_tree():
+		return
+	rig.extend_bounds(rect)
+	# Верхняя полоса и нижние панели закрывают края экрана: поле должно поместиться между ними.
+	var screen := get_viewport().get_visible_rect().grow_individual(-60.0, -70.0, -60.0, -230.0)
+	var corners := [rect.position, rect.position + Vector3(rect.size.x, 0, 0),
+		rect.position + Vector3(0, 0, rect.size.z), rect.end]
+	var visible_all := true
+	for corner: Vector3 in corners:
+		if camera.is_position_behind(corner) or not screen.has_point(camera.unproject_position(corner)):
+			visible_all = false
+			break
+	if not visible_all:
+		# Точка взгляда чуть южнее центра: поле поднимается над нижними панелями.
+		rig.focus(rect.get_center() + Vector3(0, 0, rect.size.z * 0.1), maxf(rig.distance_for(rect), 30.0))
+
+
+## Прямоугольник поля из клеток (систем и пустых клеток), в метрах карты.
+static func cells_rect(cells: Array) -> AABB:
+	var rect := AABB()
+	for index in cells.size():
+		var center := cell_center(cells[index])
+		var tile := AABB(center - Vector3(TILE / 2, 0, TILE / 2), Vector3(TILE, 0, TILE))
+		rect = tile if index == 0 else rect.merge(tile)
+	return rect
 
 
 ## Стрелки предпросмотра перемещения: пары `[откуда, куда]` в координатах карты.
@@ -885,6 +1071,21 @@ func float_text(point: Vector3, text: String, color: Color, duration := 1.4) -> 
 	tween.tween_property(label, "position:y", label.position.y + 2.0, duration)
 	tween.tween_property(label, "modulate:a", 0.0, duration).set_delay(duration * 0.4)
 	tween.chain().tween_callback(label.queue_free)
+
+
+## Если ни одна из точек не видна, навести камеру на все сразу.
+func reveal_points(points: Array) -> void:
+	var camera := rig.camera
+	if points.is_empty() or camera == null or not camera.is_inside_tree():
+		return
+	var screen := get_viewport().get_visible_rect().grow_individual(-60.0, -70.0, -60.0, -230.0)
+	var rect := AABB(points[0], Vector3.ZERO)
+	for point: Vector3 in points:
+		if not camera.is_position_behind(point) and screen.has_point(camera.unproject_position(point)):
+			return
+		rect = rect.expand(point)
+	rect = rect.grow(TILE / 4)
+	rig.focus(rect.get_center(), maxf(rig.distance_for(rect), rig.distance))
 
 
 ## Навести камеру на точку, только если её сейчас не видно: камера не прыгает зря.
@@ -987,9 +1188,10 @@ func _process(delta: float) -> void:
 		pulse[1] -= delta
 		if pulse[1] <= 0.0:
 			_pulses.erase(pulse)
-			var node := pulse[0] as MeshInstance3D
-			if not is_instance_valid(node):
+			# Поле перестраивается, пока игроки собирают его: узел мог уже исчезнуть.
+			if not is_instance_valid(pulse[0]):
 				continue
+			var node := pulse[0] as MeshInstance3D
 			if node.name == "OrderSpot":
 				(node.material_override as StandardMaterial3D).albedo_color = node.get_meta("color", SPOT_COLOR)
 			elif not _highlighted.has(node):
@@ -1058,6 +1260,14 @@ func target_at(point: Vector2) -> Dictionary:
 			best_distance = distance
 	if not best.is_empty():
 		return best
+	if not _cells.is_empty():
+		var ground: Variant = _ground_at(point)
+		if ground != null:
+			for key: String in _cells:
+				var center := cell_center(_cells[key])
+				var local: Vector3 = (ground as Vector3) - center
+				if absf(local.x) < TILE / 2 and absf(local.z) < TILE / 2:
+					return {"type": "marker", "id": key, "area": area}
 	for id: int in _units:
 		var node: Node3D = _units[id]
 		if not node.visible:
@@ -1085,6 +1295,13 @@ func target_at(point: Vector2) -> Dictionary:
 	if area >= 0:
 		return {"type": "area", "id": area, "area": area}
 	return {}
+
+
+## Точка плоскости поля под точкой экрана или `null`.
+func _ground_at(point: Vector2) -> Variant:
+	var camera := rig.camera
+	var plane := Plane(Vector3.UP, 0.0)
+	return plane.intersects_ray(camera.project_ray_origin(point), camera.project_ray_normal(point))
 
 
 func _area_at(point: Vector2) -> int:

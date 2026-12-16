@@ -1,24 +1,25 @@
-//! Подготовка партии по готовой раскладке.
+//! Сборка партии: запасы игроков, колоды и поле.
 //!
-//! Сейчас поле берётся из готовой раскладки (`content/setups.toml`), см. решение 7 в
-//! `docs/decisions.md`. Полная процедура подготовки по правилам появится на этапе M3: она
-//! станет шагом розыгрыша с решениями игроков и закончится тем же вызовом [`populate`],
-//! что и готовая раскладка.
+//! Поле строится одним из двух способов (`GameConfig::mode`, см. решение 7 в
+//! `docs/decisions.md`): готовая раскладка из `content/setups.toml` выставляется сразу
+//! ([`populate`]), а полная процедура подготовки идёт решениями игроков в шаге
+//! `flow::setup::SetupFrame` поверх корневого шага раунда.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use crate::board::Board;
 use crate::content::{Content, SetupDef};
 use crate::economy::{Assets, Materiel};
-use crate::engine::GameConfig;
 use crate::engine::frame::Frame;
+use crate::engine::{GameConfig, SetupMode};
 use crate::error::SetupError;
 use crate::event::{Event, EventKind, Visibility};
 use crate::flow::round::RoundFrame;
+use crate::flow::setup::SetupFrame;
 use crate::modifiers::Modifiers;
 use crate::orders::OrderStacks;
 use crate::pieces::Pieces;
-use crate::player::Seat;
+use crate::player::{MAX_PLAYERS, MIN_PLAYERS, Seat};
 use crate::rng::Rng;
 use crate::round::{Phase, RoundTrack};
 use crate::state::{GameState, ObjectiveToken, PlayerState};
@@ -29,26 +30,56 @@ pub(crate) fn build(
     config: &GameConfig,
     events: &mut Vec<Event>,
 ) -> Result<GameState, SetupError> {
-    let preset = content
-        .setup(&config.setup)
-        .ok_or_else(|| SetupError::UnknownSetup(config.setup.clone()))?;
+    let players = config.factions.len();
+    if !(MIN_PLAYERS..=MAX_PLAYERS).contains(&players) {
+        return Err(SetupError::PlayerCount(players));
+    }
     for faction in &config.factions {
         if content.faction(faction).is_none() {
             return Err(SetupError::UnknownFaction(faction.clone()));
         }
     }
-    let mut wanted = config.factions.clone();
-    let mut offered = preset.factions.clone();
-    wanted.sort();
-    offered.sort();
-    if wanted != offered {
-        return Err(SetupError::FactionsMismatch {
-            setup: preset.id.clone(),
-        });
-    }
+    let unique: BTreeSet<&String> = config.factions.iter().collect();
+    let preset = match config.mode {
+        SetupMode::Preset => {
+            let preset = if config.setup.is_empty() {
+                content
+                    .default_setup(players)
+                    .ok_or_else(|| SetupError::UnknownSetup(format!("{players} players")))?
+            } else {
+                content
+                    .setup(&config.setup)
+                    .ok_or_else(|| SetupError::UnknownSetup(config.setup.clone()))?
+            };
+            if unique.len() != players {
+                return Err(SetupError::FactionsMismatch {
+                    setup: preset.id.clone(),
+                });
+            }
+            // Раскладка подстраивается под набор фракций: недостающие фракции раскладки
+            // заменяются фракциями партии, см. `SetupDef::for_factions`.
+            let derived = preset
+                .for_factions(
+                    &config.factions,
+                    content.systems(),
+                    content.faction_catalog(),
+                )
+                .map_err(|_| SetupError::FactionsMismatch {
+                    setup: preset.id.clone(),
+                })?;
+            Some(derived)
+        }
+        SetupMode::Full => {
+            if unique.len() != players {
+                return Err(SetupError::FactionsMismatch {
+                    setup: "full".into(),
+                });
+            }
+            None
+        }
+    };
 
     let mut rng = Rng::from_seed(config.seed);
-    let players = config.factions.len();
     let first_player = match config.first_player {
         Some(seat) if seat.index() < players => seat,
         Some(seat) => return Err(SetupError::FirstPlayerNotSeated(seat)),
@@ -84,6 +115,10 @@ pub(crate) fn build(
                     .map(|card| card.id.clone())
                     .collect(),
                 combat_deck: content.combat_cards().deck_of(faction),
+                deck_cards: content.combat_cards().basic_of(faction),
+                order_upgrades: Vec::new(),
+                used_upgrades: Vec::new(),
+                scheme: None,
             }
         })
         .collect::<Vec<_>>();
@@ -100,7 +135,10 @@ pub(crate) fn build(
         players: players_state,
         round: RoundTrack::new(players, first_player),
         phase: Phase::Planning,
-        board: preset.board(content.systems()),
+        board: match &preset {
+            Some(preset) => preset.board(content.systems()),
+            None => Board::new(&[]),
+        },
         pieces: Pieces::default(),
         orders: OrderStacks::default(),
         objectives: Vec::new(),
@@ -119,7 +157,25 @@ pub(crate) fn build(
         finished: false,
         result: None,
     };
-    populate(content, preset, &mut state);
+    match &preset {
+        Some(preset) => populate(content, preset, &mut state),
+        None => {
+            // Первый игрок тасует нейтральные системы и раздаёт по две каждому; лишние
+            // в партии не участвуют.
+            let mut neutrals: Vec<String> = content
+                .systems()
+                .neutral_tiles()
+                .map(|tile| tile.id.clone())
+                .collect();
+            if neutrals.len() < 2 * players {
+                return Err(SetupError::NotEnoughSystems);
+            }
+            state.rng.shuffle(&mut neutrals);
+            let frame = SetupFrame::new(content, &state, &neutrals);
+            state.phase = Phase::Setup;
+            state.stack.push(Frame::Setup(frame));
+        }
+    }
     events.push(Event {
         visibility: Visibility::Public,
         kind: EventKind::GameStarted { first_player },

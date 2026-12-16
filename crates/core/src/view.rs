@@ -18,14 +18,15 @@ use serde::{Deserialize, Serialize};
 
 use crate::board::{AreaId, Board, Border, SystemId};
 use crate::combat::{
-    Combat, CombatCardId, CombatTokens, PlayedCard, ReinforcementToken, RetreatBlocked, Role,
-    TotalSources, Victory,
+    Combat, CombatCardId, CombatTokens, Icons, PlayedCard, ReinforcementToken, RetreatBlocked,
+    Role, TotalSources, Victory,
 };
-use crate::content::Content;
-use crate::decision::{DecisionKind, DecisionRequest, Pending};
+use crate::content::{Content, EventCardId, OrderUpgradeId};
+use crate::decision::{DecisionKind, DecisionRequest, Pending, UpgradeOffer};
 use crate::dice::Face;
 use crate::economy::Assets;
 use crate::modifiers::Modifier;
+use crate::ops::strategize::{self, Pricing};
 use crate::orbital::OrbitalStrike;
 use crate::orders::OrderKind;
 use crate::pieces::{Structure, Unit, UnitClass};
@@ -60,6 +61,25 @@ pub struct PlayerView {
     /// Своих миров сейчас.
     pub friendly_worlds: u8,
     pub eliminated: bool,
+    /// Виды карт в боевой колоде: базовые и купленные улучшения, по порядку покупки.
+    pub deck_cards: Vec<CombatCardId>,
+    /// Купленные улучшения приказов и применены ли они в этом раунде.
+    pub order_upgrades: Vec<OrderUpgradeView>,
+    /// Замысел в игре у игрока.
+    pub scheme: Option<EventCardId>,
+    /// Лавка боевых карт фракции: цена, уровень и причина, если купить сейчас нельзя
+    /// (по общим правилам стратегии, без учёта того, где лежит приказ).
+    pub combat_market: Vec<UpgradeOffer>,
+    /// Лавка улучшений приказов фракции.
+    pub order_market: Vec<UpgradeOffer>,
+}
+
+/// Купленное улучшение приказа.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OrderUpgradeView {
+    pub upgrade: OrderUpgradeId,
+    /// Уже применено в этом раунде.
+    pub used: bool,
 }
 
 /// Сколько копий карты в составе колоды.
@@ -146,6 +166,9 @@ pub struct CombatSideView {
     /// Карта этой стороны, лежащая лицом вниз, если смотрящий её подсмотрел способностью.
     pub seen_card: Option<CombatCardId>,
     pub played: Vec<PlayedCard>,
+    /// Значки чужой карты, взятые способностью до конца раунда исполнения; уже входят
+    /// в суммы и в `*_sources.cards`.
+    pub borrowed: Icons,
     pub offence: u8,
     pub defence: u8,
     pub morale: u8,
@@ -230,6 +253,7 @@ impl CombatView {
                     .then(|| side.face_down.clone())
                     .flatten(),
                 played: side.played.clone(),
+                borrowed: side.borrowed,
                 offence: side.total(Face::Offence),
                 defence: side.total(Face::Defence),
                 morale: crate::combat::morale(content, state, combat, role),
@@ -268,6 +292,8 @@ pub struct GameView {
     pub round: u8,
     pub phase: Phase,
     pub first_player: Seat,
+    /// Порядок хода в этом раунде: от первого игрока по часовой стрелке, без выбывших.
+    pub turn_order: Vec<Seat>,
     pub finished: bool,
     /// Итог партии, когда она окончена.
     pub result: Option<GameResult>,
@@ -292,6 +318,8 @@ pub struct GameView {
     pub orbital_strike: Option<OrbitalStrike>,
     /// Запрос решения к этому игроку, если он есть.
     pub decision: Option<DecisionRequest>,
+    /// Идущая подготовка партии по полной процедуре: руки игроков, предел поля, чей ход.
+    pub setup: Option<crate::flow::SetupView>,
 }
 
 impl GameView {
@@ -319,6 +347,34 @@ impl GameView {
                 combat_cards: combat_cards(state, player.seat),
                 friendly_worlds: crate::victory::friendly_worlds(state, player.seat),
                 eliminated: !state.round().is_active(player.seat),
+                deck_cards: player.deck_cards.clone(),
+                order_upgrades: player
+                    .order_upgrades
+                    .iter()
+                    .map(|upgrade| OrderUpgradeView {
+                        upgrade: upgrade.clone(),
+                        used: player.used_upgrades.contains(upgrade),
+                    })
+                    .collect(),
+                scheme: player.scheme.clone(),
+                combat_market: strategize::combat_market(
+                    content,
+                    state,
+                    player.seat,
+                    Pricing::default(),
+                )
+                .into_iter()
+                .map(|(offer, _)| offer)
+                .collect(),
+                order_market: strategize::order_market(
+                    content,
+                    state,
+                    player.seat,
+                    Pricing::default(),
+                )
+                .into_iter()
+                .map(|(offer, _)| offer)
+                .collect(),
             })
             .collect();
         let order_stacks = state
@@ -344,6 +400,7 @@ impl GameView {
             round: state.round().round(),
             phase: state.phase(),
             first_player: state.round().first_player(),
+            turn_order: state.turn_order(),
             finished: state.is_finished(),
             result: state.result().cloned(),
             board: state.board().clone(),
@@ -381,6 +438,10 @@ impl GameView {
                 .map(|combat| CombatView::new(content, state, combat, viewer)),
             orbital_strike: state.orbital_strike().cloned(),
             decision: pending.for_seat(viewer).cloned(),
+            setup: state.stack.iter().find_map(|frame| match frame {
+                crate::engine::frame::Frame::Setup(setup) => Some(setup.view(state, content)),
+                _ => None,
+            }),
         }
     }
 }

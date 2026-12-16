@@ -148,6 +148,7 @@ impl CombatFrame {
             round: 0,
             card_choice: None,
             outcome: None,
+            repeat_damage: false,
         };
         ctx.emit(EventKind::CombatStarted {
             area: setup.area,
@@ -178,6 +179,9 @@ impl CombatFrame {
                 faces: pool.dice().to_vec(),
             });
             current_mut(ctx.state).side_mut(role).dice = pool;
+            for face in modifiers::starting_dice(ctx.state, seat) {
+                effects::gain_die(ctx, seat, Some(face));
+            }
         }
         self.stage = Stage::StartWindow;
     }
@@ -322,6 +326,8 @@ impl CombatFrame {
         let combat = current_mut(ctx.state);
         combat.attacker.tokens = Default::default();
         combat.defender.tokens = Default::default();
+        combat.attacker.borrowed = Default::default();
+        combat.defender.borrowed = Default::default();
         let round = combat.round;
         ctx.state.modifiers.expire(Duration::ExecutionRound);
         ctx.state.triggers.expire(Duration::ExecutionRound);
@@ -498,7 +504,15 @@ impl Step for CombatFrame {
                     self.window(ctx, CombatWindow::DamageEnd, Stage::RoundEnd)
                 }
                 Stage::RoundEnd => {
-                    self.end_round(ctx);
+                    let combat = current_mut(ctx.state);
+                    if std::mem::take(&mut combat.repeat_damage) {
+                        // Повтор шага урона: окна и подсчёт идут заново, это отдельный урон.
+                        let round = combat.round;
+                        ctx.emit(EventKind::DamageStepRepeated { round });
+                        self.stage = Stage::DamageStartWindow;
+                    } else {
+                        self.end_round(ctx);
+                    }
                     None
                 }
                 Stage::DetermineWinner => {

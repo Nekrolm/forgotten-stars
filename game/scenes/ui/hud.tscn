@@ -1,10 +1,11 @@
-[gd_scene load_steps=10 format=3]
+[gd_scene load_steps=11 format=3]
 
 [ext_resource type="Script" path="res://scripts/ui/hud.gd" id="1_hud"]
 [ext_resource type="PackedScene" path="res://scenes/ui/decision_panel.tscn" id="2_panel"]
 [ext_resource type="PackedScene" path="res://scenes/ui/mode_bar.tscn" id="3_bar"]
 [ext_resource type="PackedScene" path="res://scenes/ui/combat_hud.tscn" id="4_combat"]
 [ext_resource type="Script" path="res://scripts/ui/faction_panel.gd" id="5_faction"]
+[ext_resource type="Script" path="res://scripts/ui/planet_tip.gd" id="6_tip"]
 
 [sub_resource type="LabelSettings" id="faction"]
 font_size = 20
@@ -74,11 +75,10 @@ layout_mode = 2
 theme_override_colors/font_color = Color(1, 0.86, 0.45, 1)
 auto_translate_mode = 2
 
-[node name="FirstLabel" type="Label" parent="Root/TopBar/Pad/Row"]
+[node name="Players" type="HBoxContainer" parent="Root/TopBar/Pad/Row"]
 unique_name_in_owner = true
 layout_mode = 2
-theme_override_colors/font_color = Color(0.7, 0.72, 0.78, 1)
-auto_translate_mode = 2
+theme_override_constants/separation = 2
 
 [node name="Spacer" type="Control" parent="Root/TopBar/Pad/Row"]
 layout_mode = 2
@@ -92,10 +92,6 @@ tooltip_text = "ui.waiting_bots"
 theme_override_colors/font_color = Color(0.7, 0.72, 0.78, 1)
 text = "• • •"
 
-[node name="Opponents" type="HBoxContainer" parent="Root/TopBar/Pad/Row"]
-unique_name_in_owner = true
-layout_mode = 2
-theme_override_constants/separation = 4
 
 [node name="SpeedTitle" type="Label" parent="Root/TopBar/Pad/Row"]
 layout_mode = 2
@@ -171,6 +167,10 @@ layout_mode = 2
 theme_override_constants/h_separation = 10
 theme_override_constants/v_separation = 2
 columns = 4
+
+[node name="SchemeSlot" type="HBoxContainer" parent="Root/PlayerPanel/Pad/Column"]
+unique_name_in_owner = true
+layout_mode = 2
 
 [node name="PanelButtons" type="HBoxContainer" parent="Root/PlayerPanel/Pad/Column"]
 layout_mode = 2
@@ -331,6 +331,15 @@ label_settings = SubResource("toast")
 horizontal_alignment = 1
 autowrap_mode = 3
 auto_translate_mode = 2
+
+[node name="PlanetTip" type="PanelContainer" parent="Root"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 0
+offset_right = 160.0
+offset_bottom = 60.0
+mouse_filter = 2
+script = ExtResource("6_tip")
 
 [node name="GameOver" type="PanelContainer" parent="Root"]
 unique_name_in_owner = true

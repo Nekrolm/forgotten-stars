@@ -207,9 +207,15 @@ func _on_target_hovered(target: Dictionary) -> void:
 	var text := ""
 	if current_mode != null and current_mode.is_ready():
 		text = current_mode.hover_text(target)
-	if text.is_empty():
+	# Окошко мира — над миром под мышью, кроме постановки боя: там важнее строй.
+	var area := int(target.get("area", -1))
+	var world := area >= 0 and map.is_world(area) and String(target.get("type", "")) in ["area", "unit"] \
+		and not stage.is_active()
+	# Сведения о мире уже в окошке: строка внизу повторяет только подсказку режима.
+	if text.is_empty() and not world:
 		text = MapTooltips.text(target, client.shown_view, client.names)
 	hud.show_info(text)
+	hud.show_planet(area if world else -1)
 
 
 ## Наведение на строку журнала: вспыхивает то, о чём строка (система, область, отряд).
@@ -273,12 +279,18 @@ func _on_menu() -> void:
 	get_tree().change_scene_to_file(Launch.MENU_SCENE)
 
 
-## Новая партия с теми же местами и новым зерном.
+## Новая партия с теми же местами, фракциями и видом поля и новым зерном.
 func _on_new_game() -> void:
-	var seats: Array = Launch.config.get("seats", [])
+	var settings: Dictionary = Launch.config.duplicate()
+	var seats: Array = settings.get("seats", [])
 	if seats.is_empty():
 		var human := client.human_seat()
+		var factions: Array = []
 		for player: Dictionary in client.view.get("players", []):
 			seats.append("human" if int(player["seat"]) == human else "random")
-	Launch.new_game({"seed": randi(), "seats": seats})
+			factions.append(player["faction"])
+		settings["seats"] = seats
+		settings["factions"] = factions
+	settings["seed"] = randi()
+	Launch.new_game(settings)
 	get_tree().reload_current_scene()

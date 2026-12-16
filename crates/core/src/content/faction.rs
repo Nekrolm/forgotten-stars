@@ -119,6 +119,12 @@ pub enum DominateAbility {
     /// Переместить один свой отряд заданного вида с мира активной системы на свой или
     /// ничей мир соседней системы.
     Relocate { unit: String },
+    /// Перенести один свой отряд с мира активной системы на любой свой мир поля. Шторма
+    /// это не касается: это не перемещение по полю.
+    Transfer,
+    /// Купить один наземный отряд по обычным правилам покупки (цена, уровень командования,
+    /// кузня, тайник) и поставить его на свой мир активной системы без фабрики.
+    FieldAssembly,
 }
 
 impl FactionDef {
@@ -245,6 +251,7 @@ fn validate_ability(faction: &FactionDef) -> Result<(), String> {
             Ok(())
         }
         Some(DominateAbility::Relocate { unit }) => ground(unit),
+        Some(DominateAbility::Transfer | DominateAbility::FieldAssembly) => Ok(()),
     }
 }
 

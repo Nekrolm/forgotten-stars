@@ -136,6 +136,9 @@ impl Step for RefreshFrame {
                     ctx.state.modifiers.expire(Duration::Round);
                     ctx.state.triggers.expire(Duration::Round);
                     ctx.state.moved_storms.clear();
+                    for player in &mut ctx.state.players {
+                        player.used_upgrades.clear();
+                    }
                     let round = ctx.state.round.round();
                     ctx.emit(EventKind::RoundEnded { round });
                     let end = ctx.state.round.end_round();

@@ -1,6 +1,6 @@
 //! Выбывание и победа по выбыванию.
 
-use crate::decision::Pending;
+use crate::decision::{Command, Pending};
 use crate::event::EventKind;
 use crate::orders::OrderKind;
 use crate::pieces::UnitClass;
@@ -33,7 +33,8 @@ fn a_player_without_friendly_worlds_is_eliminated_after_an_order() {
     strand_in_space(&mut scenario, WARDENS);
     let home = scenario.system("home-choir");
     // Стратегия Хора исполняется сразу; у Стражей на поле лежит свой приказ.
-    let events = scenario.reveal(CHOIR, home, OrderKind::Strategize);
+    let mut events = scenario.reveal(CHOIR, home, OrderKind::Strategize);
+    events.extend(scenario.play(CHOIR, Command::Done));
     assert!(kinds(&events).contains(&EventKind::PlayerEliminated { seat: WARDENS }));
     assert_eq!(scenario.pending(), Pending::GameOver);
     let result = scenario.game.result().unwrap();
@@ -80,7 +81,8 @@ fn when_everyone_loses_all_worlds_the_tie_breakers_decide() {
     let void = scenario.area("home-choir", crate::system::Quadrant::Ne);
     scenario.unit(CHOIR, "herald_corvette", void);
     let home = scenario.system("home-wardens");
-    let events = scenario.reveal(WARDENS, home, OrderKind::Strategize);
+    let mut events = scenario.reveal(WARDENS, home, OrderKind::Strategize);
+    events.extend(scenario.play(WARDENS, Command::Done));
     assert!(
         !kinds(&events)
             .iter()

@@ -5,7 +5,8 @@ use serde::{Deserialize, Serialize};
 use super::advance::AdvanceFrame;
 use super::deploy::DeployFrame;
 use super::dominate::DominateFrame;
-use super::strategize;
+use super::strategize::{self, ShopFrame};
+use crate::abilities::{UpgradePlace, upgrades};
 use crate::board::SystemId;
 use crate::combat;
 use crate::content::Content;
@@ -24,11 +25,17 @@ use crate::victory;
 enum Stage {
     /// Исполнить приказ или положить жетон на колоду событий.
     Decide,
+    /// Приказ исполняется: улучшения, которые срабатывают при раскрытии.
+    Prepare,
     Execute,
     /// Приказ исполнен: разыграть бои, отложенные до конца действия.
     DeferredCombats,
     /// Приказ исполнен: вернуть жетон и снять модификаторы на время приказа.
     Executed,
+    /// Улучшения, которые срабатывают после приказа.
+    AfterOrder,
+    /// Проверка вместимости.
+    Capacity,
     /// Проверка вместимости завершена.
     CapacityChecked,
     Finished,
@@ -60,7 +67,11 @@ impl OrderFrame {
     pub(crate) fn held_token(&self) -> Option<(Seat, OrderKind)> {
         matches!(
             self.stage,
-            Stage::Decide | Stage::Execute | Stage::DeferredCombats | Stage::Executed
+            Stage::Decide
+                | Stage::Prepare
+                | Stage::Execute
+                | Stage::DeferredCombats
+                | Stage::Executed
         )
         .then_some((self.seat, self.kind))
     }
@@ -76,7 +87,14 @@ impl Step for OrderFrame {
                     if self.kind.may_be_deferred() {
                         return Flow::Await;
                     }
+                    self.stage = Stage::Prepare;
+                }
+                Stage::Prepare => {
                     self.stage = Stage::Execute;
+                    let place = UpgradePlace::Execute;
+                    if let Some(frame) = upgrades::offer(ctx, seat, system, place) {
+                        return Flow::Push(frame);
+                    }
                 }
                 Stage::Execute => {
                     // Следующая стадия выставляется до того, как дочерний шаг ляжет в стек:
@@ -94,8 +112,10 @@ impl Step for OrderFrame {
                             return Flow::Push(Frame::Advance(AdvanceFrame::new(seat, system)));
                         }
                         OrderKind::Strategize => {
-                            if let Some(frame) = strategize::purchase_frame(ctx, seat, system) {
-                                return Flow::Push(frame);
+                            if strategize::may_purchase_upgrades(ctx.state, seat, system) {
+                                return Flow::Push(Frame::Shop(ShopFrame::strategize(
+                                    seat, system,
+                                )));
                             }
                         }
                     }
@@ -121,6 +141,16 @@ impl Step for OrderFrame {
                     });
                     ctx.state.modifiers.expire(Duration::Order);
                     ctx.state.triggers.expire(Duration::Order);
+                    self.stage = Stage::AfterOrder;
+                }
+                Stage::AfterOrder => {
+                    self.stage = Stage::Capacity;
+                    let place = UpgradePlace::AfterOrder;
+                    if let Some(frame) = upgrades::offer(ctx, seat, system, place) {
+                        return Flow::Push(frame);
+                    }
+                }
+                Stage::Capacity => {
                     self.stage = Stage::CapacityChecked;
                     return Flow::Push(Frame::Capacity(CapacityFrame::after_order()));
                 }
@@ -152,7 +182,7 @@ impl Step for OrderFrame {
 
     fn answer(&mut self, ctx: &mut Ctx<'_>, seat: Seat, command: Command) {
         match command {
-            Command::Execute => self.stage = Stage::Execute,
+            Command::Execute => self.stage = Stage::Prepare,
             Command::Defer => {
                 // Отложенный приказ не исполняется, и улучшения приказов не применяются.
                 ctx.state.player_mut(seat).event_deck_orders.push(self.kind);

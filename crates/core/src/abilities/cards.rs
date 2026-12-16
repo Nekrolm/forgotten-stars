@@ -26,7 +26,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::board::AreaId;
 use crate::combat::{
-    Combat, CombatCardId, Combatant, RetreatFrame, Role, fighters, meets_requisite,
+    Combat, CombatCardId, CombatSetup, Combatant, PlayedCard, RetreatFrame, Role, fighters,
+    meets_requisite,
 };
 use crate::content::{
     CardDuration, CardEffect, CardTrigger, CombatCardDef, Condition, Content, Payment, PlaceAt,
@@ -37,7 +38,7 @@ use crate::dice::Face;
 use crate::effects;
 use crate::engine::frame::{Ctx, Flow, Frame, FrameResult, Step, faction_of};
 use crate::event::{EventKind, PlacementSource};
-use crate::modifiers::{self, Duration, Source};
+use crate::modifiers::{self, Duration, Modifier, Rule, Source};
 use crate::pieces::{AreaStatus, UnitClass};
 use crate::player::Seat;
 use crate::state::GameState;
@@ -78,6 +79,9 @@ pub(crate) struct CardFrame {
     work: VecDeque<Work>,
     /// Отступление по способности: ляжет поверх этого шага при следующем запуске.
     retreat: Option<RetreatFrame>,
+    /// Грань жетона, полученного противником: только у реакции на получение жетона.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    gained: Option<Face>,
 }
 
 impl CardFrame {
@@ -103,6 +107,23 @@ impl CardFrame {
             reaction: false,
             work,
             retreat: None,
+            gained: None,
+        }
+    }
+
+    /// Реакция на получение противником боевого жетона: разыграть `effect`, зная грань.
+    pub fn token_reaction(owner: Seat, card: CombatCardId, effect: CardEffect, face: Face) -> Self {
+        Self {
+            owner,
+            card,
+            subject: None,
+            reaction: true,
+            work: VecDeque::from([Work::Effect(Task {
+                actor: owner,
+                effect,
+            })]),
+            retreat: None,
+            gained: Some(face),
         }
     }
 
@@ -123,6 +144,7 @@ impl CardFrame {
                 effect,
             })]),
             retreat: None,
+            gained: None,
         }
     }
 
@@ -217,15 +239,16 @@ impl CardFrame {
                     None => vec![next],
                 };
             }
-            CardEffect::ConvertDice { to, up_to } => {
-                if let Some(Command::ConvertDie { from }) = command {
-                    effects::convert_die(ctx, actor, from, to);
+            CardEffect::ConvertDice { to, up_to, from } => {
+                if let Some(Command::ConvertDie { from: face }) = command {
+                    effects::convert_die(ctx, actor, face, to);
                     if up_to > 1 {
                         return vec![Task {
                             actor,
                             effect: CardEffect::ConvertDice {
                                 to,
                                 up_to: up_to - 1,
+                                from,
                             },
                         }];
                     }
@@ -236,12 +259,139 @@ impl CardFrame {
                 face,
                 count,
             } => {
-                let seat = match target {
-                    Target::Own => actor,
-                    Target::Opponent => opponent,
-                };
-                effects::reroll_dice(ctx, seat, face, count);
+                for seat in seats(target, actor, opponent) {
+                    effects::reroll_dice(ctx, seat, face, count);
+                }
             }
+            CardEffect::RerollAllDice { target } => {
+                for seat in seats(target, actor, opponent) {
+                    effects::reroll_all(ctx, seat);
+                }
+            }
+            CardEffect::RerollPerUnit { face, ref units } => {
+                let count = standing_of_kinds(ctx.content, ctx.state, actor, units);
+                effects::reroll_dice(ctx, opponent, face, count);
+            }
+            CardEffect::RerollOpponentDie => {
+                if let Some(Command::RerollDie { face }) = command {
+                    effects::reroll_dice(ctx, opponent, face, 1);
+                }
+            }
+            CardEffect::OpponentLosesDie => {
+                if let Some(Command::LoseDie { face }) = command {
+                    effects::lose_dice(ctx, opponent, face, 1, false);
+                }
+            }
+            CardEffect::DrawCards { count } => draw_cards(ctx, actor, role, count),
+            CardEffect::PlayForIcons => {
+                if let Some(Command::DiscardCard { card }) = command {
+                    play_for_icons(ctx, actor, role, &card);
+                }
+            }
+            CardEffect::OpponentDiscardsRandom => discard_random(ctx, opponent, role.opponent()),
+            CardEffect::DiscardOpponentPlayed => {
+                if let Some(Command::DiscardCard { card }) = command {
+                    effects::discard_played(ctx, opponent, &card);
+                }
+            }
+            CardEffect::BorrowOpponentIcons => borrow_icons(ctx, actor, role, opponent),
+            CardEffect::ForbidOpponentTokens { token } => {
+                ctx.state.modifiers.add(Modifier {
+                    owner: opponent,
+                    source: Source::Card(self.card.0.clone()),
+                    duration: Duration::ExecutionRound,
+                    effect: modifiers::Effect::Forbid(Rule::GainCombatTokensOf {
+                        face: token.face(),
+                    }),
+                });
+            }
+            CardEffect::MirrorToken => {
+                if let Some(face) = self.gained {
+                    effects::mirror_combat_token(ctx, actor, face);
+                }
+            }
+            CardEffect::PlaceReinforcement => {
+                let combat = ctx.state.combat.as_mut().expect("checked above");
+                combat.side_mut(role).add_reinforcement();
+                ctx.emit(EventKind::ReinforcementPlaced { seat: actor, area });
+            }
+            CardEffect::RoutOwnUnit { ref then } => {
+                if let Some(Command::RoutUnit { target }) = command {
+                    effects::rout(ctx, actor, area, target);
+                    return vec![then_task(then, actor)];
+                }
+            }
+            CardEffect::PreventDamage { until } => {
+                for seat in [actor, opponent] {
+                    ctx.state.modifiers.add(Modifier {
+                        owner: seat,
+                        source: Source::Card(self.card.0.clone()),
+                        duration: duration(until),
+                        effect: modifiers::Effect::Forbid(Rule::SufferDamage),
+                    });
+                }
+            }
+            CardEffect::MoveOut {
+                max_level,
+                any_number,
+                enemy_allowed,
+                ..
+            } => {
+                if let Some(Command::MoveUnit { unit, to }) = command {
+                    effects::move_unit(ctx, unit, to);
+                    let owners = ctx.state.pieces().owners(to);
+                    let queued = ctx.state.deferred_combats.iter().any(|c| c.area == to);
+                    if owners.len() > 1 && !queued {
+                        ctx.emit(EventKind::AreaContested {
+                            area: to,
+                            by_advance: false,
+                        });
+                        if let Some(setup) = CombatSetup::by_effect(ctx.state, to, actor) {
+                            crate::combat::defer(ctx.state, setup);
+                        }
+                    }
+                    if any_number {
+                        return vec![Task {
+                            actor,
+                            effect: CardEffect::MoveOut {
+                                max_level,
+                                any_number,
+                                enemy_allowed,
+                                chosen: Some(to),
+                            },
+                        }];
+                    }
+                }
+            }
+            CardEffect::OpponentMayRetreat => {
+                if let Some(Command::RetreatUnit { unit }) = command {
+                    let combat = ctx.state.combat().expect("checked above");
+                    self.retreat = Some(RetreatFrame::new(
+                        opponent,
+                        role.opponent(),
+                        area,
+                        vec![unit],
+                        combat.origin_areas(),
+                    ));
+                }
+            }
+            CardEffect::DestroyUnlessLevelDice => {
+                if let Some(Command::TargetEnemy { target }) = command {
+                    let dice = combatant_level(ctx.content, ctx.state, opponent, target);
+                    return vec![Task {
+                        actor,
+                        effect: CardEffect::Ransom { target, dice },
+                    }];
+                }
+            }
+            CardEffect::Ransom { target, .. } => match command {
+                Some(Command::PayDice { dice }) => {
+                    for face in dice {
+                        effects::lose_dice(ctx, opponent, face, 1, true);
+                    }
+                }
+                _ => effects::destroy_combatant(ctx, opponent, area, target),
+            },
             CardEffect::Rally => {
                 if let Some(Command::RallyUnit { target }) = command {
                     effects::rally(ctx, actor, area, target);
@@ -331,10 +481,125 @@ impl CardFrame {
                         effects::rout(ctx, opponent, area, target);
                         return rewarded;
                     }
+                    Some(Command::DestroyOwn { target })
+                        if pay.iter().any(|p| matches!(p, Payment::DestroyUnit { .. })) =>
+                    {
+                        effects::destroy_combatant(ctx, opponent, area, target);
+                        return rewarded;
+                    }
+                    Some(Command::AllowDiscard) => {
+                        let mut follow = vec![Task {
+                            actor,
+                            effect: CardEffect::DiscardOpponentPlayed,
+                        }];
+                        follow.extend(rewarded);
+                        return follow;
+                    }
                     None | Some(Command::Done) => return vec![then_task(otherwise, actor)],
                     Some(command) => {
                         return self.resolve(ctx, then_task(otherwise, actor), Some(command));
                     }
+                }
+            }
+            CardEffect::ForEachDie { face, ref each } => {
+                let count = combat.side(role).dice.count(face);
+                return (0..count).map(|_| then_task(each, actor)).collect();
+            }
+            CardEffect::SpendAnyDice {
+                face,
+                up_to,
+                ref each,
+            } => {
+                if let Some(Command::SpendDie { .. }) = command {
+                    effects::lose_dice(ctx, actor, face, 1, true);
+                    let mut follow = vec![then_task(each, actor)];
+                    let left = up_to.map(|n| n.saturating_sub(1));
+                    if left != Some(0) {
+                        follow.push(Task {
+                            actor,
+                            effect: CardEffect::SpendAnyDice {
+                                face,
+                                up_to: left,
+                                each: each.clone(),
+                            },
+                        });
+                    }
+                    return follow;
+                }
+            }
+            CardEffect::RallyAll => {
+                let routed: Vec<Combatant> = fighters(ctx.content, ctx.state, combat, actor)
+                    .into_iter()
+                    .filter(|fighter| fighter.routed)
+                    .map(|fighter| fighter.combatant)
+                    .collect();
+                for target in routed {
+                    effects::rally(ctx, actor, area, target);
+                }
+            }
+            CardEffect::PreventRout { until } => {
+                ctx.state.modifiers.add(Modifier {
+                    owner: actor,
+                    source: Source::Card(self.card.0.clone()),
+                    duration: duration(until),
+                    effect: modifiers::Effect::Forbid(Rule::BecomeRouted),
+                });
+            }
+            CardEffect::RepeatDamageStep => {
+                ctx.state
+                    .combat
+                    .as_mut()
+                    .expect("checked above")
+                    .repeat_damage = true;
+            }
+            CardEffect::BringUnit { .. } => {
+                if let Some(Command::MoveUnit { unit, to }) = command {
+                    effects::move_unit(ctx, unit, to);
+                }
+            }
+            CardEffect::OpponentDiscardsPlayed => {
+                if let Some(Command::DiscardCard { card }) = command {
+                    effects::discard_played(ctx, opponent, &card);
+                }
+            }
+            CardEffect::DestroyOwnUnit { ref then, .. } => {
+                if let Some(Command::DestroyOwn { target }) = command {
+                    effects::destroy_combatant(ctx, actor, area, target);
+                    return vec![then_task(then, actor)];
+                }
+            }
+            CardEffect::DestroyOpponentUnit { .. } => {
+                if let Some(Command::TargetEnemy { target }) = command {
+                    effects::destroy_combatant(ctx, opponent, area, target);
+                }
+            }
+            CardEffect::OpponentDestroysUnit { .. } => {
+                if let Some(Command::DestroyOwn { target }) = command {
+                    effects::destroy_combatant(ctx, opponent, area, target);
+                }
+            }
+            CardEffect::RoutOpponentUnits { max_level } => {
+                let targets: Vec<Combatant> = fighters(ctx.content, ctx.state, combat, opponent)
+                    .into_iter()
+                    .filter(|fighter| {
+                        max_level.is_none_or(|max| {
+                            fighter_level(ctx.content, ctx.state, opponent, fighter) <= max
+                        })
+                    })
+                    .map(|fighter| fighter.combatant)
+                    .collect();
+                for target in targets {
+                    effects::rout(ctx, opponent, area, target);
+                }
+            }
+            CardEffect::RoutOpponentUnit => {
+                if let Some(Command::TargetEnemy { target }) = command {
+                    effects::rout(ctx, opponent, area, target);
+                }
+            }
+            CardEffect::ReplaceUnit { .. } => {
+                if let Some(Command::ReplaceUnit { unit, with }) = command {
+                    effects::replace_unit(ctx, actor, unit, &with);
                 }
             }
         }
@@ -349,6 +614,137 @@ fn then_task(effect: &CardEffect, actor: Seat) -> Task {
     }
 }
 
+/// Чьи кубики затрагивает эффект: сначала разыгрывающий, затем противник.
+fn seats(target: Target, actor: Seat, opponent: Seat) -> Vec<Seat> {
+    match target {
+        Target::Own => vec![actor],
+        Target::Opponent => vec![opponent],
+        Target::Both => vec![actor, opponent],
+    }
+}
+
+/// Взять карты с верха своей боевой колоды в руку.
+fn draw_cards(ctx: &mut Ctx<'_>, seat: Seat, role: Role, count: u8) {
+    let deck = &mut ctx.state.player_mut(seat).combat_deck;
+    let at = deck.len().saturating_sub(usize::from(count));
+    let mut cards = deck.split_off(at);
+    // Верх колоды — её конец.
+    cards.reverse();
+    if cards.is_empty() {
+        return;
+    }
+    let combat = ctx
+        .state
+        .combat
+        .as_mut()
+        .expect("drawing happens in combat");
+    combat.side_mut(role).hand.extend(cards.iter().cloned());
+    ctx.emit(EventKind::CombatCardsDrawn {
+        seat,
+        count: u8::try_from(cards.len()).expect("few cards"),
+    });
+    ctx.emit_private(seat, EventKind::OwnCombatCardsDrawn { cards });
+}
+
+/// Выложить карту с руки на стол ради значков.
+fn play_for_icons(ctx: &mut Ctx<'_>, seat: Seat, role: Role, card: &CombatCardId) {
+    let icons = ctx.content.combat_card(card).icons;
+    let combat = ctx.state.combat.as_mut().expect("played in combat");
+    let side = combat.side_mut(role);
+    let Some(index) = side.hand.iter().position(|c| c == card) else {
+        return;
+    };
+    let card = side.hand.remove(index);
+    side.played.push(PlayedCard {
+        card: card.clone(),
+        icons,
+        abilities: false,
+    });
+    ctx.emit(EventKind::CombatCardPlayedForIcons { seat, card });
+}
+
+/// Сбросить случайную карту с руки игрока: она замешивается в его боевую колоду.
+fn discard_random(ctx: &mut Ctx<'_>, seat: Seat, role: Role) {
+    let size = ctx
+        .state
+        .combat()
+        .map_or(0, |combat| combat.side(role).hand.len());
+    if size == 0 {
+        return;
+    }
+    let index = ctx.state.rng.below(u32::try_from(size).expect("few cards"));
+    let combat = ctx.state.combat.as_mut().expect("checked above");
+    let card = combat
+        .side_mut(role)
+        .hand
+        .remove(usize::try_from(index).expect("small index"));
+    let mut deck = std::mem::take(&mut ctx.state.player_mut(seat).combat_deck);
+    deck.push(card.clone());
+    ctx.state.rng.shuffle(&mut deck);
+    ctx.state.player_mut(seat).combat_deck = deck;
+    ctx.emit(EventKind::CombatCardDiscarded { seat, card });
+}
+
+/// Противник сбрасывает верхнюю карту своей колоды, её значки достаются разыгрывающему
+/// до конца раунда исполнения. Сброшенная карта замешивается обратно в колоду.
+fn borrow_icons(ctx: &mut Ctx<'_>, actor: Seat, role: Role, opponent: Seat) {
+    let mut deck = std::mem::take(&mut ctx.state.player_mut(opponent).combat_deck);
+    let Some(card) = deck.pop() else {
+        ctx.state.player_mut(opponent).combat_deck = deck;
+        return;
+    };
+    let icons = ctx.content.combat_card(&card).icons;
+    deck.push(card.clone());
+    ctx.state.rng.shuffle(&mut deck);
+    ctx.state.player_mut(opponent).combat_deck = deck;
+    let combat = ctx
+        .state
+        .combat
+        .as_mut()
+        .expect("borrowing happens in combat");
+    let borrowed = &mut combat.side_mut(role).borrowed;
+    borrowed.offence = borrowed.offence.saturating_add(icons.offence);
+    borrowed.defence = borrowed.defence.saturating_add(icons.defence);
+    borrowed.morale = borrowed.morale.saturating_add(icons.morale);
+    ctx.emit(EventKind::CombatIconsBorrowed {
+        seat: opponent,
+        card,
+        to: actor,
+    });
+}
+
+/// Уровень командования участника боя по его идентификатору: у жетона подкрепления нулевой.
+fn combatant_level(content: &Content, state: &GameState, seat: Seat, target: Combatant) -> u8 {
+    match target {
+        Combatant::Unit { unit } => state
+            .pieces()
+            .unit(unit)
+            .and_then(|u| faction_of(content, state, seat).unit(&u.kind))
+            .map_or(0, |def| def.level),
+        _ => 0,
+    }
+}
+
+/// Наборы из `count` кубиков, которые игрок может потратить: по граням, без повторов.
+fn dice_sets(dice: &crate::dice::DicePool, count: u8) -> Vec<Vec<Face>> {
+    let have = |face| u8::try_from(dice.count(face)).unwrap_or(u8::MAX);
+    let mut sets = Vec::new();
+    for offence in 0..=count.min(have(Face::Offence)) {
+        for defence in 0..=(count - offence).min(have(Face::Defence)) {
+            let morale = count - offence - defence;
+            if morale > have(Face::Morale) {
+                continue;
+            }
+            let mut set = Vec::new();
+            set.extend(std::iter::repeat_n(Face::Offence, usize::from(offence)));
+            set.extend(std::iter::repeat_n(Face::Defence, usize::from(defence)));
+            set.extend(std::iter::repeat_n(Face::Morale, usize::from(morale)));
+            sets.push(set);
+        }
+    }
+    sets
+}
+
 fn duration(until: CardDuration) -> Duration {
     match until {
         CardDuration::ExecutionRound => Duration::ExecutionRound,
@@ -359,6 +755,9 @@ fn duration(until: CardDuration) -> Duration {
 fn trigger_event(on: CardTrigger) -> TriggerEvent {
     match on {
         CardTrigger::OpponentUnitRouted => TriggerEvent::UnitRouted {
+            whose: Whose::Opponent,
+        },
+        CardTrigger::OpponentGainsToken => TriggerEvent::CombatTokenGained {
             whose: Whose::Opponent,
         },
     }
@@ -421,6 +820,15 @@ impl<'a> Scope<'a> {
                 fighters(self.content, self.state, self.combat, self.opponent)
                     .iter()
                     .any(|fighter| fighter.routed)
+            }
+            Condition::MoreStandingUnits => {
+                let standing = |seat| {
+                    fighters(self.content, self.state, self.combat, seat)
+                        .iter()
+                        .filter(|fighter| !fighter.routed)
+                        .count()
+                };
+                standing(self.actor) > standing(self.opponent)
             }
         }
     }
@@ -503,11 +911,13 @@ impl<'a> Scope<'a> {
         };
         match effect {
             CardEffect::GainDice { .. } => auto_if(!own.dice.is_full()),
-            CardEffect::GainTokens { .. } => {
-                auto_if(modifiers::can_gain_combat_tokens(self.state, self.actor))
-            }
-            CardEffect::GainTokensPerUnit { units, .. } => auto_if(
-                modifiers::can_gain_combat_tokens(self.state, self.actor)
+            CardEffect::GainTokens { token, .. } => auto_if(modifiers::can_gain_combat_token(
+                self.state,
+                self.actor,
+                token.face(),
+            )),
+            CardEffect::GainTokensPerUnit { units, token } => auto_if(
+                modifiers::can_gain_combat_token(self.state, self.actor, token.face())
                     && standing_of_kinds(self.content, self.state, self.actor, units) > 0,
             ),
             CardEffect::LoseDice { face, .. } => auto_if(theirs.dice.count(*face) > 0),
@@ -524,9 +934,10 @@ impl<'a> Scope<'a> {
                     _ => Plan::Auto,
                 }
             }
-            CardEffect::ConvertDice { to, .. } => {
+            CardEffect::ConvertDice { to, from: only, .. } => {
                 let mut options: Vec<Command> = [Face::Offence, Face::Defence, Face::Morale]
                     .into_iter()
+                    .filter(|from| only.is_none_or(|only| only == *from))
                     .filter(|from| from != to && own.dice.count(*from) > 0)
                     .map(|from| Command::ConvertDie { from })
                     .collect();
@@ -536,12 +947,101 @@ impl<'a> Scope<'a> {
                 options.push(Command::Done);
                 ask(self.actor, options)
             }
-            CardEffect::RerollDice { target, face, .. } => {
-                let side = match target {
-                    Target::Own => own,
-                    Target::Opponent => theirs,
-                };
-                auto_if(side.dice.count(*face) > 0)
+            CardEffect::RerollDice { target, face, .. } => auto_if(
+                seats(*target, self.actor, self.opponent)
+                    .into_iter()
+                    .any(|seat| self.dice(seat, *face) > 0),
+            ),
+            CardEffect::RerollAllDice { target } => auto_if(
+                seats(*target, self.actor, self.opponent)
+                    .into_iter()
+                    .any(|seat| !self.side_of(seat).dice.dice().is_empty()),
+            ),
+            CardEffect::RerollPerUnit { face, units } => auto_if(
+                theirs.dice.count(*face) > 0
+                    && standing_of_kinds(self.content, self.state, self.actor, units) > 0,
+            ),
+            CardEffect::RerollOpponentDie => ask(
+                self.actor,
+                faces_of(&theirs.dice)
+                    .map(|face| Command::RerollDie { face })
+                    .collect(),
+            ),
+            CardEffect::OpponentLosesDie => ask(
+                self.opponent,
+                faces_of(&theirs.dice)
+                    .map(|face| Command::LoseDie { face })
+                    .collect(),
+            ),
+            CardEffect::DrawCards { .. } => {
+                auto_if(!self.state.player(self.actor).combat_deck.is_empty())
+            }
+            CardEffect::PlayForIcons => ask(self.actor, distinct_cards(own.hand.iter())),
+            CardEffect::OpponentDiscardsRandom => auto_if(!theirs.hand.is_empty()),
+            CardEffect::DiscardOpponentPlayed => ask(
+                self.actor,
+                distinct_cards(theirs.played.iter().map(|played| &played.card)),
+            ),
+            CardEffect::BorrowOpponentIcons => {
+                auto_if(!self.state.player(self.opponent).combat_deck.is_empty())
+            }
+            CardEffect::ForbidOpponentTokens { .. }
+            | CardEffect::MirrorToken
+            | CardEffect::PlaceReinforcement
+            | CardEffect::PreventDamage { .. } => Plan::Auto,
+            CardEffect::RoutOwnUnit { then } => {
+                if self.plan(then, subject) == Plan::Skip {
+                    return Plan::Skip;
+                }
+                ask(self.actor, self.routable(self.actor))
+            }
+            CardEffect::MoveOut {
+                max_level,
+                enemy_allowed,
+                chosen,
+                any_number,
+            } => {
+                let mut options = self.move_out_options(*max_level, *enemy_allowed, *chosen);
+                if *any_number && chosen.is_some() && !options.is_empty() {
+                    options.push(Command::Done);
+                }
+                ask(self.actor, options)
+            }
+            CardEffect::OpponentMayRetreat => {
+                let mut options = self.retreat_options(self.opponent);
+                if options.is_empty() {
+                    return Plan::Skip;
+                }
+                options.push(Command::Done);
+                ask(self.opponent, options)
+            }
+            CardEffect::DestroyUnlessLevelDice => {
+                let options = self.fighter_options(
+                    self.opponent,
+                    |f| {
+                        matches!(f.combatant, Combatant::Unit { .. })
+                            && fighter_level(self.content, self.state, self.opponent, f) > 0
+                    },
+                    |target| Command::TargetEnemy { target },
+                );
+                ask(self.actor, options)
+            }
+            CardEffect::Ransom { target, dice } => {
+                let present = fighters(self.content, self.state, self.combat, self.opponent)
+                    .iter()
+                    .any(|f| f.combatant == *target);
+                if !present {
+                    return Plan::Skip;
+                }
+                let mut options: Vec<Command> = dice_sets(&theirs.dice, *dice)
+                    .into_iter()
+                    .map(|dice| Command::PayDice { dice })
+                    .collect();
+                if options.is_empty() {
+                    return Plan::Auto;
+                }
+                options.push(Command::Done);
+                ask(self.opponent, options)
             }
             CardEffect::Rally => ask(
                 self.actor,
@@ -620,6 +1120,14 @@ impl<'a> Scope<'a> {
                             }
                         }
                         Payment::RoutUnit => options.extend(self.routable(self.opponent)),
+                        Payment::DestroyUnit { routed } => {
+                            options.extend(self.destroyable(self.opponent, *routed));
+                        }
+                        Payment::AllowDiscard => {
+                            if !theirs.played.is_empty() {
+                                options.push(Command::AllowDiscard);
+                            }
+                        }
                     }
                 }
                 let other = self.plan(otherwise, subject);
@@ -644,7 +1152,276 @@ impl<'a> Scope<'a> {
                 }
                 ask(self.opponent, options)
             }
+            CardEffect::ForEachDie { face, .. } => auto_if(own.dice.count(*face) > 0),
+            CardEffect::SpendAnyDice { face, each, .. } => {
+                // Трата освобождает место под новые кубики, поэтому при полном наборе
+                // продолжение считается возможным.
+                let viable = own.dice.is_full() || self.plan(each, subject) != Plan::Skip;
+                if own.dice.count(*face) == 0 || !viable {
+                    return Plan::Skip;
+                }
+                ask(
+                    self.actor,
+                    vec![Command::SpendDie { face: *face }, Command::Done],
+                )
+            }
+            CardEffect::RallyAll => auto_if(
+                fighters(self.content, self.state, self.combat, self.actor)
+                    .iter()
+                    .any(|f| f.routed),
+            ),
+            CardEffect::PreventRout { .. } => Plan::Auto,
+            CardEffect::RepeatDamageStep => auto_if(!self.combat.repeat_damage),
+            CardEffect::BringUnit {
+                units,
+                level_up_to_count_of,
+            } => ask(
+                self.actor,
+                self.bring_options(units, level_up_to_count_of.as_deref()),
+            ),
+            CardEffect::OpponentDiscardsPlayed => {
+                let mut cards: Vec<CombatCardId> =
+                    theirs.played.iter().map(|p| p.card.clone()).collect();
+                cards.sort();
+                cards.dedup();
+                ask(
+                    self.opponent,
+                    cards
+                        .into_iter()
+                        .map(|card| Command::DiscardCard { card })
+                        .collect(),
+                )
+            }
+            CardEffect::DestroyOwnUnit { units, then } => {
+                if self.plan(then, subject) == Plan::Skip {
+                    return Plan::Skip;
+                }
+                let options = self.fighter_options(
+                    self.actor,
+                    |f| units.is_empty() || units.contains(&f.kind),
+                    |target| Command::DestroyOwn { target },
+                );
+                ask(self.actor, options)
+            }
+            CardEffect::DestroyOpponentUnit { max_level, routed } => {
+                let options = self.fighter_options(
+                    self.opponent,
+                    |f| {
+                        (!routed || f.routed)
+                            && max_level.is_none_or(|max| {
+                                fighter_level(self.content, self.state, self.opponent, f) <= max
+                            })
+                    },
+                    |target| Command::TargetEnemy { target },
+                );
+                ask(self.actor, options)
+            }
+            CardEffect::OpponentDestroysUnit { routed } => {
+                ask(self.opponent, self.destroyable(self.opponent, *routed))
+            }
+            CardEffect::RoutOpponentUnits { max_level } => auto_if(
+                fighters(self.content, self.state, self.combat, self.opponent)
+                    .iter()
+                    .any(|f| {
+                        effects::can_rout(self.state, self.opponent, f.combatant)
+                            && max_level.is_none_or(|max| {
+                                fighter_level(self.content, self.state, self.opponent, f) <= max
+                            })
+                    }),
+            ),
+            CardEffect::RoutOpponentUnit => {
+                let options = self.fighter_options(
+                    self.opponent,
+                    |f| effects::can_rout(self.state, self.opponent, f.combatant),
+                    |target| Command::TargetEnemy { target },
+                );
+                ask(self.actor, options)
+            }
+            CardEffect::ReplaceUnit { from, to } => {
+                let faction = faction_of(self.content, self.state, self.actor);
+                if !effects::figure_available(self.state, faction, self.actor, to) {
+                    return Plan::Skip;
+                }
+                let options = self.fighter_options(
+                    self.actor,
+                    |f| matches!(f.combatant, Combatant::Unit { .. }) && f.kind == *from,
+                    |target| match target {
+                        Combatant::Unit { unit } => Command::ReplaceUnit {
+                            unit,
+                            with: to.clone(),
+                        },
+                        _ => unreachable!("filtered above"),
+                    },
+                );
+                ask(self.actor, options)
+            }
         }
+    }
+
+    fn side_of(&self, seat: Seat) -> &crate::combat::CombatSide {
+        let role = self.combat.role_of(seat).expect("a fighter");
+        self.combat.side(role)
+    }
+
+    /// Свои отряды, которые можно увести из боя, и области назначения.
+    fn move_out_options(
+        &self,
+        max_level: Option<u8>,
+        enemy_allowed: bool,
+        fixed: Option<AreaId>,
+    ) -> Vec<Command> {
+        let board = self.state.board();
+        let faction = faction_of(self.content, self.state, self.actor);
+        let mut seen = BTreeSet::new();
+        let mut options = Vec::new();
+        let units = self
+            .state
+            .pieces()
+            .units_in(self.combat.area)
+            .filter(|u| u.owner == self.actor)
+            .filter(|u| {
+                max_level.is_none_or(|max| faction.unit(&u.kind).is_some_and(|d| d.level <= max))
+            });
+        for unit in units {
+            if !seen.insert((unit.kind.clone(), unit.routed)) {
+                continue;
+            }
+            let can_cross = modifiers::can_cross_storm(self.state, self.actor, unit.class);
+            for link in board.links(self.combat.area) {
+                let to = link.to;
+                if fixed.is_some_and(|fixed| fixed != to) {
+                    continue;
+                }
+                if board.area(to).is_void() != (unit.class == UnitClass::Ship) {
+                    continue;
+                }
+                if link
+                    .border
+                    .is_some_and(|border| board.has_storm(border) && !can_cross)
+                {
+                    continue;
+                }
+                let open = matches!(
+                    self.state.pieces().status(to, self.actor),
+                    AreaStatus::Friendly | AreaStatus::Uncontrolled
+                );
+                if open || enemy_allowed {
+                    options.push(Command::MoveUnit { unit: unit.id, to });
+                }
+            }
+        }
+        options
+    }
+
+    /// Отряды игрока, которые могут отступить из боя по способности: есть куда.
+    fn retreat_options(&self, seat: Seat) -> Vec<Command> {
+        let Some(role) = self.combat.role_of(seat) else {
+            return Vec::new();
+        };
+        let origins = self.combat.origin_areas();
+        self.fighter_options(
+            seat,
+            |f| match f.combatant {
+                Combatant::Unit { unit } => self.state.pieces().unit(unit).is_some_and(|u| {
+                    !crate::combat::retreat_destinations(
+                        self.state,
+                        seat,
+                        role,
+                        self.combat.area,
+                        u.class,
+                        &origins,
+                    )
+                    .is_empty()
+                }),
+                _ => false,
+            },
+            |target| match target {
+                Combatant::Unit { unit } => Command::RetreatUnit { unit },
+                _ => unreachable!("filtered above"),
+            },
+        )
+    }
+
+    /// Свои участники боя, которых игрок может уничтожить: по одному на вид и состояние.
+    fn destroyable(&self, seat: Seat, routed_only: bool) -> Vec<Command> {
+        self.fighter_options(
+            seat,
+            |f| !routed_only || f.routed,
+            |target| Command::DestroyOwn { target },
+        )
+    }
+
+    /// Свои наземные отряды на других мирах, которые можно перенести в область боя.
+    fn bring_options(&self, units: &[String], level_by: Option<&str>) -> Vec<Command> {
+        if !self.combat.on_world {
+            return Vec::new();
+        }
+        let faction = faction_of(self.content, self.state, self.actor);
+        let board = self.state.board();
+        let system = board.area(self.combat.area).system;
+        let cap = level_by.map(|kind| {
+            board
+                .areas_of(system)
+                .map(|area| {
+                    self.state
+                        .pieces()
+                        .units_in(area.id)
+                        .filter(|u| u.owner == self.actor && u.kind == kind)
+                        .count()
+                })
+                .sum::<usize>()
+        });
+        let mut seen = BTreeSet::new();
+        self.state
+            .pieces()
+            .units()
+            .filter(|u| u.owner == self.actor && u.class == UnitClass::Ground)
+            .filter(|u| u.area != self.combat.area)
+            .filter(|u| units.is_empty() || units.contains(&u.kind))
+            .filter(|u| {
+                cap.is_none_or(|cap| {
+                    faction
+                        .unit(&u.kind)
+                        .is_some_and(|def| usize::from(def.level) <= cap)
+                })
+            })
+            .filter(|u| seen.insert((u.area, u.kind.clone(), u.routed)))
+            .map(|u| Command::MoveUnit {
+                unit: u.id,
+                to: self.combat.area,
+            })
+            .collect()
+    }
+}
+
+/// Грани, которые есть среди кубиков.
+fn faces_of(dice: &crate::dice::DicePool) -> impl Iterator<Item = Face> + '_ {
+    [Face::Offence, Face::Defence, Face::Morale]
+        .into_iter()
+        .filter(|&face| dice.count(face) > 0)
+}
+
+/// Варианты «эта карта» по одной на вид, по порядку идентификаторов.
+fn distinct_cards<'a>(cards: impl Iterator<Item = &'a CombatCardId>) -> Vec<Command> {
+    let cards: BTreeSet<&CombatCardId> = cards.collect();
+    cards
+        .into_iter()
+        .map(|card| Command::DiscardCard { card: card.clone() })
+        .collect()
+}
+
+/// Уровень командования участника боя: у жетона подкрепления нулевой.
+fn fighter_level(
+    content: &Content,
+    state: &GameState,
+    seat: Seat,
+    fighter: &crate::combat::Fighter,
+) -> u8 {
+    match fighter.combatant {
+        Combatant::Unit { .. } => faction_of(content, state, seat)
+            .unit(&fighter.kind)
+            .map_or(0, |unit| unit.level),
+        _ => 0,
     }
 }
 

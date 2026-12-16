@@ -18,10 +18,7 @@ use stars_core::content::Content;
 use stars_core::event::Event;
 use stars_core::player::Seat;
 use stars_core::session::{Controller, Progress, SaveGame, Session};
-use stars_core::{Command, GameConfig, Pending};
-
-/// Раскладка по умолчанию: пока в игре только готовая дуэль.
-pub const DEFAULT_SETUP: &str = "duel";
+use stars_core::{Command, GameConfig, Pending, SetupMode};
 
 /// Кто сидит на месте: человек за этим клиентом или бот заданного вида.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -51,8 +48,12 @@ impl SeatKind {
 #[serde(deny_unknown_fields)]
 struct NewGame {
     seed: u64,
+    /// Готовая раскладка; по умолчанию — раскладка для числа мест.
     #[serde(default)]
     setup: Option<String>,
+    /// `preset` (готовая раскладка, по умолчанию) или `full` (полная подготовка).
+    #[serde(default)]
+    mode: SetupMode,
     /// Фракции по местам. По умолчанию — фракции раскладки в её порядке.
     #[serde(default)]
     factions: Option<Vec<String>>,
@@ -124,14 +125,20 @@ impl Host {
     /// Начать партию по настройкам клиента.
     pub fn start(content: Arc<Content>, config_json: &str) -> Result<Self, String> {
         let config: NewGame = serde_json::from_str(config_json).map_err(|e| e.to_string())?;
-        let setup = config.setup.unwrap_or_else(|| DEFAULT_SETUP.to_owned());
+        let setup = config.setup.unwrap_or_default();
         let factions = match config.factions {
             Some(factions) => factions,
-            None => content
-                .setup(&setup)
-                .ok_or_else(|| format!("unknown setup `{setup}`"))?
-                .factions
-                .clone(),
+            None => {
+                let preset = if setup.is_empty() {
+                    content.default_setup(config.seats.len())
+                } else {
+                    content.setup(&setup)
+                };
+                preset
+                    .ok_or_else(|| format!("no setup `{setup}` for {} seats", config.seats.len()))?
+                    .factions
+                    .clone()
+            }
         };
         let (seats, human) = parse_seats(&config.seats)?;
         let game_config = GameConfig {
@@ -139,6 +146,7 @@ impl Host {
             setup,
             factions,
             first_player: config.first_player.map(Seat),
+            mode: config.mode,
         };
         let session = Session::start(content, game_config, controllers(&seats, config.seed))
             .map_err(|e| e.to_string())?;
@@ -293,7 +301,7 @@ impl Host {
 }
 
 /// Данные игры, нужные клиенту для показа: фракции с отрядами и постройками, боевые карты,
-/// карты событий, раскладки. Геометрия поля приходит в виде партии (`board`).
+/// карты событий, улучшения приказов (к какому приказу относится каждое), раскладки. Геометрия поля приходит в виде партии (`board`).
 pub fn content_json(content: &Content) -> String {
     let setups: Vec<Value> = content
         .setups()
@@ -305,7 +313,9 @@ pub fn content_json(content: &Content) -> String {
         "factions": content.factions(),
         "combat_cards": content.combat_cards().cards(),
         "event_cards": content.events().cards(),
+        "order_upgrades": content.order_upgrades().upgrades(),
         "setups": setups,
+        "systems": content.systems().tiles(),
     }))
 }
 
@@ -490,7 +500,33 @@ mod tests {
         let content: Value = serde_json::from_str(&content_json(&self::content())).unwrap();
         assert!(content["factions"].as_array().unwrap().len() >= 2);
         assert!(!content["combat_cards"].as_array().unwrap().is_empty());
+        let upgrades = content["order_upgrades"].as_array().unwrap();
+        assert!(!upgrades.is_empty());
+        assert!(upgrades.iter().all(|upgrade| upgrade["order"].is_string()));
         assert!(!content["event_cards"].as_array().unwrap().is_empty());
-        assert_eq!(content["setups"][0]["id"], DEFAULT_SETUP);
+        assert_eq!(content["setups"][0]["id"], "duel");
+        assert!(content["systems"].as_array().unwrap().len() >= 16);
+    }
+
+    #[test]
+    fn a_human_plays_a_four_player_full_setup_game_and_a_three_player_preset() {
+        let full = r#"{"seed": 5, "mode": "full", "seats": ["random", "human", "aggressive", "random"],
+            "factions": ["clans", "wardens", "remnant", "choir"]}"#;
+        let mut host = Host::start(content(), full).unwrap();
+        let view: GameView = serde_json::from_str(&host.view()).unwrap();
+        assert_eq!(view.players.len(), 4);
+        assert!(view.setup.is_some());
+        assert!(view.board.systems().is_empty());
+        let (answers, events) = play_out(&mut host);
+        assert!(answers > 0);
+        assert!(events.iter().any(|e| e["event"] == "system_placed"));
+        assert!(events.iter().any(|e| e["event"] == "setup_finished"));
+
+        let trio = r#"{"seed": 6, "seats": ["human", "random", "random"]}"#;
+        let mut host = Host::start(content(), trio).unwrap();
+        let view: GameView = serde_json::from_str(&host.view()).unwrap();
+        assert_eq!(view.board.systems().len(), 9);
+        assert!(view.setup.is_none());
+        play_out(&mut host);
     }
 }

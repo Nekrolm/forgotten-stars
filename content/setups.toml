@@ -115,3 +115,353 @@ edge = "east"
 [[setup.storm]]
 tile = "n03"
 edge = "east"
+
+[[setup]]
+id = "trio"
+factions = ["wardens", "choir", "remnant"]
+
+# Поле 3×3. Силы не перечислены: каждая фракция получает расстановку по умолчанию
+# в своей домашней системе (docs/factions.md, «Готовые раскладки»).
+#
+#   (0,0) home-wardens  (1,0) n01           (2,0) home-choir
+#   (0,1) n02          ║(1,1) n03          ║(2,1) n04
+#   (0,2) n05           (1,2) home-remnant ║(2,2) n06
+
+[[setup.system]]
+tile = "home-wardens"
+side = "a"
+rotation = 0
+x = 0
+y = 0
+
+[[setup.system]]
+tile = "n01"
+side = "a"
+rotation = 0
+x = 1
+y = 0
+
+[[setup.system]]
+tile = "home-choir"
+side = "a"
+rotation = 1
+x = 2
+y = 0
+
+[[setup.system]]
+tile = "n02"
+side = "b"
+rotation = 0
+x = 0
+y = 1
+
+[[setup.system]]
+tile = "n03"
+side = "a"
+rotation = 0
+x = 1
+y = 1
+
+[[setup.system]]
+tile = "n04"
+side = "b"
+rotation = 2
+x = 2
+y = 1
+
+[[setup.system]]
+tile = "n05"
+side = "a"
+rotation = 1
+x = 0
+y = 2
+
+[[setup.system]]
+tile = "home-remnant"
+side = "a"
+rotation = 0
+x = 1
+y = 2
+
+[[setup.system]]
+tile = "n06"
+side = "b"
+rotation = 3
+x = 2
+y = 2
+
+# Цели: по две от каждого соперника, все на нейтральных системах.
+
+[[setup.objective]]
+faction = "wardens"
+world = "ioskara"
+
+[[setup.objective]]
+faction = "choir"
+world = "jurmund"
+
+[[setup.objective]]
+faction = "wardens"
+world = "syrkane"
+
+[[setup.objective]]
+faction = "choir"
+world = "talvesh"
+
+[[setup.objective]]
+faction = "wardens"
+world = "praxum"
+
+[[setup.objective]]
+faction = "remnant"
+world = "rhovane"
+
+[[setup.objective]]
+faction = "wardens"
+world = "adrakhon"
+
+[[setup.objective]]
+faction = "remnant"
+world = "belsamir"
+
+[[setup.objective]]
+faction = "choir"
+world = "yrsholm"
+
+[[setup.objective]]
+faction = "remnant"
+world = "zemrith"
+
+[[setup.objective]]
+faction = "choir"
+world = "gorlend"
+
+[[setup.objective]]
+faction = "remnant"
+world = "hessavar"
+
+# Штормы: по одному от каждого игрока.
+
+[[setup.storm]]
+tile = "n02"
+edge = "east"
+
+[[setup.storm]]
+tile = "n04"
+edge = "west"
+
+[[setup.storm]]
+tile = "n06"
+edge = "west"
+
+
+[[setup]]
+id = "quartet"
+factions = ["wardens", "choir", "remnant", "clans"]
+
+# Поле 4×3, домашние системы по углам. Силы — расстановка по умолчанию.
+#
+#   (0,0) home-wardens  (1,0) n01 ║(2,0) n02  (3,0) home-choir
+#   (0,1) n03          ║(1,1) n04  (2,1) n05 ║(3,1) n06
+#   (0,2) home-remnant  (1,2) n07 ║(2,2) n08  (3,2) home-clans
+
+[[setup.system]]
+tile = "home-wardens"
+side = "a"
+rotation = 0
+x = 0
+y = 0
+
+[[setup.system]]
+tile = "n01"
+side = "a"
+rotation = 0
+x = 1
+y = 0
+
+[[setup.system]]
+tile = "n02"
+side = "b"
+rotation = 0
+x = 2
+y = 0
+
+[[setup.system]]
+tile = "home-choir"
+side = "a"
+rotation = 1
+x = 3
+y = 0
+
+[[setup.system]]
+tile = "n03"
+side = "b"
+rotation = 0
+x = 0
+y = 1
+
+[[setup.system]]
+tile = "n04"
+side = "a"
+rotation = 0
+x = 1
+y = 1
+
+[[setup.system]]
+tile = "n05"
+side = "b"
+rotation = 0
+x = 2
+y = 1
+
+[[setup.system]]
+tile = "n06"
+side = "a"
+rotation = 0
+x = 3
+y = 1
+
+[[setup.system]]
+tile = "home-remnant"
+side = "a"
+rotation = 0
+x = 0
+y = 2
+
+[[setup.system]]
+tile = "n07"
+side = "b"
+rotation = 0
+x = 1
+y = 2
+
+[[setup.system]]
+tile = "n08"
+side = "a"
+rotation = 0
+x = 2
+y = 2
+
+[[setup.system]]
+tile = "home-clans"
+side = "a"
+rotation = 2
+x = 3
+y = 2
+
+# Цели: на четверых заняты все места для целей. У каждой фракции по одной цели
+# в двух чужих домашних системах и четыре на нейтральных.
+
+[[setup.objective]]
+faction = "choir"
+world = "varnketh"
+
+[[setup.objective]]
+faction = "remnant"
+world = "tirrem"
+
+[[setup.objective]]
+faction = "wardens"
+world = "kelemna"
+
+[[setup.objective]]
+faction = "clans"
+world = "undrel"
+
+[[setup.objective]]
+faction = "wardens"
+world = "cyndra"
+
+[[setup.objective]]
+faction = "clans"
+world = "ghalmet"
+
+[[setup.objective]]
+faction = "choir"
+world = "thessin"
+
+[[setup.objective]]
+faction = "remnant"
+world = "zhaleth"
+
+[[setup.objective]]
+faction = "wardens"
+world = "ioskara"
+
+[[setup.objective]]
+faction = "choir"
+world = "jurmund"
+
+[[setup.objective]]
+faction = "choir"
+world = "praxum"
+
+[[setup.objective]]
+faction = "wardens"
+world = "rhovane"
+
+[[setup.objective]]
+faction = "remnant"
+world = "umbrath"
+
+[[setup.objective]]
+faction = "wardens"
+world = "veshkar"
+
+[[setup.objective]]
+faction = "clans"
+world = "eskaroth"
+
+[[setup.objective]]
+faction = "choir"
+world = "farsun"
+
+[[setup.objective]]
+faction = "remnant"
+world = "korrath"
+
+[[setup.objective]]
+faction = "clans"
+world = "lumesca"
+
+[[setup.objective]]
+faction = "clans"
+world = "mirdane"
+
+[[setup.objective]]
+faction = "remnant"
+world = "naskeld"
+
+[[setup.objective]]
+faction = "choir"
+world = "wyndral"
+
+[[setup.objective]]
+faction = "clans"
+world = "xerith"
+
+[[setup.objective]]
+faction = "wardens"
+world = "corvith"
+
+[[setup.objective]]
+faction = "remnant"
+world = "dhunmar"
+
+# Штормы: по одному от каждого игрока.
+
+[[setup.storm]]
+tile = "n01"
+edge = "east"
+
+[[setup.storm]]
+tile = "n03"
+edge = "east"
+
+[[setup.storm]]
+tile = "n05"
+edge = "east"
+
+[[setup.storm]]
+tile = "n07"
+edge = "east"

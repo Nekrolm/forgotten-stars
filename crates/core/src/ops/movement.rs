@@ -36,6 +36,13 @@ pub(crate) struct Movement {
     pub friendly_at_ground_start: BTreeSet<AreaId>,
     /// Откуда пришёл каждый перемещённый отряд. Нужно бою для отступления атакующего.
     pub origins: Vec<(UnitId, AreaId)>,
+    /// Сколько наземных отрядов уже прошло через ничью пустоту по способности.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub bridged: u8,
+}
+
+fn is_zero(value: &u8) -> bool {
+    *value == 0
 }
 
 impl Movement {
@@ -49,6 +56,7 @@ impl Movement {
             contested: None,
             friendly_at_ground_start: BTreeSet::new(),
             origins: Vec::new(),
+            bridged: 0,
         }
     }
 
@@ -146,6 +154,20 @@ impl Movement {
     /// Путь лежит только в системе отправления и в активной системе, не идёт через шторм
     /// и через спорные, ничьи и вражеские области.
     pub fn has_ground_path(&self, state: &GameState, from: AreaId, to: AreaId) -> bool {
+        self.path(state, from, to, None)
+            || self
+                .bridge(state)
+                .is_some_and(|bridge| self.path(state, from, to, Some(bridge)))
+    }
+
+    /// Ничья пустота, которую способность ещё разрешает использовать как свою.
+    fn bridge(&self, state: &GameState) -> Option<AreaId> {
+        let (area, units) = modifiers::void_bridge(state, self.seat)?;
+        (self.bridged < units && state.pieces().status(area, self.seat) == AreaStatus::Uncontrolled)
+            .then_some(area)
+    }
+
+    fn path(&self, state: &GameState, from: AreaId, to: AreaId, bridge: Option<AreaId>) -> bool {
         let board = state.board();
         let allowed = [board.area(from).system, self.active];
         let passable = |link: &Link| {
@@ -166,7 +188,7 @@ impl Movement {
                 }
                 let next = board.area(link.to);
                 if allowed.contains(&next.system)
-                    && self.friendly_at_ground_start.contains(&link.to)
+                    && (self.friendly_at_ground_start.contains(&link.to) || bridge == Some(link.to))
                     && reached.insert(link.to)
                 {
                     frontier.push(link.to);
@@ -179,6 +201,16 @@ impl Movement {
     /// Учесть перемещение отряда. Возвращает `true`, если область назначения только что
     /// стала спорной.
     pub fn record(&mut self, state: &GameState, unit: UnitId, from: AreaId, to: AreaId) -> bool {
+        let ground = state
+            .pieces()
+            .unit(unit)
+            .is_some_and(|u| u.class == UnitClass::Ground);
+        // Отряд прошёл через ничью пустоту, если без неё пути не было. Отряд уже стоит
+        // в области назначения, поэтому путь проверяется от области отправления.
+        if ground && from != to && !self.path(state, from, to, None) && self.bridge(state).is_some()
+        {
+            self.bridged += 1;
+        }
         self.moved.insert(unit);
         self.origins.push((unit, from));
         let source = state.board().area(from).system;

@@ -24,6 +24,26 @@ pub(crate) fn gain_asset(ctx: &mut Ctx<'_>, seat: Seat, kind: AssetKind) {
     }
 }
 
+/// Потерять жетон ресурса. `false`, если такого жетона нет.
+pub(crate) fn lose_asset(ctx: &mut Ctx<'_>, seat: Seat, kind: AssetKind) -> bool {
+    if ctx.state.player_mut(seat).assets.spend(kind).is_err() {
+        return false;
+    }
+    ctx.emit(EventKind::AssetLost { seat, kind });
+    true
+}
+
+/// Потерять до `amount` снабжения: уходит столько, сколько есть.
+pub(crate) fn lose_materiel(ctx: &mut Ctx<'_>, seat: Seat, amount: u8) {
+    let materiel = &mut ctx.state.player_mut(seat).materiel;
+    let lost = amount.min(materiel.amount());
+    if lost == 0 {
+        return;
+    }
+    materiel.spend(lost).expect("checked above");
+    ctx.emit(EventKind::MaterielLost { seat, amount: lost });
+}
+
 /// Получить снабжение. Излишек сверх 14 сгорает.
 pub(crate) fn gain_materiel(ctx: &mut Ctx<'_>, seat: Seat, amount: u8) {
     let materiel = &mut ctx.state.player_mut(seat).materiel;
@@ -84,6 +104,27 @@ pub(crate) fn place_free_unit(
     Some(unit)
 }
 
+/// Заменить свой отряд бесплатным отрядом другого вида в той же области. Новый отряд
+/// встаёт в строй, даже если заменённый дрогнул. Фигурку нового вида проверяет вызывающий.
+pub(crate) fn replace_unit(ctx: &mut Ctx<'_>, seat: Seat, old: UnitId, with: &str) -> UnitId {
+    let removed = ctx
+        .state
+        .pieces
+        .remove_unit(old)
+        .expect("only units on the board are replaced");
+    let class = ctx.faction(seat).unit(with).expect("own unit kind").class;
+    let unit = ctx.state.pieces.add_unit(seat, with, class, removed.area);
+    ctx.emit(EventKind::UnitReplaced {
+        seat,
+        old,
+        old_kind: removed.kind,
+        unit,
+        kind: with.to_owned(),
+        area: removed.area,
+    });
+    unit
+}
+
 /// Уничтожить отряд. Фигурка возвращается в запас владельца и может быть куплена снова.
 pub(crate) fn destroy_unit(ctx: &mut Ctx<'_>, unit: UnitId, cause: DestroyCause) {
     let removed = ctx
@@ -97,6 +138,28 @@ pub(crate) fn destroy_unit(ctx: &mut Ctx<'_>, unit: UnitId, cause: DestroyCause)
         kind: removed.kind,
         area: removed.area,
         cause,
+    });
+}
+
+/// Сдвинуть шторм. Ход проверен вызывающим; сдвинутый шторм в этом раунде больше не
+/// двигается.
+pub(crate) fn move_storm(
+    ctx: &mut Ctx<'_>,
+    seat: Seat,
+    storm: crate::board::Border,
+    direction: crate::storm::Direction,
+) {
+    let to = crate::storm::shifted(storm, direction).expect("option is a legal move");
+    let board = &mut ctx.state.board;
+    let removed = board.remove_storm(storm);
+    let placed = board.place_storm(to);
+    debug_assert!(removed && placed, "storm move was checked");
+    ctx.state.moved_storms.insert(to);
+    ctx.emit(EventKind::StormMoved {
+        seat,
+        from: storm,
+        to,
+        direction,
     });
 }
 
@@ -196,7 +259,17 @@ pub(crate) fn rout(ctx: &mut Ctx<'_>, owner: Seat, area: AreaId, target: Combata
 /// Получить боевой жетон атаки или защиты. Жетоны не ограничены, но способность может
 /// запретить их получать. `false`, если жетон не получен.
 pub(crate) fn gain_combat_token(ctx: &mut Ctx<'_>, seat: Seat, face: Face) -> bool {
-    if face == Face::Morale || !modifiers::can_gain_combat_tokens(ctx.state, seat) {
+    gain_token(ctx, seat, face, false)
+}
+
+/// Получить боевой жетон, повторяя чужое получение. Такое получение не вызывает
+/// триггеров «противник получил жетон», иначе два повторителя гоняли бы жетоны по кругу.
+pub(crate) fn mirror_combat_token(ctx: &mut Ctx<'_>, seat: Seat, face: Face) -> bool {
+    gain_token(ctx, seat, face, true)
+}
+
+fn gain_token(ctx: &mut Ctx<'_>, seat: Seat, face: Face, mirrored: bool) -> bool {
+    if face == Face::Morale || !modifiers::can_gain_combat_token(ctx.state, seat, face) {
         return false;
     }
     let Some(combat) = ctx.state.combat.as_mut() else {
@@ -211,7 +284,11 @@ pub(crate) fn gain_combat_token(ctx: &mut Ctx<'_>, seat: Seat, face: Face) -> bo
         Face::Defence => tokens.defence = tokens.defence.saturating_add(1),
         Face::Morale => unreachable!("checked above"),
     }
-    ctx.emit(EventKind::CombatTokenGained { seat, face });
+    ctx.emit(EventKind::CombatTokenGained {
+        seat,
+        face,
+        mirrored,
+    });
     true
 }
 
@@ -284,6 +361,22 @@ pub(crate) fn reroll_dice(ctx: &mut Ctx<'_>, seat: Seat, face: Face, count: u8) 
     u8::try_from(indices.len()).expect("at most eight dice")
 }
 
+/// Перебросить все свои кубики. Возвращает, сколько переброшено.
+pub(crate) fn reroll_all(ctx: &mut Ctx<'_>, seat: Seat) -> u8 {
+    let faces: Vec<Face> = combat_side(ctx.state, seat)
+        .map(|side| side.dice.dice().to_vec())
+        .unwrap_or_default();
+    for (index, &from) in faces.iter().enumerate() {
+        let to = roll_face(ctx.state);
+        combat_side(ctx.state, seat)
+            .expect("checked above")
+            .dice
+            .set(index, to);
+        ctx.emit(EventKind::DieRerolled { seat, from, to });
+    }
+    u8::try_from(faces.len()).expect("at most eight dice")
+}
+
 /// Перевернуть один кубик с грани `from` на грань `to`. `false`, если такого кубика нет.
 pub(crate) fn convert_die(ctx: &mut Ctx<'_>, seat: Seat, from: Face, to: Face) -> bool {
     let converted = combat_side(ctx.state, seat).is_some_and(|side| side.dice.convert(from, to));
@@ -351,6 +444,38 @@ pub(crate) fn destroy_combatant(ctx: &mut Ctx<'_>, owner: Seat, area: AreaId, ta
         }
         Combatant::Bastion { .. } => unreachable!("cards never destroy bastions this way"),
     }
+}
+
+/// Сбросить открытую карту игрока со стола боя: она перестаёт давать значки
+/// и способности и сразу замешивается в его боевую колоду. `false`, если такой карты нет.
+pub(crate) fn discard_played(
+    ctx: &mut Ctx<'_>,
+    seat: Seat,
+    card: &crate::combat::CombatCardId,
+) -> bool {
+    let Some(side) = combat_side(ctx.state, seat) else {
+        return false;
+    };
+    // Из копий на столе сбрасывается та, что ещё действует способностями, если такая есть.
+    let index = side
+        .played
+        .iter()
+        .rposition(|p| &p.card == card && p.abilities)
+        .or_else(|| side.played.iter().rposition(|p| &p.card == card));
+    let Some(index) = index else {
+        return false;
+    };
+    let removed = side.played.remove(index);
+    let player = ctx.state.player_mut(seat);
+    player.combat_deck.push(removed.card.clone());
+    let mut deck = std::mem::take(&mut ctx.state.player_mut(seat).combat_deck);
+    ctx.state.rng.shuffle(&mut deck);
+    ctx.state.player_mut(seat).combat_deck = deck;
+    ctx.emit(EventKind::CombatCardDiscarded {
+        seat,
+        card: removed.card,
+    });
+    true
 }
 
 /// Одна грань броска: из генератора партии или, в тестах ядра, из заданных заранее.

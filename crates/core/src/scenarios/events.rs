@@ -1,4 +1,5 @@
-//! Способности карт событий урезанных колод стартового набора: тест на каждую карту.
+//! Способности первых тактик стартового набора: тест на каждую карту. Остальные тактики
+//! и замыслы проверяет `schemes.rs`.
 
 use crate::content::EventCardId;
 use crate::decision::{Bounty, Command, DecisionKind};
@@ -220,33 +221,4 @@ fn an_ability_may_be_declined() {
             .count(AssetKind::Forge),
         0
     );
-}
-
-#[test]
-fn pointer_only_cards_ask_nothing_after_the_storm() {
-    let content = crate::testkit::content();
-    for faction in ["wardens", "choir"] {
-        for def in content
-            .events()
-            .deck_of(faction)
-            .filter(|c| c.effect.is_none())
-        {
-            let mut scenario = Scenario::duel();
-            let seat = if faction == "wardens" { WARDENS } else { CHOIR };
-            scenario.defer_tokens(seat, &[OrderKind::Strategize]);
-            scenario.stack_event_deck(seat, &[&def.id.0]);
-            scenario.start_refresh();
-            while let Some(request) = scenario.pending().requests().first().cloned() {
-                assert!(
-                    !matches!(request.kind, DecisionKind::ResolveEvent { .. }),
-                    "{} has no ability",
-                    def.id.0
-                );
-                if matches!(request.kind, DecisionKind::PlaceOrder { .. }) {
-                    break;
-                }
-                scenario.play(request.seat, request.options[0].clone());
-            }
-        }
-    }
 }

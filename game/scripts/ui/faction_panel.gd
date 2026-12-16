@@ -75,6 +75,8 @@ func open(for_seat: int, tab: int, view: Dictionary, names: Names, content: Dict
 		return
 	seat = for_seat
 	_view = view
+	for index in 3:
+		_tabs.set_tab_hidden(index, false)
 	_names = names
 	_content = content
 	_rebuild()
@@ -82,10 +84,26 @@ func open(for_seat: int, tab: int, view: Dictionary, names: Names, content: Dict
 	visible = true
 
 
+## Справочник фракции без партии (подготовка партии): только вкладка «Справочник».
+func open_reference(faction: String, content: Dictionary) -> void:
+	seat = -1
+	_content = content
+	if _names == null:
+		_names = Names.new()
+	_title.text = tr("faction." + faction)
+	_title.modulate = SectorMap.FACTION_COLORS.get(faction, Color.WHITE).lightened(0.4)
+	_fill(TAB_REFERENCE, _reference(faction))
+	for index in 3:
+		_tabs.set_tab_title(index, tr(["ui.tab_overview", "ui.tab_decks", "ui.tab_reference"][index]))
+		_tabs.set_tab_hidden(index, index != TAB_REFERENCE)
+	_tabs.current_tab = TAB_REFERENCE
+	visible = true
+
+
 ## Обновить, если панель открыта: вид партии сменился.
 func refresh(view: Dictionary) -> void:
 	_view = view
-	if visible:
+	if visible and seat >= 0:
 		var tab := _tabs.current_tab
 		_rebuild()
 		_tabs.current_tab = tab
@@ -137,7 +155,27 @@ func _overview(player: Dictionary, own: bool) -> Control:
 		grid.add_child(_cell(str(row[1])))
 	if bool(player.get("eliminated", false)):
 		grid.add_child(_cell(tr("ui.eliminated"), Color(1, 0.5, 0.4)))
-	return grid
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 10)
+	column.add_child(grid)
+	# Замысел и улучшения приказов открыты всем.
+	var scheme: Variant = player.get("scheme")
+	if scheme != null:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 8)
+		row.add_child(_cell(tr("ui.scheme_title"), DIM))
+		row.add_child(SchemeChip.make(String(scheme), _names))
+		column.add_child(row)
+	var upgrades: Array = player.get("order_upgrades", [])
+	if not upgrades.is_empty():
+		column.add_child(_cell(tr("ui.order_upgrades_title"), DIM))
+		var flow := HFlowContainer.new()
+		flow.add_theme_constant_override("h_separation", 6)
+		flow.add_theme_constant_override("v_separation", 6)
+		for owned: Dictionary in upgrades:
+			flow.add_child(UpgradeChip.make(String(owned["upgrade"]), _names, bool(owned.get("used", false))))
+		column.add_child(flow)
+	return column
 
 
 func _decks(player: Dictionary, own: bool) -> Control:

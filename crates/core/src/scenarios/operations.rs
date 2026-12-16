@@ -79,8 +79,13 @@ fn executed_order_returns_to_hand() {
 fn strategize_resolves_at_once_and_goes_to_event_deck() {
     let mut scenario = Scenario::duel();
     let home = scenario.system("home-wardens");
-    let events = scenario.reveal(WARDENS, home, OrderKind::Strategize);
-    // Выбора «исполнить или отложить» у стратегии нет.
+    let mut events = scenario.reveal(WARDENS, home, OrderKind::Strategize);
+    // Выбора «исполнить или отложить» у стратегии нет: сразу открывается лавка улучшений.
+    assert!(matches!(
+        scenario.request(WARDENS).kind,
+        crate::decision::DecisionKind::BuyUpgrades { .. }
+    ));
+    events.extend(scenario.play(WARDENS, Command::Done));
     assert!(kinds(&events).contains(&EventKind::OrderResolved {
         seat: WARDENS,
         system: home,

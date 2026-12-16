@@ -44,6 +44,10 @@ pub enum SetupError {
     },
     /// Первый игрок задан местом, которого нет за столом.
     FirstPlayerNotSeated(Seat),
+    /// Играют от двух до четырёх игроков.
+    PlayerCount(usize),
+    /// В каталоге не хватает нейтральных систем, чтобы раздать каждому по две.
+    NotEnoughSystems,
 }
 
 impl fmt::Display for SetupError {
@@ -56,6 +60,12 @@ impl fmt::Display for SetupError {
             }
             SetupError::FirstPlayerNotSeated(seat) => {
                 write!(f, "first player seat {} is not at the table", seat.0)
+            }
+            SetupError::PlayerCount(count) => {
+                write!(f, "{count} players, a game takes two to four")
+            }
+            SetupError::NotEnoughSystems => {
+                f.write_str("not enough neutral systems to deal two to every player")
             }
         }
     }

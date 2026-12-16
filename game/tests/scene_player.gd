@@ -13,6 +13,9 @@ const MAX_FRAMES := 40000
 ## Сколько кадров подряд режим может не предлагать целей, пока ждёт ответа ядра.
 const MAX_IDLE := 200
 const STEP_KINDS := ["move_ships", "move_ground_units", "deploy_units", "deploy_structure"]
+## Виды решений, которые показывает общая панель, и «игрок» отвечает в ней случайной
+## кнопкой. Своего режима нет только у будущих видов; для остальных панель — ошибка.
+const PANEL_KINDS: Array[String] = []
 
 var failures: Array[String] = []
 ## Вид решения → места человека, до которых он дошёл.
@@ -75,6 +78,11 @@ func play(tree: SceneTree, game: Node, rng_seed: int, until := Callable()) -> in
 			if kind == save_at and saved.is_empty():
 				saved = client.session.save()
 				saved_kind = kind
+		if panel.visible and kind in PANEL_KINDS:
+			var count: int = request["options"].size()
+			panel.option_chosen.emit(rng.randi_range(0, count - 1))
+			actions += 1
+			continue
 		if panel.visible:
 			failures.append("the fallback decision panel opened for %s" % kind)
 			break

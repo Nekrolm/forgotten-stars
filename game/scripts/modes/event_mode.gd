@@ -37,11 +37,19 @@ func show() -> void:
 			_storm = 0 if _storms().size() == 1 else -1
 			_refresh_storms()
 		"resolve_event":
-			ctx.bar.content().add_child(_card(String(request["card"])))
+			var card := String(request["card"])
+			ctx.bar.content().add_child(_card(card))
+			# Замысел входит в игру и вытесняет прежний: прежний виден рядом.
+			var scheme := String(ctx.event_card(card).get("kind", "")) == "scheme"
+			var current: Variant = own_player().get("scheme")
+			if scheme and current != null and String(current) != card:
+				ctx.bar.add_chip(SchemeChip.make(String(current), ctx.names, true))
+				ctx.bar.set_info(Texts.fmt("ui.scheme_replaces", {"card": ctx.names.event_card(String(current))}))
 			for index in options().size():
 				match String(options()[index]["command"]):
 					"execute":
-						add_option_action(index, tr("ui.apply_ability"), "")
+						add_option_action(index, tr("ui.scheme_enter") if scheme else tr("ui.apply_ability"),
+							tr("ui.scheme_enter_tip") if scheme else "")
 					"done":
 						add_option_action(index, tr("command.decline"), "")
 			_area = -1
@@ -161,6 +169,8 @@ func _option_area(option: Dictionary) -> int:
 		return int(option["area"])
 	if option.has("world"):
 		return int(option["world"])
+	if option.has("unit") and typeof(option["unit"]) == TYPE_FLOAT:
+		return int(ctx.names.unit_info(int(option["unit"])).get("area", -1))
 	return -1
 
 
@@ -179,7 +189,8 @@ func _refresh_ability() -> void:
 	ctx.map.add_highlight({"areas": areas}, "option")
 	if _area >= 0:
 		ctx.map.add_highlight({"areas": [_area]}, "selected")
-	ctx.bar.set_info(tr("ui.pick_area") if not areas.is_empty() else "")
+	if not areas.is_empty():
+		ctx.bar.set_info(tr("ui.pick_area"))
 	# Кнопки вариантов выбранной области, если их там несколько.
 	for child in ctx.bar.content().get_children():
 		if child.get_meta("area_choice", false):

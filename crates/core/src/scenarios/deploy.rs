@@ -21,6 +21,7 @@ fn buy(unit: &str, area: AreaId) -> Command {
         area,
         cache: false,
         forge_for_level: false,
+        scheme: false,
     }
 }
 
@@ -156,6 +157,7 @@ fn command_level_gates_units_and_forge_lowers_it_by_one() {
         area: tirrem,
         cache: false,
         forge_for_level: true,
+        scheme: false,
     };
     assert!(scenario.options(WARDENS).contains(&option));
     scenario.play(WARDENS, option);
@@ -193,6 +195,7 @@ fn one_forge_lowers_the_level_and_another_pays_the_forge_cost() {
         area: void,
         cache: false,
         forge_for_level: true,
+        scheme: false,
     };
 
     // Одной кузни мало: она нужна и на цену, и на уровень.
@@ -249,6 +252,7 @@ fn cache_lowers_the_price_by_two_once_per_purchase() {
         area: tirrem,
         cache: true,
         forge_for_level: false,
+        scheme: false,
     };
     let options = scenario.options(WARDENS);
     assert!(options.contains(&with_cache));

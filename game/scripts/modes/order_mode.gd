@@ -33,10 +33,19 @@ func _show_reveal() -> void:
 	var systems := _systems()
 	ctx.map.show_faces(systems)
 	ctx.map.highlight({"stacks": systems})
+	# Замысел вместо раскрытия приказа: карточка замысла и кнопка рядом.
+	for index in options().size():
+		var option: Dictionary = options()[index]
+		if String(option.get("command", "")) == "use_scheme":
+			var card := String(option["card"])
+			ctx.bar.add_chip(SchemeChip.make(card, ctx.names, true))
+			add_option_action(index, Texts.fmt("ui.scheme_instead", {"card": ctx.names.event_card(card)}),
+				tr("ui.scheme_instead_tip"))
 
 
 func _show_execute() -> void:
 	open_bar()
+	add_upgrade_chips(String(request["kind"]))
 	var system := int(request["system"])
 	ctx.map.show_faces([])
 	ctx.map.highlight({"systems": [system]}, "source")
@@ -77,7 +86,7 @@ func hover_text(target: Dictionary) -> String:
 
 func targets() -> Array:
 	if String(request["decision"]) == "reveal_order":
-		var result := []
+		var result := button_targets()
 		for system: int in _systems():
 			result.append({"type": "stack", "id": system})
 		return result

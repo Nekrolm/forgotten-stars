@@ -133,32 +133,28 @@ fn routed_units_rally() {
 #[test]
 fn without_order_tokens_the_top_card_only_moves_a_storm() {
     let mut scenario = Scenario::duel();
-    scenario.stack_event_deck(WARDENS, &["tithe"]);
+    scenario.stack_event_deck(WARDENS, &["garrison_call"]);
     let events = scenario.start_refresh();
     assert!(kinds(&events).contains(&EventKind::EventCardRevealed {
         seat: WARDENS,
-        card: card("tithe")
+        card: card("garrison_call")
     }));
     let request = scenario.request(WARDENS);
     assert!(
-        matches!(&request.kind, DecisionKind::MoveStorm { card: c, .. } if *c == card("tithe"))
+        matches!(&request.kind, DecisionKind::MoveStorm { card: c, .. } if *c == card("garrison_call"))
     );
-    // Юг и запад: восточный шторм уходит на юг или на запад, западный только на запад
-    // (на юге у него край поля).
+    // Север и юг: западный шторм уходит на север, восточный на юг (на севере у него
+    // край поля).
     assert_eq!(
         request.options,
         [
             Command::MoveStorm {
                 storm: WEST_STORM,
-                direction: Direction::West
+                direction: Direction::North
             },
             Command::MoveStorm {
                 storm: EAST_STORM,
                 direction: Direction::South
-            },
-            Command::MoveStorm {
-                storm: EAST_STORM,
-                direction: Direction::West
             },
         ]
     );
@@ -246,8 +242,11 @@ fn players_draw_a_card_per_order_token_and_keep_one() {
         seat: WARDENS,
         card: card("tithe")
     }));
-    let storm = scenario.options(WARDENS)[0].clone();
-    scenario.play(WARDENS, storm);
+    // У «Десятины» северо-восток и юго-запад: на раскладке дуэли штормам так не сдвинуться.
+    assert!(kinds(&events).contains(&EventKind::StormStayed {
+        seat: WARDENS,
+        card: card("tithe")
+    }));
     let osselun = scenario.world("osselun");
     assert!(matches!(
         scenario.request(WARDENS).kind,
@@ -268,15 +267,15 @@ fn players_draw_a_card_per_order_token_and_keep_one() {
 fn a_single_drawn_card_is_kept_without_asking() {
     let mut scenario = Scenario::duel();
     scenario.defer_tokens(WARDENS, &[OrderKind::Deploy]);
-    scenario.stack_event_deck(WARDENS, &["quiet_watch"]);
+    scenario.stack_event_deck(WARDENS, &["signal_fire"]);
     let events = scenario.start_refresh();
     assert!(kinds(&events).contains(&EventKind::EventCardChosen {
         seat: WARDENS,
-        card: card("quiet_watch")
+        card: card("signal_fire")
     }));
     assert!(matches!(
         &scenario.request(WARDENS).kind,
-        DecisionKind::MoveStorm { card: c, .. } if *c == card("quiet_watch")
+        DecisionKind::MoveStorm { card: c, .. } if *c == card("signal_fire")
     ));
 }
 
@@ -309,11 +308,11 @@ fn when_no_storm_can_move_the_card_moves_nothing() {
     let board = &mut scenario.state_mut().board;
     board.remove_storm(WEST_STORM);
     board.place_storm(Border::Vertical { x: 2, y: 1 });
-    scenario.stack_event_deck(WARDENS, &["long_vigil"]);
+    scenario.stack_event_deck(WARDENS, &["forged_aegis"]);
     let events = scenario.start_refresh();
     assert!(kinds(&events).contains(&EventKind::StormStayed {
         seat: WARDENS,
-        card: card("long_vigil")
+        card: card("forged_aegis")
     }));
     assert!(scenario.pending().for_seat(WARDENS).is_none());
     assert!(scenario.state().board().has_storm(EAST_STORM));

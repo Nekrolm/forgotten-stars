@@ -11,6 +11,12 @@
 //!   его запрещает, если способности не разрешают пересекать шторм. Дрогнувший отряд тоже
 //!   можно перевести, он остаётся дрогнувшим: ограничение на дрогнувших относится к движению
 //!   приказом наступления.
+//! - **Перенос** (`transfer`): перенести свой отряд с мира активной системы на любой свой
+//!   мир поля. Это не движение по полю, поэтому штормы не мешают; дрогнувший остаётся
+//!   дрогнувшим.
+//! - **Сборка на месте** (`field_assembly`): купить наземный отряд по обычным правилам
+//!   покупки (цена, уровень командования, кузня, тайник) и поставить его на свой мир
+//!   активной системы. Фабрика не нужна, предел развёртывания не действует.
 
 use std::collections::BTreeSet;
 
@@ -83,6 +89,54 @@ pub(crate) fn options(
                 }
             }
         }
+        DominateAbility::Transfer => {
+            let friendly: Vec<AreaId> = board
+                .areas()
+                .iter()
+                .filter(|area| area.is_world())
+                .map(|area| area.id)
+                .filter(|&area| state.pieces().status(area, seat) == AreaStatus::Friendly)
+                .collect();
+            for unit in own_units {
+                if !seen.insert((unit.area, unit.kind.clone(), unit.routed, String::new())) {
+                    continue;
+                }
+                for &to in friendly.iter().filter(|&&to| to != unit.area) {
+                    result.push(Command::MoveUnit { unit: unit.id, to });
+                }
+            }
+        }
+        DominateAbility::FieldAssembly => {
+            let worlds: Vec<AreaId> = board
+                .areas_of(system)
+                .filter(|area| area.is_world())
+                .map(|area| area.id)
+                .filter(|&area| state.pieces().status(area, seat) == AreaStatus::Friendly)
+                .collect();
+            for unit in faction
+                .units
+                .iter()
+                .filter(|u| u.class == UnitClass::Ground)
+            {
+                if !effects::figure_available(state, faction, seat, &unit.id) {
+                    continue;
+                }
+                let Ok(payments) = crate::ops::deploy::payments(content, state, seat, unit) else {
+                    continue;
+                };
+                for payment in payments {
+                    for &area in &worlds {
+                        result.push(Command::BuyUnit {
+                            unit: unit.id.clone(),
+                            area,
+                            cache: payment.cache,
+                            forge_for_level: payment.forge_for_level,
+                            scheme: payment.scheme,
+                        });
+                    }
+                }
+            }
+        }
         DominateAbility::Relocate { unit: kind } => {
             let destinations = relocation_targets(state, seat, system);
             for unit in own_units.filter(|unit| unit.kind == *kind) {
@@ -125,21 +179,7 @@ fn replace(ctx: &mut Ctx<'_>, seat: Seat, old: UnitId, with: &str) {
         unreachable!("replacement is offered only by the promote ability");
     };
     effects::spend_materiel(ctx, seat, *materiel);
-    let removed = ctx
-        .state
-        .pieces
-        .remove_unit(old)
-        .expect("option names a unit on the board");
-    let class = faction.unit(with).expect("validated ability").class;
-    let unit = ctx.state.pieces.add_unit(seat, with, class, removed.area);
-    ctx.emit(EventKind::UnitReplaced {
-        seat,
-        old,
-        old_kind: removed.kind,
-        unit,
-        kind: with.to_owned(),
-        area: removed.area,
-    });
+    effects::replace_unit(ctx, seat, old, with);
 }
 
 impl Step for FactionAbilityFrame {
@@ -180,6 +220,21 @@ impl Step for FactionAbilityFrame {
             Command::MoveUnit { unit, to } => {
                 used(ctx);
                 effects::move_unit(ctx, unit, to);
+            }
+            Command::BuyUnit {
+                unit,
+                area,
+                cache,
+                forge_for_level,
+                scheme,
+            } => {
+                used(ctx);
+                let payment = crate::ops::deploy::UnitPayment {
+                    forge_for_level,
+                    cache,
+                    scheme,
+                };
+                crate::ops::deploy::buy_unit(ctx, seat, &unit, area, payment);
             }
             other => unreachable!("faction ability got {other:?}"),
         }

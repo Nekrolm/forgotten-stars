@@ -75,6 +75,9 @@ func open(stage_kind: String, stage_area: int, stage_seats: Array, attacker_seat
 		_title.text = Texts.fmt("ui.strike_title", {"area": names.area(area)})
 	else:
 		_title.text = Texts.fmt("ui.combat_title", {"area": names.area(area)})
+	# Бой двух других игроков человек только смотрит.
+	if not seats.has(human):
+		_title.text += " · " + tr("ui.combat_spectating")
 	_build_rounds()
 	for index in 2:
 		_clear(_sides[index])

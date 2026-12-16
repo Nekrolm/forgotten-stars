@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::board::{AreaId, Board, Border, SystemId};
 use crate::combat::{Combat, CombatCardId, CombatSetup};
-use crate::content::EventCardId;
+use crate::content::{EventCardId, OrderUpgradeId};
 #[cfg(test)]
 use crate::dice::Face;
 use crate::economy::{Assets, Materiel};
@@ -40,12 +40,31 @@ pub struct PlayerState {
     /// Боевая колода: последняя карта сверху. Порядок и состав скрыты от всех, в вид партии
     /// попадает только размер. Карты, взятые в бой, лежат в `GameState::combat`.
     pub(crate) combat_deck: Vec<CombatCardId>,
+    /// Состав боевой колоды по видам: базовые карты и купленные улучшения, по одному на вид
+    /// в порядке покупки. Состав открыт всем; каждой карты в колоде по две копии.
+    #[serde(default)]
+    pub deck_cards: Vec<CombatCardId>,
+    /// Купленные улучшения приказов в порядке покупки. Открыты всем.
+    #[serde(default)]
+    pub order_upgrades: Vec<OrderUpgradeId>,
+    /// Улучшения приказов, уже применённые в этом раунде. Снова доступны после фазы
+    /// обновления.
+    #[serde(default)]
+    pub used_upgrades: Vec<OrderUpgradeId>,
+    /// Замысел в игре у игрока: открытая карта события. Не больше одного.
+    #[serde(default)]
+    pub scheme: Option<EventCardId>,
 }
 
 impl PlayerState {
     /// Сколько карт в боевой колоде.
     pub fn combat_deck_size(&self) -> usize {
         self.combat_deck.len()
+    }
+
+    /// Есть ли у игрока улучшение приказа и не применено ли оно в этом раунде.
+    pub fn upgrade_ready(&self, upgrade: &OrderUpgradeId) -> bool {
+        self.order_upgrades.contains(upgrade) && !self.used_upgrades.contains(upgrade)
     }
 
     /// Сколько карт в колоде событий.

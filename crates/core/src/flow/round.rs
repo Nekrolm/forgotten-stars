@@ -43,14 +43,21 @@ impl Step for RoundFrame {
         }
         ctx.emit(EventKind::PhaseStarted { phase });
         Flow::Push(match phase {
+            Phase::Setup => unreachable!("the round never starts the setup"),
             Phase::Planning => Frame::Planning(PlanningFrame::new(ctx.state)),
             Phase::Operations => Frame::Operations(OperationsFrame::new(ctx.state)),
             Phase::Refresh => Frame::Refresh(RefreshFrame::new()),
         })
     }
 
-    fn resume(&mut self, _ctx: &mut Ctx<'_>, _result: FrameResult) {
+    fn resume(&mut self, ctx: &mut Ctx<'_>, _result: FrameResult) {
+        // Подготовка лежит над корневым шагом до первого раунда; после неё начинается
+        // планирование первого раунда.
+        if ctx.state.phase == Phase::Setup {
+            return;
+        }
         self.next = match self.next {
+            Phase::Setup => Phase::Planning,
             Phase::Planning => Phase::Operations,
             Phase::Operations => Phase::Refresh,
             Phase::Refresh => Phase::Planning,

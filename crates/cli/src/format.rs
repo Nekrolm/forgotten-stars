@@ -1,7 +1,7 @@
 //! Читаемые строки журнала событий для консоли.
 
 use stars_core::board::{AreaId, Board, Border, SystemId};
-use stars_core::event::EventKind;
+use stars_core::event::{EventKind, PlacementSource};
 use stars_core::player::Seat;
 use stars_core::session::Session;
 
@@ -32,6 +32,49 @@ pub fn event(board: &Board, session: &Session, kind: &EventKind) -> Option<Strin
         EventKind::GameStarted { first_player } => {
             format!("game starts, {} goes first", who(*first_player))
         }
+        EventKind::SystemsDealt { seat, tiles } => {
+            format!("{} receives systems {}", who(*seat), tiles.join(", "))
+        }
+        EventKind::SystemPlaced {
+            seat,
+            tile,
+            side,
+            rotation,
+            x,
+            y,
+            ..
+        } => format!(
+            "{} places {tile} side {side:?} turned {rotation} at ({x},{y})",
+            who(*seat)
+        ),
+        EventKind::StructurePlaced {
+            seat, kind, area, ..
+        } => format!("{} sets up a {kind:?} on {}", who(*seat), at(*area)),
+        EventKind::ObjectivePlaced { seat, owner, area } => format!(
+            "{} puts an objective of {} on {}",
+            who(*seat),
+            who(*owner),
+            at(*area)
+        ),
+        EventKind::ForcesReturned {
+            seat,
+            units,
+            structures,
+        } => format!(
+            "{} returns {} units and {} structures that do not fit",
+            who(*seat),
+            units.len(),
+            structures.len()
+        ),
+        EventKind::ObjectivesReturned { seat, owner, count } => format!(
+            "{} cannot place {count} objectives of {}",
+            who(*seat),
+            who(*owner)
+        ),
+        EventKind::StormPlaced { seat, border: b } => {
+            format!("{} places a storm at {}", who(*seat), border(*b))
+        }
+        EventKind::SetupFinished => "setup finished".to_owned(),
         EventKind::RoundStarted { round } => format!("\n=== round {round}"),
         EventKind::PhaseStarted { phase } => format!("--- {phase:?}"),
         EventKind::OrderPlaced { seat, system: s } => {
@@ -117,7 +160,7 @@ pub fn event(board: &Board, session: &Session, kind: &EventKind) -> Option<Strin
         EventKind::DieConverted { seat, from, to } => {
             format!("  {} turns a die {from:?} -> {to:?}", who(*seat))
         }
-        EventKind::CombatTokenGained { seat, face } => {
+        EventKind::CombatTokenGained { seat, face, .. } => {
             format!("  {} gains a {face:?} token", who(*seat))
         }
         EventKind::CombatTokensLost { seat, face, count } => {
@@ -196,6 +239,33 @@ pub fn event(board: &Board, session: &Session, kind: &EventKind) -> Option<Strin
             who(*seat),
             at(*area)
         ),
+        EventKind::CombatCardDiscarded { seat, card } => {
+            format!("  {} discards {}", who(*seat), card.0)
+        }
+        EventKind::DamageStepRepeated { .. } => "  the damage step repeats".to_owned(),
+        EventKind::CombatUpgradePurchased {
+            seat,
+            card,
+            replaced,
+            materiel,
+        } => format!(
+            "{} buys {} instead of {} for {materiel}",
+            who(*seat),
+            card.0,
+            replaced.0
+        ),
+        EventKind::OrderUpgradePurchased {
+            seat,
+            upgrade,
+            materiel,
+        } => format!("{} buys {} for {materiel}", who(*seat), upgrade.0),
+        EventKind::UnitPlaced {
+            seat,
+            kind,
+            area,
+            source: PlacementSource::Setup,
+            ..
+        } => format!("{} sets up a {kind} on {}", who(*seat), at(*area)),
         EventKind::UnitPlaced {
             seat, kind, area, ..
         } => format!("{} places a free {kind} on {}", who(*seat), at(*area)),
@@ -237,6 +307,83 @@ pub fn event(board: &Board, session: &Session, kind: &EventKind) -> Option<Strin
             border(*to)
         ),
         EventKind::StormStayed { seat, .. } => format!("{} cannot move any storm", who(*seat)),
+        EventKind::StormMoveCancelled { seat, storm } => format!(
+            "the storm move of {} is cancelled ({} stays)",
+            who(*seat),
+            border(*storm)
+        ),
+        EventKind::OrderUpgradeUsed { seat, upgrade } => {
+            format!("{} uses the order upgrade {}", who(*seat), upgrade.0)
+        }
+        EventKind::StructureSwapped {
+            seat,
+            area,
+            from,
+            to,
+        } => format!(
+            "{} turns the {from:?} on {} into a {to:?}",
+            who(*seat),
+            at(*area)
+        ),
+        EventKind::EventTokenAdded { seat, kind } => {
+            format!("{} puts a {kind:?} token on the event deck", who(*seat))
+        }
+        EventKind::SchemeEntered { seat, card } => {
+            format!("{} puts the scheme {} into play", who(*seat), card.0)
+        }
+        EventKind::SchemeDiscarded { seat, card } => {
+            format!(
+                "{} returns the scheme {} to the event deck",
+                who(*seat),
+                card.0
+            )
+        }
+        EventKind::SchemeUsed { seat, card } => {
+            format!(
+                "{} discards the scheme {} for its effect",
+                who(*seat),
+                card.0
+            )
+        }
+        EventKind::CombatCardPlayedForIcons { seat, card } => {
+            format!("  {} adds the icons of {}", who(*seat), card.0)
+        }
+        EventKind::CombatIconsBorrowed { seat, card, to } => format!(
+            "  {} borrows the icons of {} from {}",
+            who(*to),
+            card.0,
+            who(*seat)
+        ),
+        EventKind::ReinforcementPlaced { seat, .. } => {
+            format!("  {} adds a free reinforcement", who(*seat))
+        }
+        EventKind::AssetLost { seat, kind } => format!("{} loses a {kind:?}", who(*seat)),
+        EventKind::MaterielLost { seat, amount } => {
+            format!("{} loses {amount} materiel", who(*seat))
+        }
+        EventKind::UnitsWithdrawn {
+            seat,
+            units,
+            from,
+            to,
+        } => format!(
+            "  {} withdraws {} units from {} to {}",
+            who(*seat),
+            units.len(),
+            at(*from),
+            at(*to)
+        ),
+        EventKind::OrderShifted {
+            seat,
+            system: s,
+            top,
+        } => format!(
+            "{} moves an order to the {} of the stack on {}",
+            who(*seat),
+            if *top { "top" } else { "bottom" },
+            system(board, *s)
+        ),
+        EventKind::StrikeAimed { seat, .. } => format!("  {} aims the strike", who(*seat)),
         EventKind::FirstPlayerPassed { seat } => format!("{} becomes first player", who(*seat)),
         EventKind::PlayerEliminated { seat } => format!("*** {} is ELIMINATED", who(*seat)),
         EventKind::GameEnded { result } => {

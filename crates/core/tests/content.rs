@@ -181,11 +181,7 @@ fn every_world_is_named_in_both_languages() {
 #[test]
 fn all_content_loads_and_cross_checks() {
     let content = Content::builtin().expect("данные игры должны загружаться");
-    assert_eq!(
-        content.factions().len(),
-        2,
-        "в стартовом наборе две фракции"
-    );
+    assert_eq!(content.factions().len(), 4, "в игре четыре фракции");
     assert!(content.setup("duel").is_some());
 }
 
@@ -227,17 +223,24 @@ fn rule_terms_are_named_in_both_languages() {
 }
 
 #[test]
-fn starter_factions_follow_their_sheets() {
+fn factions_follow_their_sheets() {
     let content = Content::builtin().unwrap();
-    for faction in content.factions() {
+    // Фигурок и стартовых кораблей по листам фракций.
+    let expected = [
+        ("wardens", 27, 1),
+        ("choir", 27, 1),
+        ("remnant", 24, 2),
+        ("clans", 27, 0),
+    ];
+    for (id, total, start_ships) in expected {
+        let faction = content.faction(id).unwrap();
         assert_eq!(faction.materiel, 6, "стартовое снабжение {}", faction.id);
         let figures: u32 = faction.units.iter().map(|u| u32::from(u.figures)).sum();
-        assert_eq!(figures, 27, "фигурок у {}", faction.id);
+        assert_eq!(figures, total, "фигурок у {}", faction.id);
         assert_eq!(
             faction.start.structures.get(&StructureKind::Factory),
             Some(&1)
         );
-        // В стартовых силах ровно один корабль.
         let ships: u32 = faction
             .start
             .units
@@ -247,7 +250,7 @@ fn starter_factions_follow_their_sheets() {
             })
             .map(|(_, &n)| u32::from(n))
             .sum();
-        assert_eq!(ships, 1, "стартовых кораблей у {}", faction.id);
+        assert_eq!(ships, start_ships, "стартовых кораблей у {}", faction.id);
     }
 }
 
@@ -258,6 +261,8 @@ fn figure_supply_matches_the_components() {
     let expected = [
         ("wardens", [6, 6, 6, 3, 3, 3]),
         ("choir", [9, 6, 3, 3, 3, 3]),
+        ("remnant", [6, 3, 3, 3, 6, 3]),
+        ("clans", [9, 6, 3, 3, 3, 3]),
     ];
     let content = Content::builtin().unwrap();
     for (id, counts) in expected {
@@ -305,19 +310,18 @@ fn event_cards_and_abilities_are_named_and_described_in_both_languages() {
 }
 
 #[test]
-fn starter_factions_have_an_ability_and_a_reduced_event_deck() {
+fn starter_factions_have_an_ability_and_four_tactics_and_four_schemes() {
     let content = Content::builtin().unwrap();
     for faction in content.factions() {
         assert!(faction.dominate.is_some(), "способность {}", faction.id);
         let deck: Vec<_> = content.events().deck_of(&faction.id).collect();
         assert_eq!(deck.len(), stars_core::content::EVENT_DECK_SIZE);
-        // Урезанная колода: у каждой карты указатель шторма, способность у нескольких тактик.
-        let tactics = deck.iter().filter(|card| card.effect.is_some()).count();
-        assert!(
-            (2..deck.len()).contains(&tactics),
-            "тактик у {}: {tactics}",
-            faction.id
-        );
+        assert!(deck.iter().all(|card| card.effect.is_some()));
+        let schemes = deck
+            .iter()
+            .filter(|card| card.kind == stars_core::content::EventCardKind::Scheme)
+            .count();
+        assert_eq!(schemes, 4, "замыслов у {}", faction.id);
     }
 }
 
@@ -337,20 +341,44 @@ fn combat_cards_are_named_and_described_in_both_languages() {
 }
 
 #[test]
-fn starter_factions_have_five_basic_combat_cards_in_two_copies() {
+fn starter_factions_have_five_basic_and_nine_upgrade_combat_cards() {
     let content = Content::builtin().unwrap();
     for faction in content.factions() {
-        let cards: Vec<_> = content
-            .combat_cards()
-            .cards()
-            .iter()
-            .filter(|card| card.faction == faction.id)
-            .collect();
-        assert_eq!(cards.len(), 5, "базовых карт у {}", faction.id);
+        let cards: Vec<_> = content.combat_cards().of_faction(&faction.id).collect();
+        let basic = cards.iter().filter(|card| !card.is_upgrade()).count();
+        assert_eq!(basic, 5, "базовых карт у {}", faction.id);
+        assert_eq!(cards.len() - basic, 9, "улучшений у {}", faction.id);
         assert!(cards.iter().all(|card| card.copies == 2));
         assert_eq!(
             content.combat_cards().deck_of(&faction.id).len(),
             stars_core::content::COMBAT_DECK_SIZE
+        );
+    }
+}
+
+#[test]
+fn starter_factions_have_five_order_upgrades_named_in_both_languages() {
+    let content = Content::builtin().unwrap();
+    let ids: BTreeSet<String> = content
+        .order_upgrades()
+        .upgrades()
+        .iter()
+        .map(|upgrade| upgrade.id.0.clone())
+        .collect();
+    for faction in content.factions() {
+        let count = content.order_upgrades().of_faction(&faction.id).count();
+        assert_eq!(count, 5, "улучшений приказов у {}", faction.id);
+    }
+    for text in [TEXT_EN, TEXT_RU] {
+        assert_eq!(
+            names(text, "order_upgrade"),
+            ids,
+            "названия улучшений приказов"
+        );
+        assert_eq!(
+            names(text, "order_upgrade_text"),
+            ids,
+            "тексты улучшений приказов"
         );
     }
 }

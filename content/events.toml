@@ -1,18 +1,57 @@
 # Карты событий. Формат описан в docs/factions.md, раздел «Карты событий».
 #
-# У каждой фракции своя колода из восьми карт. Пока колоды урезаны, как задумано
-# в стартовом наборе (docs/roadmap.md): у каждой карты есть указатель движения шторма
-# (два направления из восьми), а способность есть только у нескольких простейших тактик.
+# У каждой фракции своя колода из восьми карт: четыре тактики и четыре замысла. У каждой
+# карты есть указатель движения шторма (два направления из восьми) и способность.
 # Названия и тексты карт лежат в text/ru.toml и text/en.toml под ключами [event]
 # и [event_text].
 #
-# Способности (effect):
-#   place_free_units — поставить бесплатные отряды на свой мир, один вариант на выбор;
-#                      world: any (любой свой мир), with_own_structure (свой мир со своей
-#                      постройкой), system_without_kind (свой мир в системе без своих
-#                      отрядов этого вида);
-#   world_bounty     — свой мир: ресурсы по его значку или снабжение по его доходу;
-#   gain_assets      — получить перечисленные жетоны ресурсов.
+# Способности тактик (effect):
+#   place_free_units        — поставить бесплатные отряды на свой мир, один вариант на выбор;
+#                             world: any (любой свой мир), with_own_structure (свой мир со
+#                             своей постройкой), system_without_kind (свой мир в системе без
+#                             своих отрядов этого вида), with_own_unit (свой мир со своим
+#                             отрядом вида beside);
+#   world_bounty            — свой мир: ресурсы по его значку или снабжение по его доходу;
+#   gain_assets             — получить перечисленные жетоны ресурсов;
+#   place_bastion           — бастион на свой мир: даром на мир без построек или за cost
+#                             снабжения на мир без бастиона сверх предела построек;
+#   order_upgrade_discount  — купить улучшение приказа, скидка 1 за свой мир с бастионом;
+#   sacrifice_for_upgrade   — уничтожить свой отряд unit и даром взять улучшение уровнем не
+#                             выше числа штормов на границах его системы;
+#   echo_draw               — взять count верхних карт и применить способность одной тактики;
+#   drift_ship              — корабль unit из запаса или своя такая же из пустоты — в ничью
+#                             пустоту;
+#   combat_upgrade_discount — купить боевое улучшение, скидка 1 за свой мир со своим городом;
+#   place_city              — город за cost на свой или ничей мир без построек и без своего
+#                             жетона цели;
+#   drop_unit               — свой наземный отряд с мира — на любой ничей мир поля;
+#   shakedown               — получить materiel снабжения; соперник сам сбрасывает один свой
+#                             жетон ресурса.
+#
+# Способности замыслов (окно в скобках):
+#   strike_all_offence      — кубики своего орбитального удара на атаку (после броска);
+#   rally_unit              — свой дрогнувший участник боя в строй (начало шага урона);
+#   aegis_tokens            — base жетонов защиты и по одному за кузню (начало шага урона);
+#   rout_unit               — участник боя противника дрожит (конец шага урона);
+#   rally_system            — все свои отряды системы в строй (вместо раскрытия приказа);
+#   rout_in_system          — вражеский отряд в системе со своим отрядом дрожит (вместо
+#                             раскрытия приказа);
+#   cross_storms_and_morale — отряды пересекают штормы, в бою кубик духа (начало наступления);
+#   turn_storm              — отменить чужое движение шторма и сдвинуть его самому;
+#   withdraw_all            — все свои отряды боя уходят в соседнюю свою область и в этом
+#                             раунде исполнения урона не получают (начало шага урона);
+#   raze_structure          — разрушить постройку на мире своего боя (конец шага урона);
+#   shift_order             — свой жетон приказа в стопке наверх или вниз (конец планирования);
+#   relocate_group          — отряды одной своей области перенести в одну свою или ничью
+#                             область того же вида (вместо раскрытия приказа);
+#   strike_reroll_and_die   — перебросить кубики своего удара по одному, затем добавить кубик
+#                             любой грани (после броска удара);
+#   raid_advance            — наступление без приказа на систему, где не меньше min_units
+#                             своих отрядов (вместо раскрытия приказа);
+#   finish_routed           — дрогнувший отряд противника в своём бою уничтожается (когда он
+#                             дрогнул);
+#   cheap_unit              — покупка отряда дешевле на число своих жетонов подкрепления
+#                             (при покупке отряда).
 
 # ---------------------------------------------------------------- Конклав Стражей
 
@@ -20,7 +59,7 @@
 id = "garrison_call"
 faction = "wardens"
 kind = "tactic"
-storm = ["north", "east"]
+storm = ["north", "south"]
 
 [event.effect]
 effect = "place_free_units"
@@ -30,47 +69,53 @@ choices = [
 ]
 
 [[event]]
-id = "tithe"
+id = "raise_the_bulwark"
 faction = "wardens"
 kind = "tactic"
-storm = ["south", "west"]
-effect = { effect = "world_bounty" }
-
-[[event]]
-id = "signal_fire"
-faction = "wardens"
-kind = "tactic"
-storm = ["north_east", "south_west"]
-
-[[event]]
-id = "quiet_watch"
-faction = "wardens"
-kind = "tactic"
-storm = ["east", "south"]
-
-[[event]]
-id = "star_chart"
-faction = "wardens"
-kind = "tactic"
-storm = ["north_west", "south_east"]
+storm = ["east", "west"]
+effect = { effect = "place_bastion", cost = 2 }
 
 [[event]]
 id = "orders_vow"
 faction = "wardens"
 kind = "tactic"
-storm = ["west", "north"]
+storm = ["north_west", "south_east"]
+effect = { effect = "order_upgrade_discount" }
+
+[[event]]
+id = "tithe"
+faction = "wardens"
+kind = "tactic"
+storm = ["north_east", "south_west"]
+effect = { effect = "world_bounty" }
 
 [[event]]
 id = "beacon_ray"
 faction = "wardens"
-kind = "tactic"
+kind = "scheme"
+storm = ["north_west", "south_east"]
+effect = { effect = "strike_all_offence" }
+
+[[event]]
+id = "signal_fire"
+faction = "wardens"
+kind = "scheme"
 storm = ["east", "west"]
+effect = { effect = "rally_unit" }
 
 [[event]]
 id = "long_vigil"
 faction = "wardens"
-kind = "tactic"
+kind = "scheme"
+storm = ["north_east", "south_west"]
+effect = { effect = "rally_system" }
+
+[[event]]
+id = "forged_aegis"
+faction = "wardens"
+kind = "scheme"
 storm = ["north", "south"]
+effect = { effect = "aegis_tokens", base = 2 }
 
 # ---------------------------------------------------------------- Багровый Хор
 
@@ -78,7 +123,7 @@ storm = ["north", "south"]
 id = "new_voices"
 faction = "choir"
 kind = "tactic"
-storm = ["south", "east"]
+storm = ["north_east", "south_west"]
 
 [event.effect]
 effect = "place_free_units"
@@ -88,44 +133,173 @@ choices = [
 ]
 
 [[event]]
-id = "gifts_of_the_flock"
+id = "rift_offering"
 faction = "choir"
 kind = "tactic"
-storm = ["north", "west"]
-effect = { effect = "gain_assets", assets = ["forge", "reinforcement"] }
-
-[[event]]
-id = "discordant_chorus"
-faction = "choir"
-kind = "tactic"
-storm = ["north_east", "north_west"]
+storm = ["east", "west"]
+effect = { effect = "sacrifice_for_upgrade", unit = "novice" }
 
 [[event]]
 id = "rift_echo"
 faction = "choir"
 kind = "tactic"
-storm = ["south_east", "south_west"]
+storm = ["north", "south"]
+effect = { effect = "echo_draw", count = 3 }
 
 [[event]]
-id = "crimson_sermon"
+id = "gifts_of_the_flock"
 faction = "choir"
 kind = "tactic"
-storm = ["west", "south"]
-
-[[event]]
-id = "ash_hymn"
-faction = "choir"
-kind = "tactic"
-storm = ["east", "north"]
+storm = ["north_west", "south_east"]
+effect = { effect = "gain_assets", assets = ["forge", "reinforcement"] }
 
 [[event]]
 id = "void_hum"
 faction = "choir"
+kind = "scheme"
+storm = ["north_west", "south_east"]
+effect = { effect = "cross_storms_and_morale" }
+
+[[event]]
+id = "discordant_chorus"
+faction = "choir"
+kind = "scheme"
+storm = ["east", "west"]
+effect = { effect = "rout_unit" }
+
+[[event]]
+id = "ash_hymn"
+faction = "choir"
+kind = "scheme"
+storm = ["north", "south"]
+effect = { effect = "rout_in_system" }
+
+[[event]]
+id = "storm_turn"
+faction = "choir"
+kind = "scheme"
+storm = ["north_east", "south_west"]
+effect = { effect = "turn_storm" }
+
+# ---------------------------------------------------------------- Наследие Ашар
+
+[[event]]
+id = "silent_flotilla"
+faction = "remnant"
+kind = "tactic"
+storm = ["north", "south"]
+effect = { effect = "drift_ship", unit = "shard_skiff" }
+
+[[event]]
+id = "relic_exchange"
+faction = "remnant"
+kind = "tactic"
+storm = ["north_west", "south_east"]
+effect = { effect = "combat_upgrade_discount" }
+
+[[event]]
+id = "glass_forges"
+faction = "remnant"
+kind = "tactic"
+storm = ["east", "west"]
+effect = { effect = "gain_assets", assets = ["forge", "forge"] }
+
+[[event]]
+id = "lightborne_city"
+faction = "remnant"
+kind = "tactic"
+storm = ["north_east", "south_west"]
+effect = { effect = "place_city", cost = 1 }
+
+[[event]]
+id = "vanishing_light"
+faction = "remnant"
+kind = "scheme"
+storm = ["north", "south"]
+effect = { effect = "withdraw_all" }
+
+[[event]]
+id = "foreseen_path"
+faction = "remnant"
+kind = "scheme"
+storm = ["east", "west"]
+effect = { effect = "shift_order" }
+
+# Записано с официальным исправлением: переносятся только свои отряды.
+[[event]]
+id = "woven_passage"
+faction = "remnant"
+kind = "scheme"
+storm = ["north_east", "south_west"]
+effect = { effect = "relocate_group" }
+
+[[event]]
+id = "sky_lens"
+faction = "remnant"
+kind = "scheme"
+storm = ["north_west", "south_east"]
+effect = { effect = "strike_reroll_and_die" }
+
+# ---------------------------------------------------------------- Ржавые кланы
+
+[[event]]
+id = "spare_hands"
+faction = "clans"
+kind = "tactic"
+storm = ["east", "west"]
+effect = { effect = "gain_assets", assets = ["reinforcement", "reinforcement"] }
+
+[[event]]
+id = "drop_crew"
+faction = "clans"
+kind = "tactic"
+storm = ["north_east", "south_west"]
+effect = { effect = "drop_unit" }
+
+[[event]]
+id = "fresh_recruits"
+faction = "clans"
 kind = "tactic"
 storm = ["north", "south"]
 
+[event.effect]
+effect = "place_free_units"
+choices = [
+    { unit = "scrapper", count = 2, world = "with_own_unit", beside = "welder" },
+    { unit = "scrapper", count = 1, world = "any" },
+]
+
 [[event]]
-id = "cracked_mask"
-faction = "choir"
+id = "shakedown"
+faction = "clans"
 kind = "tactic"
+storm = ["north_west", "south_east"]
+effect = { effect = "shakedown", materiel = 2 }
+
+[[event]]
+id = "torch_the_works"
+faction = "clans"
+kind = "scheme"
+storm = ["north_west", "south_east"]
+effect = { effect = "raze_structure" }
+
+[[event]]
+id = "sudden_raid"
+faction = "clans"
+kind = "scheme"
 storm = ["east", "west"]
+effect = { effect = "raid_advance", min_units = 2 }
+
+[[event]]
+id = "no_quarter"
+faction = "clans"
+kind = "scheme"
+storm = ["north_east", "south_west"]
+effect = { effect = "finish_routed" }
+
+[[event]]
+id = "bulk_haggle"
+faction = "clans"
+kind = "scheme"
+storm = ["north", "south"]
+effect = { effect = "cheap_unit" }

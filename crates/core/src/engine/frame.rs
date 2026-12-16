@@ -11,7 +11,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::abilities::{CardFrame, FactionAbilityFrame};
+use crate::abilities::{CardFrame, FactionAbilityFrame, UpgradeFrame, WindowFrame};
 use crate::combat::{CombatFrame, CombatOutcome, DamageFrame, RetreatFrame};
 use crate::content::{Content, FactionDef};
 use crate::decision::{Command, DecisionRequest};
@@ -22,10 +22,12 @@ use crate::flow::operations::OperationsFrame;
 use crate::flow::planning::PlanningFrame;
 use crate::flow::refresh::RefreshFrame;
 use crate::flow::round::RoundFrame;
+use crate::flow::setup::SetupFrame;
 use crate::ops::advance::AdvanceFrame;
 use crate::ops::deploy::DeployFrame;
 use crate::ops::dominate::DominateFrame;
 use crate::ops::order::OrderFrame;
+use crate::ops::strategize::ShopFrame;
 use crate::orbital::OrbitalFrame;
 use crate::player::Seat;
 use crate::state::GameState;
@@ -83,6 +85,8 @@ impl<'a> Ctx<'a> {
         let event = Event { visibility, kind };
         let reactions = self.state.triggers.matching(&event);
         self.state.reactions.extend(reactions);
+        let schemes = crate::abilities::scheme_reactions(self.content, self.state, &event);
+        self.state.reactions.extend(schemes);
         self.events.push(event);
     }
 
@@ -127,6 +131,7 @@ pub(crate) trait Step {
 #[serde(tag = "frame", rename_all = "snake_case")]
 pub(crate) enum Frame {
     Round(RoundFrame),
+    Setup(SetupFrame),
     Planning(PlanningFrame),
     Operations(OperationsFrame),
     Order(OrderFrame),
@@ -142,12 +147,16 @@ pub(crate) enum Frame {
     EventStep(EventStepFrame),
     FactionAbility(FactionAbilityFrame),
     Card(CardFrame),
+    Shop(ShopFrame),
+    Window(WindowFrame),
+    Upgrade(UpgradeFrame),
 }
 
 macro_rules! dispatch {
     ($self:ident, $frame:ident => $body:expr) => {
         match $self {
             Frame::Round($frame) => $body,
+            Frame::Setup($frame) => $body,
             Frame::Planning($frame) => $body,
             Frame::Operations($frame) => $body,
             Frame::Order($frame) => $body,
@@ -163,6 +172,9 @@ macro_rules! dispatch {
             Frame::EventStep($frame) => $body,
             Frame::FactionAbility($frame) => $body,
             Frame::Card($frame) => $body,
+            Frame::Shop($frame) => $body,
+            Frame::Window($frame) => $body,
+            Frame::Upgrade($frame) => $body,
         }
     };
 }

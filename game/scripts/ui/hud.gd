@@ -29,14 +29,15 @@ const LOG_DIM := "#9aa3b5"
 @onready var mode_bar: ModeBar = %ModeBar
 @onready var combat_hud: CombatHud = %CombatHud
 @onready var faction_panel: FactionPanel = %FactionPanel
+@onready var planet_tip: PlanetTip = %PlanetTip
 @onready var _round: Label = %RoundLabel
 @onready var _phase: Label = %PhaseLabel
 @onready var _turn: Label = %TurnLabel
-@onready var _first: Label = %FirstLabel
+@onready var _players: HBoxContainer = %Players
 @onready var _faction: Label = %FactionLabel
 @onready var _stats: GridContainer = %Stats
 @onready var _player_panel: Control = %PlayerPanel
-@onready var _opponents: HBoxContainer = %Opponents
+@onready var _scheme_slot: HBoxContainer = %SchemeSlot
 @onready var _log_panel: Control = %LogPanel
 @onready var _log: RichTextLabel = %Log
 @onready var _info: Label = %InfoLabel
@@ -59,7 +60,7 @@ var _cue_time := 0.0
 ## `{"group": true, "title", "event", "summary", "lines": [], "open"}`.
 var _entries: Array = []
 var _open_group: Dictionary = {}
-var _opponents_key := ""
+var _players_key := ""
 
 
 func _ready() -> void:
@@ -109,6 +110,12 @@ func _reserve_bar_space() -> void:
 	mode_bar.reserve_left = left
 	mode_bar.reserve_right = right
 	mode_bar.bottom_margin = ModeBar.BOTTOM_MARGIN
+	var height := get_viewport().get_visible_rect().size.y
+	var top := height
+	for panel: Control in [_player_panel, _log_panel]:
+		if panel.visible:
+			top = minf(top, panel.get_rect().position.y)
+	mode_bar.raised_margin = height - top + 8.0
 	if combat_hud.is_open():
 		combat_hud.reserve_left = 12.0
 		combat_hud.reserve_right = right
@@ -128,7 +135,6 @@ func update_view(new_view: Dictionary, with_names: Names) -> void:
 	names = with_names
 	_round.text = Texts.fmt("ui.round", {"round": int(view["round"]), "max": ROUNDS})
 	_phase.text = tr("phase." + String(view["phase"]))
-	_first.text = Texts.fmt("ui.first_player", {"who": names.seat(int(view["first_player"]))})
 	var human := int(view["viewer"])
 	var waiting: Array[String] = []
 	var human_waits := false
@@ -147,7 +153,7 @@ func update_view(new_view: Dictionary, with_names: Names) -> void:
 	else:
 		_turn.text = Texts.fmt("ui.waiting_for", {"who": ", ".join(waiting)})
 	_update_player(view["players"][human], human)
-	_update_opponents(human)
+	_update_players(human)
 	faction_panel.refresh(view)
 	combat_hud.update(view)
 	_reserve_bar_space.call_deferred()
@@ -177,6 +183,23 @@ func _update_player(player: Dictionary, human: int) -> void:
 	]
 	for row: Array in rows:
 		_add_stat(tr(String(row[0])), String(row[1]), tr(String(row[2])) if not String(row[2]).is_empty() else "")
+	var upgrades: Array = player.get("order_upgrades", [])
+	if not upgrades.is_empty():
+		var lines: Array[String] = []
+		var fresh := 0
+		for owned: Dictionary in upgrades:
+			var used := bool(owned.get("used", false))
+			if not used:
+				fresh += 1
+			lines.append(("✓ " if used else "▲ ") + names.order_upgrade(String(owned["upgrade"])))
+		_add_stat(tr("ui.upgrades_short"), "%d/%d" % [fresh, upgrades.size()], "\n".join(lines))
+	for child in _scheme_slot.get_children():
+		_scheme_slot.remove_child(child)
+		child.queue_free()
+	var scheme: Variant = player.get("scheme")
+	_scheme_slot.visible = scheme != null
+	if scheme != null:
+		_scheme_slot.add_child(SchemeChip.make(String(scheme), names, true))
 
 
 func _add_stat(title: String, value: String, tooltip: String) -> void:
@@ -197,28 +220,78 @@ func _add_stat(title: String, value: String, tooltip: String) -> void:
 	_stats.add_child(value_label)
 
 
-## Кнопки соперников в верхней строке: открывают их открытую информацию.
-func _update_opponents(human: int) -> void:
+## Полоса игроков в верхней строке: все места в порядке хода этого раунда (первый игрок
+## отмечен звёздочкой), тот, чьего хода ждут, подчёркнут, у кого в игре замысел — ромб.
+## Щелчок открывает открытую информацию места: так переключаются между соперниками.
+func _update_players(human: int) -> void:
+	var waiting := {}
+	for item: Dictionary in view.get("waiting_for", []):
+		waiting[int(item["seat"])] = true
+	var order: Array = view.get("turn_order", [])
+	var seats: Array = order.map(func(seat: Variant) -> int: return int(seat))
+	# Выбывшие в порядок хода не входят, но остаются в полосе последними.
+	for player: Dictionary in view["players"]:
+		if not seats.has(int(player["seat"])):
+			seats.append(int(player["seat"]))
 	var key := ""
-	for player: Dictionary in view["players"]:
-		key += "%d:%s:%s;" % [int(player["seat"]), player["faction"], player.get("eliminated", false)]
-	if key == _opponents_key:
+	for seat: int in seats:
+		var player: Dictionary = view["players"][seat]
+		key += "%d:%s:%s:%s:%s;" % [seat, player["faction"], player.get("eliminated", false),
+			waiting.has(seat), player.get("scheme")]
+	key += str(view.get("first_player"))
+	if key == _players_key:
 		return
-	_opponents_key = key
-	for child in _opponents.get_children():
+	_players_key = key
+	for child in _players.get_children():
+		_players.remove_child(child)
 		child.queue_free()
-	for player: Dictionary in view["players"]:
-		var seat := int(player["seat"])
-		if seat == human:
-			continue
+	var first := int(view.get("first_player", -1))
+	var names_in_order: Array[String] = []
+	for seat: int in seats:
+		var player: Dictionary = view["players"][seat]
+		var faction := String(player["faction"])
+		var color: Color = SectorMap.FACTION_COLORS.get(faction, Color.WHITE)
+		var eliminated := bool(player.get("eliminated", false))
 		var button := Button.new()
+		button.name = "Seat_%d" % seat
 		button.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-		button.text = names.faction(seat)
-		button.tooltip_text = tr("ui.opponent_tip")
-		button.add_theme_color_override("font_color",
-			SectorMap.FACTION_COLORS.get(String(player["faction"]), Color.WHITE).lightened(0.45))
-		button.pressed.connect(func() -> void: open_faction(seat, FactionPanel.TAB_OVERVIEW))
-		_opponents.add_child(button)
+		button.focus_mode = Control.FOCUS_NONE
+		var text := tr("faction_short." + faction)
+		if seat == first:
+			text = "★ " + text
+		if player.get("scheme") != null:
+			text += " ◆"
+		button.text = text
+		var tip := names.seat(seat)
+		if seat == first:
+			tip += "\n" + tr("ui.first_player_mark")
+		if player.get("scheme") != null:
+			tip += "\n" + Texts.fmt("ui.scheme_of", {"card": names.event_card(String(player["scheme"]))})
+		if eliminated:
+			tip += "\n" + tr("ui.eliminated")
+		button.tooltip_text = tip + "\n" + tr("ui.opponent_tip" if seat != human else "ui.own_panel_tip")
+		var font := color.lightened(0.5) if not eliminated else Color(0.45, 0.47, 0.52)
+		button.add_theme_color_override("font_color", font)
+		button.add_theme_color_override("font_hover_color", font.lightened(0.3))
+		var style := StyleBoxFlat.new()
+		style.bg_color = Color(color, 0.18 if not eliminated else 0.05)
+		style.set_content_margin_all(4)
+		style.content_margin_left = 8
+		style.content_margin_right = 8
+		style.set_corner_radius_all(3)
+		if waiting.has(seat):
+			style.border_color = color.lightened(0.4)
+			style.border_width_bottom = 3
+		button.add_theme_stylebox_override("normal", style)
+		var hover := style.duplicate() as StyleBoxFlat
+		hover.bg_color = Color(color, 0.32)
+		button.add_theme_stylebox_override("hover", hover)
+		button.add_theme_stylebox_override("pressed", hover)
+		button.pressed.connect(func() -> void:
+			open_faction(seat, FactionPanel.TAB_OVERVIEW))
+		_players.add_child(button)
+		names_in_order.append(names.faction(seat))
+	_players.tooltip_text = Texts.fmt("ui.turn_order", {"order": " → ".join(names_in_order)})
 
 
 ## Открыть открытую информацию места на вкладке (сводка, колоды, справочник).
@@ -301,7 +374,7 @@ func _append_entry(index: int) -> void:
 
 
 func _line_text(entry: Dictionary, id: String, nested: bool) -> String:
-	var text := _escape(String(entry["text"]))
+	var text := _colour_factions(_escape(String(entry["text"])))
 	match String(entry["style"]):
 		"round":
 			text = "\n[b]%s[/b]" % text
@@ -312,6 +385,20 @@ func _line_text(entry: Dictionary, id: String, nested: bool) -> String:
 	if nested:
 		text = "   [color=%s][font_size=13]%s[/font_size][/color]" % [LOG_DIM, text]
 	return "[url=e%s]%s[/url]" % [id, text]
+
+
+## Названия фракций в строке журнала — цветом фракции.
+func _colour_factions(text: String) -> String:
+	if names == null:
+		return text
+	for seat in names.factions.size():
+		var faction := String(names.factions[seat])
+		var title := names.faction(seat)
+		if title.is_empty() or not text.contains(title):
+			continue
+		var color: Color = SectorMap.FACTION_COLORS.get(faction, Color.WHITE).lightened(0.45)
+		text = text.replace(title, "[color=#%s]%s[/color]" % [color.to_html(false), title])
+	return text
 
 
 static func _escape(text: String) -> String:
@@ -362,6 +449,14 @@ func show_info(text: String) -> void:
 	_info.text = text
 
 
+## Окошко над миром под мышью или скрыть (`area < 0`).
+func show_planet(area: int) -> void:
+	if area < 0 or view.is_empty() or faction_panel.visible or _game_over.visible:
+		planet_tip.hide_tip()
+		return
+	planet_tip.show_world(area, view, names)
+
+
 func toast(text: String) -> void:
 	_toast.text = text
 	_toast.visible = true
@@ -405,7 +500,8 @@ func show_game_over(result: Dictionary, with_names: Names) -> void:
 		var seat := int(standing["seat"])
 		var color: Color = CardTile.CHOSEN_COLOR if winners.has(float(seat)) or winners.has(seat) \
 			else Color(0.9, 0.92, 0.96)
-		_standing_cell(names.seat(seat), color)
+		var faction_color: Color = SectorMap.FACTION_COLORS.get(names.factions[seat] if seat < names.factions.size() else "", Color.WHITE)
+		_standing_cell(names.seat(seat), color if color == CardTile.CHOSEN_COLOR else faction_color.lightened(0.5))
 		_standing_cell(str(int(standing["objectives"])), color)
 		_standing_cell(str(int(standing["worlds"])), color)
 		_standing_cell(str(int(standing["units"])), color)
