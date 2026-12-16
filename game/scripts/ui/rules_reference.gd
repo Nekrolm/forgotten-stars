@@ -116,7 +116,9 @@ func show_section(id: String) -> void:
 		child.queue_free()
 	var button := _list.get_node_or_null("Section_" + id) as Button
 	if button != null:
-		button.set_pressed_no_signal(true)
+		# Через `button_pressed`, а не `set_pressed_no_signal`: только так группа снимает
+		# отметку с прежнего раздела (сигнал `pressed` при этом не приходит).
+		button.button_pressed = true
 	match id:
 		"round":
 			_heading(tr("rules.section_round"))
@@ -274,7 +276,12 @@ func _icons() -> void:
 	grid.add_theme_constant_override("v_separation", 8)
 	_body.add_child(grid)
 	for face: String in ["offence", "defence", "morale"]:
-		_icon_row(grid, Icons.face(face, 22.0), tr("face." + face), tr("rules.icon_" + face))
+		var face_name := tr("face." + face)
+		_icon_row(grid, Icons.face(face, 22.0), face_name.left(1).to_upper() + face_name.substr(1),
+			tr("rules.icon_" + face))
+	for order: String in ["advance", "deploy", "dominate", "strategize"]:
+		_icon_row(grid, Icons.order(order, 22.0, Color(0.85, 0.87, 0.92)), tr("order." + order),
+			tr("order_text." + order))
 	for asset: String in ["materiel", "forge", "cache", "reinforcement", "any", "capacity", "objective"]:
 		_icon_row(grid, Icons.resource(asset, 22.0, Glyph.COLORS.get(asset, Color.WHITE)),
 			tr("rules.icon_name_" + asset), tr("rules.icon_" + asset))

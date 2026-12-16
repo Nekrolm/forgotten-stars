@@ -18,6 +18,8 @@ const SOURCES := ["dice", "tokens", "cards", "units", "reinforcements", "bastion
 const HAND_BOTTOM := 34.0
 const DIM := Color(0.62, 0.66, 0.74)
 const HAND_SIZE: Vector2 = CardFace.COMBAT_HAND_SIZE
+## Насколько рука может уменьшиться, чтобы встать между своей панелью и журналом.
+const HAND_MIN_SCALE := 0.8
 
 ## Сколько места по краям занято другими панелями (журнал справа).
 var reserve_left := 0.0
@@ -347,7 +349,7 @@ func hand_buttons(all := false) -> Array:
 func hand_height() -> float:
 	if not visible or not _hand.visible or _hand.get_child_count() == 0:
 		return 0.0
-	return HAND_SIZE.y + HAND_BOTTOM + 10.0
+	return (HAND_SIZE.y + HAND_BOTTOM) * _hand.scale.y + 10.0
 
 
 func _fit_hand() -> void:
@@ -355,12 +357,17 @@ func _fit_hand() -> void:
 	var width := _hand.get_combined_minimum_size().x
 	var left := reserve_left
 	var right := screen.x - reserve_right
-	if right - left < width:
+	# Рука не налезает на свою панель и журнал: если места мало, карты чуть мельче
+	# (наведение всё равно показывает увеличенную карту); совсем мало — на всю ширину.
+	var fit := clampf((right - left) / maxf(width, 1.0), HAND_MIN_SCALE, 1.0)
+	if right - left < width * fit:
 		left = 0.0
 		right = screen.x
+		fit = clampf(screen.x / maxf(width, 1.0), HAND_MIN_SCALE, 1.0)
 	_hand.size = _hand.get_combined_minimum_size()
-	_hand.position = Vector2(roundf(left + (right - left - width) / 2.0),
-		screen.y - HAND_SIZE.y - HAND_BOTTOM)
+	_hand.scale = Vector2.ONE * fit
+	_hand.position = Vector2(roundf(left + (right - left - width * fit) / 2.0),
+		screen.y - (HAND_SIZE.y + HAND_BOTTOM) * fit)
 
 
 ## Пока открыта карта вокруг боя, рука и итог боя убираются, чтобы не закрывать области.

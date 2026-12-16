@@ -127,8 +127,23 @@ func refit_bars() -> void:
 	_reserve_bar_space.call_deferred()
 
 
+## Верхняя строка не шире экрана: на узком экране (крупный масштаб интерфейса) сначала
+## прячется подпись «Скорость», затем название фазы. Кнопки остаются всегда.
+func _fit_top_bar() -> void:
+	var row := $Root/TopBar/Pad/Row as HBoxContainer
+	var optional: Array[Control] = [row.get_node("SpeedTitle") as Control, _phase]
+	for label in optional:
+		label.visible = true
+	var room := get_viewport().get_visible_rect().size.x - 24.0
+	for label in optional:
+		if row.get_combined_minimum_size().x <= room:
+			break
+		label.visible = false
+
+
 ## Полоса режима и рука в бою встают между своей панелью и журналом.
 func _reserve_bar_space() -> void:
+	_fit_top_bar()
 	var left := _player_panel.get_rect().end.x + 12.0 if _player_panel.visible else 12.0
 	var screen := get_viewport().get_visible_rect().size.x
 	var right := screen - _log_panel.get_rect().position.x + 12.0 if _log_panel.visible else 12.0

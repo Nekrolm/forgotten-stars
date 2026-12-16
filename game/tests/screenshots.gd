@@ -82,7 +82,9 @@ func _initialize() -> void:
 	# `SHOT_UI_SCALE` — масштаб интерфейса из настроек (0.85, 1.0, 1.15, 1.3).
 	var ui_scale := OS.get_environment("SHOT_UI_SCALE")
 	if not ui_scale.is_empty():
-		root.content_scale_factor = float(ui_scale)
+		Settings.path = "user://shots_settings.cfg"
+		Settings.reset()
+		Settings.set_value("graphics", "ui_scale", float(ui_scale))
 	if OS.get_environment("SHOT_MENU") != "0":
 		var menu: Node = load("res://scenes/main_menu.tscn").instantiate()
 		root.add_child(menu)
@@ -172,7 +174,7 @@ func _play(game_spec: Dictionary, last: bool) -> void:
 			break
 		# Все нужные снимки сделаны: партию можно не доигрывать.
 		if wanted.keys().all(func(k: String) -> bool: return taken.has(k)) \
-				and (not last or taken.has("panels")) and not OS.get_environment("SHOT_KINDS").is_empty():
+				and (not last or taken.has("panels") or OS.get_environment("SHOT_PANELS") == "0") and not OS.get_environment("SHOT_KINDS").is_empty():
 			break
 		if client.request.is_empty():
 			continue
