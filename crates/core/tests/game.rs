@@ -1,7 +1,8 @@
 //! Партии целиком через открытый интерфейс ядра: запрос решения, команда, события, вид.
 //!
-//! Игроков заменяет случайный выбор из допустимых вариантов. Пока бой, обновление и победа
-//! стоят заглушками, партия идёт восемь раундов и заканчивается без победителя.
+//! Игроков заменяет случайный выбор из допустимых вариантов. Бой и орбитальный удар
+//! настоящие; пока обновление и победа стоят заглушками, партия идёт восемь раундов
+//! и заканчивается без победителя.
 
 use std::sync::Arc;
 
@@ -13,7 +14,7 @@ use stars_core::pieces::AreaStatus;
 use stars_core::player::Seat;
 use stars_core::rng::Rng;
 use stars_core::view::GameView;
-use stars_core::{Command, DecisionKind, Event, Game, GameConfig, Pending};
+use stars_core::{Command, DecisionKind, Event, EventKind, Game, GameConfig, Pending};
 
 fn content() -> Arc<Content> {
     Arc::new(Content::builtin().expect("builtin content"))
@@ -29,7 +30,43 @@ fn config(seed: u64) -> GameConfig {
 }
 
 /// Сыграть партию случайными ходами. Возвращает журнал команд и все события.
-fn random_game(seed: u64, mut check: impl FnMut(&Game)) -> (Vec<(Seat, Command)>, Vec<Event>) {
+fn random_game(seed: u64, check: impl FnMut(&Game)) -> (Vec<(Seat, Command)>, Vec<Event>) {
+    play(seed, false, check)
+}
+
+/// Как `random_game`, но игроки неохотно заканчивают движение и кладут больше
+/// наступлений, поэтому бои случаются часто.
+fn aggressive_game(seed: u64, check: impl FnMut(&Game)) -> (Vec<(Seat, Command)>, Vec<Event>) {
+    play(seed, true, check)
+}
+
+fn choose(chooser: &mut Rng, options: &[Command], aggressive: bool) -> usize {
+    if aggressive {
+        let preferred: Vec<usize> = (0..options.len())
+            .filter(|&i| {
+                matches!(
+                    options[i],
+                    Command::MoveUnit { .. }
+                        | Command::OrbitalStrike { .. }
+                        | Command::PlaceOrder {
+                            kind: stars_core::orders::OrderKind::Advance,
+                            ..
+                        }
+                )
+            })
+            .collect();
+        if !preferred.is_empty() && chooser.below(8) != 0 {
+            return preferred[chooser.below(u32::try_from(preferred.len()).unwrap()) as usize];
+        }
+    }
+    chooser.below(u32::try_from(options.len()).unwrap()) as usize
+}
+
+fn play(
+    seed: u64,
+    aggressive: bool,
+    mut check: impl FnMut(&Game),
+) -> (Vec<(Seat, Command)>, Vec<Event>) {
     let (mut game, mut events) = Game::start(content(), &config(seed)).expect("game starts");
     let mut chooser = Rng::from_seed(seed ^ 0x5eed);
     let mut log = Vec::new();
@@ -39,9 +76,9 @@ fn random_game(seed: u64, mut check: impl FnMut(&Game)) -> (Vec<(Seat, Command)>
         };
         check(&game);
         // При нескольких запросах отвечает любой из игроков.
-        let pick = chooser.below(u32::try_from(requests.len()).unwrap()) as usize;
-        let request = &requests[pick];
-        let index = chooser.below(u32::try_from(request.options.len()).unwrap()) as usize;
+        let who = chooser.below(u32::try_from(requests.len()).unwrap()) as usize;
+        let request = &requests[who];
+        let index = choose(&mut chooser, &request.options, aggressive);
         let command = request.options[index].clone();
         events.extend(
             game.apply(request.seat, command.clone())
@@ -73,6 +110,9 @@ fn invariants(game: &Game) {
     if !between_orders {
         return;
     }
+    assert!(state.combat().is_none());
+    assert!(state.orbital_strike().is_none());
+    assert_eq!(state.deferred_combats().count(), 0);
     for area in state.board().areas() {
         for player in state.players() {
             let seat = player.seat;
@@ -96,10 +136,38 @@ fn random_games_run_eight_rounds_and_keep_invariants() {
         assert!(!log.is_empty());
         let rounds = events
             .iter()
-            .filter(|e| matches!(e.kind, stars_core::EventKind::RoundEnded { .. }))
+            .filter(|e| matches!(e.kind, EventKind::RoundEnded { .. }))
             .count();
         assert_eq!(rounds, 8, "seed {seed}");
     }
+}
+
+#[test]
+fn aggressive_random_games_fight_finish_and_keep_invariants() {
+    let (mut combats, mut strikes) = (0, 0);
+    for seed in 0..40 {
+        let (log, events) = aggressive_game(seed, invariants);
+        assert!(!log.is_empty());
+        let count = |test: fn(&EventKind) -> bool| events.iter().filter(|e| test(&e.kind)).count();
+        assert_eq!(
+            count(|e| matches!(e, EventKind::RoundEnded { .. })),
+            8,
+            "seed {seed}"
+        );
+        let started = count(|e| matches!(e, EventKind::CombatStarted { .. }));
+        assert_eq!(
+            started,
+            count(|e| matches!(e, EventKind::CombatEnded { .. })),
+            "every combat ends, seed {seed}"
+        );
+        combats += started;
+        strikes += count(|e| matches!(e, EventKind::OrbitalStrikeEnded { .. }));
+    }
+    // Случайные партии действительно проходят через бой и удар.
+    assert!(
+        combats > 0 && strikes > 0,
+        "{combats} combats, {strikes} strikes"
+    );
 }
 
 #[test]
