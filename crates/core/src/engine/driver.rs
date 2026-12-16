@@ -41,6 +41,7 @@ pub(crate) fn drive(content: &Content, state: &mut GameState, events: &mut Vec<E
                 state.stack.push(frame);
                 state.stack.push(child);
             }
+            Flow::Yield => state.stack.push(frame),
             Flow::Done(FrameResult::Reaction) => {}
             Flow::Done(result) => {
                 if let Some(mut parent) = state.stack.pop() {

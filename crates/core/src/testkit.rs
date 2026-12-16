@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use crate::board::{AreaId, SystemId};
+use crate::combat::CombatCardId;
 use crate::content::{Content, EventCardId};
 use crate::decision::{Command, DecisionKind, DecisionRequest, Pending};
 use crate::dice::Face;
@@ -58,13 +59,31 @@ impl Scenario {
         Self { game: duel() }
     }
 
-    /// Партия на поле раскладки без единой фигуры и без целей.
+    /// Партия на поле раскладки без единой фигуры, без целей и без боевых карт: бой идёт
+    /// по базовым правилам, пока колоду не сложат через [`Scenario::combat_deck`].
     pub fn empty() -> Self {
         let mut scenario = Self::duel();
         let state = scenario.state_mut();
         state.pieces = Default::default();
         state.objectives.clear();
+        scenario.without_combat_cards();
         scenario
+    }
+
+    /// Убрать боевые колоды обоих игроков: бой пойдёт без карт. Нарушает инвариант
+    /// сохранения карт, поэтому годится только для тестов правил боя.
+    pub fn without_combat_cards(&mut self) {
+        for player in &mut self.state_mut().players {
+            player.combat_deck.clear();
+        }
+    }
+
+    /// Сложить боевую колоду игрока: последняя карта сверху, её берут первой.
+    pub fn combat_deck(&mut self, seat: Seat, top_last: &[&str]) {
+        self.state_mut().player_mut(seat).combat_deck = top_last
+            .iter()
+            .map(|&id| CombatCardId(id.to_owned()))
+            .collect();
     }
 
     pub fn state(&self) -> &GameState {

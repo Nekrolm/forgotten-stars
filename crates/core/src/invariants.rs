@@ -9,6 +9,9 @@
 //! - жетоны приказов сохраняются: запас, поле, колода событий и приказ, который сейчас
 //!   исполняется, вместе дают ровно набор фракции по видам;
 //! - карты событий сохраняются: колода и взятые в руку карты вместе дают колоду фракции;
+//! - боевые карты сохраняются: боевая колода, рука, карта лицом вниз, тайный выбор и карты
+//!   на столе вместе дают боевую колоду фракции; на руке не больше пяти карт, подсмотреть
+//!   можно только карту, лежащую лицом вниз;
 //! - фигурок каждого вида на поле не больше, чем их есть; построек каждого вида не больше
 //!   общего запаса; у игрока построек не больше маркеров контроля; на мире не больше
 //!   построек, чем разрешено;
@@ -130,6 +133,16 @@ fn players(content: &Content, state: &GameState, errors: &mut Vec<String>) {
         expected.sort();
         if cards != expected {
             errors.push(format!("{seat:?} event cards are {cards:?}"));
+        }
+        let mut cards = player.combat_deck.clone();
+        if let Some(combat) = state.combat() {
+            cards.extend(combat.cards_of(seat));
+        }
+        cards.sort();
+        let mut expected = content.combat_cards().deck_of(&faction.id);
+        expected.sort();
+        if cards != expected {
+            errors.push(format!("{seat:?} combat cards are {cards:?}"));
         }
         let on_board = state
             .objectives()
@@ -305,6 +318,20 @@ fn stack(state: &GameState, errors: &mut Vec<String>) {
     if strikes > 1 || (strikes == 0 && state.orbital_strike().is_some()) {
         errors.push("strike state and strike steps disagree".into());
     }
+    if let Some(combat) = state.combat() {
+        for side in [&combat.attacker, &combat.defender] {
+            if side.hand.len() > crate::content::COMBAT_HAND_SIZE {
+                errors.push(format!(
+                    "{:?} holds {} combat cards",
+                    side.seat,
+                    side.hand.len()
+                ));
+            }
+            if side.face_down_seen && side.face_down.is_none() {
+                errors.push(format!("{:?} card seen but not face down", side.seat));
+            }
+        }
+    }
     for (index, frame) in frames.iter().enumerate() {
         let parent = index.checked_sub(1).map(|i| &frames[i]);
         let fits = match frame {
@@ -318,9 +345,15 @@ fn stack(state: &GameState, errors: &mut Vec<String>) {
                 matches!(parent, Some(Frame::Order(_)))
             }
             Frame::FactionAbility(_) => matches!(parent, Some(Frame::Dominate(_))),
-            Frame::Damage(_) | Frame::Retreat(_) => {
-                matches!(parent, Some(Frame::Combat(_) | Frame::Orbital(_)))
-            }
+            Frame::Damage(_) => matches!(parent, Some(Frame::Combat(_) | Frame::Orbital(_))),
+            // Отступление посреди боя кладёт розыгрыш карты.
+            Frame::Retreat(_) => matches!(
+                parent,
+                Some(Frame::Combat(_) | Frame::Orbital(_) | Frame::Card(_))
+            ),
+            // Карта разыгрывается поверх боя; реакция на триггер карты — поверх любого шага
+            // идущего боя.
+            Frame::Card(_) => parent.is_some() && state.combat().is_some(),
             // Бой кладёт наступление или приказ (отложенный бой), удар — наступление,
             // проверку вместимости — приказ, отступление или фаза обновления.
             Frame::Combat(_) | Frame::Orbital(_) | Frame::Capacity(_) => parent.is_some(),
@@ -420,6 +453,10 @@ mod tests {
         let mut scenario = Scenario::duel();
         scenario.state_mut().player_mut(CHOIR).event_deck.pop();
         assert!(errors(&scenario).iter().any(|e| e.contains("event cards")));
+
+        let mut scenario = Scenario::duel();
+        scenario.state_mut().player_mut(WARDENS).combat_deck.pop();
+        assert!(errors(&scenario).iter().any(|e| e.contains("combat cards")));
 
         let mut scenario = Scenario::duel();
         scenario.state_mut().round.eliminate(CHOIR);

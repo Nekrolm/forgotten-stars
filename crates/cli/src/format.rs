@@ -81,6 +81,61 @@ pub fn event(board: &Board, session: &Session, kind: &EventKind) -> Option<Strin
             who(*defender)
         ),
         EventKind::DiceRolled { seat, faces } => format!("{} rolls {faces:?}", who(*seat)),
+        EventKind::CombatCardsDrawn { seat, count } => {
+            format!("{} draws {count} combat cards", who(*seat))
+        }
+        EventKind::ExecutionRoundStarted { round } => format!("- execution round {round}"),
+        EventKind::CombatCardRevealed { seat, card } => {
+            format!("{} plays {}", who(*seat), card.0)
+        }
+        EventKind::CardUnitAbility {
+            card,
+            active: false,
+            ..
+        } => format!("  unit ability of {} is inactive", card.0),
+        EventKind::CardAbilityDeclined { seat, card } => {
+            format!("  {} declines an ability of {}", who(*seat), card.0)
+        }
+        EventKind::DieGained { seat, face, rolled } => format!(
+            "  {} gains a {} die showing {face:?}",
+            who(*seat),
+            if *rolled { "rolled" } else { "set" }
+        ),
+        EventKind::DiceLost {
+            seat,
+            face,
+            count,
+            spent,
+        } => format!(
+            "  {} {} {count} {face:?} dice",
+            who(*seat),
+            if *spent { "spends" } else { "loses" }
+        ),
+        EventKind::DieRerolled { seat, from, to } => {
+            format!("  {} rerolls a die {from:?} -> {to:?}", who(*seat))
+        }
+        EventKind::DieConverted { seat, from, to } => {
+            format!("  {} turns a die {from:?} -> {to:?}", who(*seat))
+        }
+        EventKind::CombatTokenGained { seat, face } => {
+            format!("  {} gains a {face:?} token", who(*seat))
+        }
+        EventKind::CombatTokensLost { seat, face, count } => {
+            format!("  {} loses {count} {face:?} tokens", who(*seat))
+        }
+        EventKind::UnitRouted { owner, area, .. } => {
+            format!("  {} has a unit routed on {}", who(*owner), at(*area))
+        }
+        EventKind::CombatantRallied { owner, area, .. } => {
+            format!("  {} rallies a unit on {}", who(*owner), at(*area))
+        }
+        EventKind::ReinforcementDestroyed { owner, area, .. } => {
+            format!(
+                "  {} loses a reinforcement token on {}",
+                who(*owner),
+                at(*area)
+            )
+        }
         EventKind::ReinforcementsCommitted { seat, count } if *count > 0 => {
             format!("{} commits {count} reinforcements", who(*seat))
         }

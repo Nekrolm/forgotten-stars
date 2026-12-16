@@ -63,6 +63,8 @@ pub enum DestroyCause {
     OrbitalStrike,
     /// Захваченную постройку нечем отметить: у победителя кончились маркеры контроля.
     NoControlMarker,
+    /// Способность боевой карты.
+    CombatCard,
 }
 
 /// Откуда взялся бесплатный отряд.
@@ -73,6 +75,8 @@ pub enum PlacementSource {
     EventCard(EventCardId),
     /// Способность фракции.
     Faction(String),
+    /// Способность боевой карты.
+    CombatCard(CombatCardId),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -171,6 +175,15 @@ pub enum EventKind {
         seat: Seat,
         count: u8,
     },
+    /// Игрок взял боевые карты в руку. Какие, видит только он.
+    CombatCardsDrawn {
+        seat: Seat,
+        count: u8,
+    },
+    /// Личное событие: взятые боевые карты.
+    OwnCombatCardsDrawn {
+        cards: Vec<CombatCardId>,
+    },
     ExecutionRoundStarted {
         round: u8,
     },
@@ -189,6 +202,65 @@ pub enum EventKind {
     CombatTokenGained {
         seat: Seat,
         face: Face,
+    },
+    /// Личное событие для того, кто подсмотрел: карта соперника, лежащая лицом вниз.
+    FaceDownCardSeen {
+        seat: Seat,
+        card: CombatCardId,
+    },
+    /// Розыгрыш карты дошёл до способности отряда: `active`, если нужный отряд в бою есть.
+    CardUnitAbility {
+        seat: Seat,
+        card: CombatCardId,
+        active: bool,
+    },
+    /// Игрок отказался от необязательной способности карты.
+    CardAbilityDeclined {
+        seat: Seat,
+        card: CombatCardId,
+    },
+    /// Игрок получил кубик: с заданной гранью или брошенный (`rolled`).
+    DieGained {
+        seat: Seat,
+        face: Face,
+        rolled: bool,
+    },
+    /// Игрок потратил (`spent`) или потерял кубики с гранью.
+    DiceLost {
+        seat: Seat,
+        face: Face,
+        count: u8,
+        spent: bool,
+    },
+    /// Кубик переброшен.
+    DieRerolled {
+        seat: Seat,
+        from: Face,
+        to: Face,
+    },
+    /// Кубик перевёрнут на другую грань.
+    DieConverted {
+        seat: Seat,
+        from: Face,
+        to: Face,
+    },
+    /// Игрок потерял боевые жетоны.
+    CombatTokensLost {
+        seat: Seat,
+        face: Face,
+        count: u8,
+    },
+    /// Дрогнувший участник боя снова в строю.
+    CombatantRallied {
+        owner: Seat,
+        target: Combatant,
+        area: AreaId,
+    },
+    /// Жетон подкрепления уничтожен способностью и ушёл в общий запас.
+    ReinforcementDestroyed {
+        owner: Seat,
+        token: u8,
+        area: AreaId,
     },
     /// Подсчёт урона: атака соперника, своя защита и урон, который игрок получит.
     DamageAssessed {
@@ -249,6 +321,10 @@ pub enum EventKind {
         kind: StructureKind,
         area: AreaId,
         cause: DestroyCause,
+    },
+    /// Карты боя вернулись в боевую колоду игрока, колода перетасована.
+    CombatDeckShuffled {
+        seat: Seat,
     },
     CombatEnded {
         area: AreaId,

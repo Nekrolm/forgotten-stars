@@ -14,12 +14,12 @@
 //!                 Retreat → Capture → окно End → CleanUp → Deferred → Finished
 //! ```
 //!
-//! Карты (этап M1b) встают в уже существующие стадии: `Draw` берёт пять карт из колоды
-//! игрока в `CombatSide::hand`; `ChooseCards` уже проводит тайный одновременный выбор
-//! через `SecretChoices` для всех, у кого рука не пуста; `ResolveCard` уже раскрывает
-//! выбранную карту и кладёт её на стол, а розыгрыш общей способности и способности отряда
-//! подключается в `abilities::combat_card`; `CleanUp` замешивает карты обратно. Пока колод
-//! нет, руки пусты, и эти стадии проходят без запросов.
+//! Карты встают в стадии так: `Draw` берёт по пять карт из боевых колод в
+//! `CombatSide::hand`; `ChooseCards` проводит тайный одновременный выбор через
+//! `SecretChoices` для всех, у кого рука не пуста; `ResolveCard` раскрывает выбранную карту,
+//! кладёт её на стол со значками из данных и кладёт поверх боя шаг розыгрыша её
+//! способностей (`abilities::combat_card`); `CleanUp` замешивает руку и сыгранные карты
+//! обратно в колоду.
 
 use serde::{Deserialize, Serialize};
 
@@ -29,7 +29,7 @@ use super::retreat::RetreatFrame;
 use super::state::{Combat, CombatSide, PlayedCard, Role, Victory};
 use super::{CombatOutcome, CombatSetup, CombatWindow};
 use crate::abilities;
-use crate::content::Content;
+use crate::content::{COMBAT_HAND_SIZE, Content};
 use crate::decision::{Command, DecisionKind, DecisionRequest, SecretChoices};
 use crate::dice::Face;
 use crate::economy::AssetKind;
@@ -182,6 +182,28 @@ impl CombatFrame {
         self.stage = Stage::StartWindow;
     }
 
+    /// Каждый берёт карты из своей боевой колоды, сначала атакующий.
+    fn draw(&mut self, ctx: &mut Ctx<'_>) {
+        for role in [Role::Attacker, Role::Defender] {
+            let seat = current(ctx.state).seat(role);
+            let deck = &mut ctx.state.player_mut(seat).combat_deck;
+            let at = deck.len().saturating_sub(COMBAT_HAND_SIZE);
+            let mut cards = deck.split_off(at);
+            // Верх колоды — её конец: первой берётся последняя карта.
+            cards.reverse();
+            if cards.is_empty() {
+                continue;
+            }
+            current_mut(ctx.state).side_mut(role).hand = cards.clone();
+            ctx.emit(EventKind::CombatCardsDrawn {
+                seat,
+                count: u8::try_from(cards.len()).expect("five cards"),
+            });
+            ctx.emit_private(seat, EventKind::OwnCombatCardsDrawn { cards });
+        }
+        self.stage = Stage::Reinforce(Role::Attacker);
+    }
+
     fn commit_reinforcements(&mut self, ctx: &mut Ctx<'_>, role: Role, count: u8) {
         let seat = current(ctx.state).seat(role);
         for _ in 0..count {
@@ -240,13 +262,18 @@ impl CombatFrame {
             Role::Attacker => Stage::ResolveCard(Role::Defender),
             Role::Defender => Stage::DamageStartWindow,
         };
+        let icons = {
+            let side = current(ctx.state).side(role);
+            let card = side.face_down.as_ref()?;
+            ctx.content.combat_card(card).icons
+        };
         let side = current_mut(ctx.state).side_mut(role);
         let card = side.face_down.take()?;
+        side.face_down_seen = false;
         let seat = side.seat;
-        // Значки карты заполнит розыгрыш по данным карты (этап M1b).
         side.played.push(PlayedCard {
             card: card.clone(),
-            icons: Default::default(),
+            icons,
             abilities: true,
         });
         ctx.emit(EventKind::CombatCardRevealed {
@@ -384,9 +411,17 @@ impl CombatFrame {
     }
 
     fn clean_up(&mut self, ctx: &mut Ctx<'_>) {
-        // Введённые подкрепления уходят в общий запас вместе с состоянием боя.
-        // Этап M1b: сыгранные и оставшиеся на руке карты замешиваются в колоды.
+        // Введённые подкрепления уходят в общий запас вместе с состоянием боя. Сыгранные
+        // и оставшиеся на руке карты замешиваются в колоды, сначала у атакующего.
         let combat = ctx.state.combat.take().expect("combat is under way");
+        for role in [Role::Attacker, Role::Defender] {
+            let seat = combat.seat(role);
+            let mut deck = std::mem::take(&mut ctx.state.player_mut(seat).combat_deck);
+            deck.extend(combat.cards_of(seat));
+            ctx.state.rng.shuffle(&mut deck);
+            ctx.state.player_mut(seat).combat_deck = deck;
+            ctx.emit(EventKind::CombatDeckShuffled { seat });
+        }
         let (winner, _) = combat.outcome.expect("decided before clean-up");
         ctx.state.modifiers.expire(Duration::ExecutionRound);
         ctx.state.modifiers.expire(Duration::Combat);
@@ -418,8 +453,7 @@ impl Step for CombatFrame {
                 }
                 Stage::StartWindow => self.window(ctx, CombatWindow::Start, Stage::Draw),
                 Stage::Draw => {
-                    // Этап M1b: каждый берёт пять карт из своей боевой колоды.
-                    self.stage = Stage::Reinforce(Role::Attacker);
+                    self.draw(ctx);
                     None
                 }
                 Stage::Reinforce(role) => {

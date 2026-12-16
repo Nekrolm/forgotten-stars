@@ -315,6 +315,7 @@ fn only_one_area_becomes_contested() {
 #[test]
 fn contested_area_starts_combat() {
     let mut scenario = Scenario::duel();
+    scenario.without_combat_cards();
     let ioskara = scenario.world("ioskara");
     scenario.unit(CHOIR, "novice", ioskara);
     let osselun = scenario.world("osselun");

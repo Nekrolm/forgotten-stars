@@ -8,7 +8,9 @@
 //!
 //! Идущий бой открыт всем, включая не участвующих в нём игроков: кубики, жетоны,
 //! подкрепления, карты на столе, суммы значков и боевой дух. Скрыты состав чужой руки
-//! (виден только размер) и карта, выбранная лицом вниз (видно лишь, что она выбрана).
+//! (виден только размер), карта, выбранная лицом вниз (видно лишь, что она выбрана; её
+//! видит и соперник, если подсмотрел способностью), порядок и состав боевых колод (виден
+//! размер).
 
 use std::collections::BTreeMap;
 
@@ -29,6 +31,7 @@ use crate::pieces::{Structure, Unit};
 use crate::player::Seat;
 use crate::round::Phase;
 use crate::state::{GameState, ObjectiveToken};
+use crate::triggers::Trigger;
 use crate::victory::GameResult;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -46,6 +49,9 @@ pub struct PlayerView {
     pub command_level: u8,
     /// Сколько карт в колоде событий. Порядок и состав колоды скрыты.
     pub event_deck_size: u8,
+    /// Сколько карт в боевой колоде. Порядок скрыт; состав колоды известен по данным
+    /// фракции, но какие карты сейчас на руке в бою, видит только владелец.
+    pub combat_deck_size: u8,
     /// Своих миров сейчас.
     pub friendly_worlds: u8,
     pub eliminated: bool,
@@ -94,6 +100,8 @@ pub struct CombatSideView {
     pub card_chosen: bool,
     /// Какая карта выбрана: только у самого игрока.
     pub own_chosen_card: Option<CombatCardId>,
+    /// Карта этой стороны, лежащая лицом вниз, если смотрящий её подсмотрел способностью.
+    pub seen_card: Option<CombatCardId>,
     pub played: Vec<PlayedCard>,
     pub offence: u8,
     pub defence: u8,
@@ -133,6 +141,10 @@ impl CombatView {
                 own_chosen_card: own
                     .then(|| chosen.or(side.face_down.as_ref()).cloned())
                     .flatten(),
+                // Подсмотреть может только соперник этой стороны в бою.
+                seen_card: (side.face_down_seen && combat.role_of(viewer) == Some(role.opponent()))
+                    .then(|| side.face_down.clone())
+                    .flatten(),
                 played: side.played.clone(),
                 offence: side.total(Face::Offence),
                 defence: side.total(Face::Defence),
@@ -169,6 +181,8 @@ pub struct GameView {
     pub order_stacks: Vec<StackView>,
     pub active_order: Option<ActiveOrderView>,
     pub modifiers: Vec<Modifier>,
+    /// Действующие триггеры. Их ставят открытые карты, поэтому они видны всем.
+    pub triggers: Vec<Trigger>,
     pub waiting_for: Vec<WaitingView>,
     /// Идущий бой, если он есть.
     pub combat: Option<CombatView>,
@@ -199,6 +213,7 @@ impl GameView {
                 objectives_collected: player.objectives_collected,
                 command_level: state.pieces().command_level(player.seat),
                 event_deck_size: u8::try_from(player.event_deck_size()).unwrap_or(u8::MAX),
+                combat_deck_size: u8::try_from(player.combat_deck_size()).unwrap_or(u8::MAX),
                 friendly_worlds: crate::victory::friendly_worlds(state, player.seat),
                 eliminated: !state.round().is_active(player.seat),
             })
@@ -239,6 +254,7 @@ impl GameView {
                 .active_order()
                 .map(|(seat, system, kind)| ActiveOrderView { seat, system, kind }),
             modifiers: state.modifiers().iter().cloned().collect(),
+            triggers: state.triggers.iter().cloned().collect(),
             waiting_for: pending
                 .requests()
                 .iter()

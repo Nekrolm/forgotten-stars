@@ -105,6 +105,15 @@ impl DicePool {
         removed
     }
 
+    /// Положить кубик с номером `index` гранью `face` вверх: так кубик перебрасывается
+    /// и переворачивается на месте.
+    ///
+    /// # Panics
+    /// Если кубика с таким номером нет.
+    pub fn set(&mut self, index: usize, face: Face) {
+        self.dice[index] = face;
+    }
+
     /// Перевернуть один кубик с грани `from` на грань `to`. `false`, если такого кубика нет.
     pub fn convert(&mut self, from: Face, to: Face) -> bool {
         match self.dice.iter_mut().find(|f| **f == from) {
