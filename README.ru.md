@@ -88,15 +88,33 @@ stars serve --port 7777 --players 3 --seats open,open,normal --save table.json
 
 ## Сборка из исходников
 
-Нужны Rust (версия закреплена в `rust-toolchain.toml`, `rustup` поставит её сам) и Godot 4.8
-(обычная сборка, не .NET).
+Нужны:
+
+- **Rust** через [rustup](https://rustup.rs). Версия закреплена в `rust-toolchain.toml`,
+  rustup поставит её сам при первой сборке.
+- **Godot 4.8** (обычная сборка, не .NET) в `PATH` под именем `godot` или в переменной `GODOT`.
+
+Дальше одна команда собирает библиотеку игры, импортирует проект и запускает игру:
+
+```sh
+tools/run.sh                        # Linux и macOS
+tools/run.sh --release              # оптимизированная библиотека: боты быстрее, сборка дольше
+powershell -ExecutionPolicy Bypass -File tools\run.ps1   # Windows
+```
+
+Остальные аргументы уходят Godot, например `tools/run.sh --rendering-driver opengl3`. Первый
+запуск компилирует Rust и импортирует ассеты — это несколько минут; потом игра стартует сразу.
+То же вручную:
 
 ```sh
 cargo build -p stars-godot          # ядро правил как расширение Godot
-tools/godot-import.sh               # первый импорт проекта Godot
+tools/godot-import.sh               # импорт проекта Godot (свежий клон)
 godot --path game                   # играть
-godot --path game --editor          # открыть редактор
+godot --path game --editor          # открыть редактор (сначала собрать расширение)
 ```
+
+Свежий клон без собранного расширения не запустить голым `godot --path game` и не открыть
+в редакторе: игра покажет короткое сообщение с просьбой запустить `tools/run.sh`.
 
 ```sh
 cargo test                          # ядро, боты, сеть, консоль

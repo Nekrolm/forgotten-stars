@@ -29,6 +29,12 @@ static func ensure_loaded() -> void:
 	if code.is_empty():
 		code = "ru" if OS.get_locale_language() == "ru" else "en"
 	TranslationServer.set_locale(code)
+	# Узлы, уже стоящие в дереве (меню), перевели свои ключи при входе, когда переводов ещё
+	# не было. Смена языка их обновила бы, но если язык системы уже `en`, смены нет:
+	# сообщаем о переводе сами, после `_ready` вызвавшей сцены, как и при смене языка.
+	var tree := Engine.get_main_loop() as SceneTree
+	if tree != null and tree.root != null:
+		tree.root.propagate_notification.call_deferred(Node.NOTIFICATION_TRANSLATION_CHANGED)
 
 
 static func locale() -> String:

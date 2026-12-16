@@ -90,15 +90,34 @@ short message and points to that log.
 
 ## Build from source
 
-You need Rust (the exact version is pinned in `rust-toolchain.toml`; `rustup` installs it) and
-Godot 4.8 (standard build, not .NET).
+You need:
+
+- **Rust** via [rustup](https://rustup.rs). The toolchain version is pinned in
+  `rust-toolchain.toml`; rustup installs it on the first build.
+- **Godot 4.8** (standard build, not .NET) in `PATH` as `godot`, or in the `GODOT` variable.
+
+Then one command builds the game library, imports the project and starts the game:
+
+```sh
+tools/run.sh                        # Linux and macOS
+tools/run.sh --release              # optimised library: faster bots, longer build
+powershell -ExecutionPolicy Bypass -File tools\run.ps1   # Windows
+```
+
+Extra arguments go to Godot, e.g. `tools/run.sh --rendering-driver opengl3`. The first run
+compiles the Rust code and imports the assets, which takes a few minutes; later runs start
+at once. The same by hand:
 
 ```sh
 cargo build -p stars-godot          # the rules core as a Godot extension
-tools/godot-import.sh               # first import of the Godot project
+tools/godot-import.sh               # import the Godot project (fresh clone)
 godot --path game                   # play
-godot --path game --editor          # open the editor
+godot --path game --editor          # open the editor (build the extension first)
 ```
+
+A fresh clone cannot be started with a bare `godot --path game` or opened in the editor
+before the extension is built: the game then shows a short message asking to run
+`tools/run.sh`.
 
 ```sh
 cargo test                          # rules core, bots, network, console

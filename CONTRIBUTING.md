@@ -12,14 +12,26 @@
 
 ## Сборка
 
-- Rust: версия закреплена в `rust-toolchain.toml`, `rustup` ставит её сам.
+- Rust через [rustup](https://rustup.rs): версия закреплена в `rust-toolchain.toml`,
+  `rustup` ставит её сам.
 - Godot 4.8 (обычная сборка, не .NET) в `PATH` или в переменной `GODOT`.
 
 ```sh
-cargo build -p stars-godot     # расширение для Godot
-tools/godot-import.sh          # первый импорт проекта без графики (свежий клон)
-godot --path game              # запустить игру
+tools/run.sh                   # всё сразу: сборка, импорт, запуск (Windows: tools\run.ps1)
 ```
+
+То же по шагам:
+
+```sh
+cargo build -p stars-godot     # расширение для Godot
+tools/godot-import.sh          # импорт проекта без графики (свежий клон)
+godot --path game              # запустить игру
+godot --path game --editor     # редактор: расширение должно быть собрано заранее
+```
+
+Без собранного расширения и импорта главная сцена (`scenes/boot.tscn`) не открывает меню,
+а пишет, что запустить. Первый запуск свежего клона целиком проверяет
+`tools/clean-clone-test.sh` (долго, перед выпуском).
 
 ## Проверки
 
