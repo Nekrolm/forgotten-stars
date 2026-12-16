@@ -272,6 +272,9 @@ fn loot_the_dead_borrows_icons_from_the_enemy_deck() {
     let combat = a.scenario.state().combat().unwrap();
     let side = combat.side(Role::Attacker);
     assert_eq!((side.borrowed.offence, side.borrowed.defence), (2, 1));
+    // Вид партии показывает взятые значки обоим игрокам.
+    let view = a.scenario.game.view(REMNANT);
+    assert_eq!(view.combat.unwrap().attacker.borrowed.offence, 2);
     // Карта вернулась в колоду противника.
     assert_eq!(a.scenario.state().player(REMNANT).combat_deck_size(), 1);
     // Урона нет ни у кого; со вторым раундом исполнения чужие значки пропадают.

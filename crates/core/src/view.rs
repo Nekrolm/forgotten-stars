@@ -18,8 +18,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::board::{AreaId, Board, Border, SystemId};
 use crate::combat::{
-    Combat, CombatCardId, CombatTokens, PlayedCard, ReinforcementToken, RetreatBlocked, Role,
-    TotalSources, Victory,
+    Combat, CombatCardId, CombatTokens, Icons, PlayedCard, ReinforcementToken, RetreatBlocked,
+    Role, TotalSources, Victory,
 };
 use crate::content::{Content, EventCardId, OrderUpgradeId};
 use crate::decision::{DecisionKind, DecisionRequest, Pending, UpgradeOffer};
@@ -166,6 +166,9 @@ pub struct CombatSideView {
     /// Карта этой стороны, лежащая лицом вниз, если смотрящий её подсмотрел способностью.
     pub seen_card: Option<CombatCardId>,
     pub played: Vec<PlayedCard>,
+    /// Значки чужой карты, взятые способностью до конца раунда исполнения; уже входят
+    /// в суммы и в `*_sources.cards`.
+    pub borrowed: Icons,
     pub offence: u8,
     pub defence: u8,
     pub morale: u8,
@@ -250,6 +253,7 @@ impl CombatView {
                     .then(|| side.face_down.clone())
                     .flatten(),
                 played: side.played.clone(),
+                borrowed: side.borrowed,
                 offence: side.total(Face::Offence),
                 defence: side.total(Face::Defence),
                 morale: crate::combat::morale(content, state, combat, role),
