@@ -282,15 +282,32 @@ impl SetupFrame {
                     .map(|pos| Command::SetupCell { x: pos.x, y: pos.y })
                     .collect(),
             ),
-            Stage::Orientation { tile, pos } => (
-                self.current(),
-                DecisionKind::SetupOrientation {
-                    tile: tile.clone(),
-                    x: pos.x,
-                    y: pos.y,
-                },
-                orientations(),
-            ),
+            Stage::Orientation { tile, pos } => {
+                let options = orientations();
+                let def = content
+                    .systems()
+                    .tile(tile)
+                    .expect("tiles on hands are in the catalog");
+                let layouts = options
+                    .iter()
+                    .map(|option| match option {
+                        Command::SetupOrientation { side, rotation } => {
+                            def.side(*side).rotated(*rotation)
+                        }
+                        _ => unreachable!("only orientations"),
+                    })
+                    .collect();
+                (
+                    self.current(),
+                    DecisionKind::SetupOrientation {
+                        tile: tile.clone(),
+                        x: pos.x,
+                        y: pos.y,
+                        layouts,
+                    },
+                    options,
+                )
+            }
             Stage::Forces { system } => {
                 let seat = self.current();
                 let last = self.hand(seat).tiles.is_empty();

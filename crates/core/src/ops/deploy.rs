@@ -84,10 +84,14 @@ pub(crate) fn unit_offers(
         .iter()
         .map(|unit| {
             let cost = modifiers::unit_cost(state, seat, unit);
+            let scheme_cost =
+                scheme_discount(content, state, seat).map(|discount| cost.saturating_sub(discount));
             let mut offer = UnitOffer {
                 unit: unit.id.clone(),
                 cost,
                 cache_cost: cache_price(state, seat, cost),
+                scheme_cost,
+                scheme_cache_cost: scheme_cost.and_then(|cost| cache_price(state, seat, cost)),
                 command: modifiers::command_requirement(state, seat, unit),
                 forge: unit.forge,
                 unavailable: None,

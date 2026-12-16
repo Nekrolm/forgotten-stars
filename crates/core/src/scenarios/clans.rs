@@ -1293,6 +1293,16 @@ fn bulk_haggle_discounts_a_unit_per_reinforcement_token() {
     };
     let options = a.scenario.options(CLANS);
     assert!(options.contains(&cheap), "{options:?}");
+    // Витрина называет цену со скидкой замысла, чтобы клиент не считал её сам.
+    let DecisionKind::DeployUnits { offers, .. } = a.scenario.request(CLANS).kind else {
+        panic!("expected a unit purchase");
+    };
+    let offer = offers.iter().find(|o| o.unit == "scrapper").unwrap();
+    assert_eq!((offer.cost, offer.scheme_cost), (2, Some(0)));
+    assert_eq!(
+        offer.scheme_cache_cost, None,
+        "nothing to save with a cache at zero"
+    );
     let events = kinds(&a.scenario.play(CLANS, cheap));
     assert!(has(&events, |e| matches!(
         e,
@@ -1313,6 +1323,10 @@ fn bulk_haggle_discounts_a_unit_per_reinforcement_token() {
 #[test]
 fn bulk_haggle_is_useless_without_reinforcement_tokens() {
     let a = haggle(0);
+    let DecisionKind::DeployUnits { offers, .. } = a.scenario.request(CLANS).kind else {
+        panic!("expected a unit purchase");
+    };
+    assert!(offers.iter().all(|o| o.scheme_cost.is_none()));
     assert!(
         !a.scenario
             .options(CLANS)

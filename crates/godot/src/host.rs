@@ -301,7 +301,7 @@ impl Host {
 }
 
 /// Данные игры, нужные клиенту для показа: фракции с отрядами и постройками, боевые карты,
-/// карты событий, раскладки. Геометрия поля приходит в виде партии (`board`).
+/// карты событий, улучшения приказов (к какому приказу относится каждое), раскладки. Геометрия поля приходит в виде партии (`board`).
 pub fn content_json(content: &Content) -> String {
     let setups: Vec<Value> = content
         .setups()
@@ -313,6 +313,7 @@ pub fn content_json(content: &Content) -> String {
         "factions": content.factions(),
         "combat_cards": content.combat_cards().cards(),
         "event_cards": content.events().cards(),
+        "order_upgrades": content.order_upgrades().upgrades(),
         "setups": setups,
         "systems": content.systems().tiles(),
     }))
@@ -499,6 +500,9 @@ mod tests {
         let content: Value = serde_json::from_str(&content_json(&self::content())).unwrap();
         assert!(content["factions"].as_array().unwrap().len() >= 2);
         assert!(!content["combat_cards"].as_array().unwrap().is_empty());
+        let upgrades = content["order_upgrades"].as_array().unwrap();
+        assert!(!upgrades.is_empty());
+        assert!(upgrades.iter().all(|upgrade| upgrade["order"].is_string()));
         assert!(!content["event_cards"].as_array().unwrap().is_empty());
         assert_eq!(content["setups"][0]["id"], "duel");
         assert!(content["systems"].as_array().unwrap().len() >= 16);

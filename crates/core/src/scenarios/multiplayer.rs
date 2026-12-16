@@ -89,6 +89,8 @@ fn a_player_out_of_three_is_eliminated_and_the_others_play_on() {
             .all(|(_, stack)| stack.iter().all(|t| t.owner != Seat(1)))
     );
     assert_eq!(scenario.state().turn_order(), [Seat(0), Seat(2)]);
+    // Вид партии называет порядок хода сам: клиент его не выводит.
+    assert_eq!(scenario.game.view(Seat(2)).turn_order, [Seat(0), Seat(2)]);
     assert!(
         scenario
             .state()
@@ -361,4 +363,7 @@ fn the_first_player_token_passes_left_round_the_table_of_four() {
     assert!(events.contains(&EventKind::FirstPlayerPassed { seat: Seat(1) }));
     let request = scenario.pending().requests()[0].clone();
     assert_eq!(request.seat, Seat(1));
+    let view = scenario.game.view(Seat(0));
+    assert_eq!(view.first_player, Seat(1));
+    assert_eq!(view.turn_order, [Seat(1), Seat(2), Seat(3), Seat(0)]);
 }

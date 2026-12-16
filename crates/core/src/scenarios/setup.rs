@@ -144,16 +144,34 @@ fn the_first_system_lies_at_the_origin_and_the_next_must_touch_a_side() {
     // Клетка единственная: её не спрашивают.
     scenario.play(Seat(0), tile("n01"));
     let request = scenario.request(Seat(0));
+    let DecisionKind::SetupOrientation {
+        tile: asked,
+        x,
+        y,
+        layouts,
+    } = &request.kind
+    else {
+        panic!("expected an orientation, got {:?}", request.kind);
+    };
     assert_eq!(
-        request.kind,
-        DecisionKind::SetupOrientation {
-            tile: "n01".into(),
-            x: SETUP_ORIGIN.x,
-            y: SETUP_ORIGIN.y
-        }
+        (asked.as_str(), *x, *y),
+        ("n01", SETUP_ORIGIN.x, SETUP_ORIGIN.y)
     );
     // Любая сторона и любой поворот.
     assert_eq!(request.options.len(), 8);
+    // Предпросмотр каждого варианта совпадает с тем, как система ляжет на поле.
+    assert_eq!(layouts.len(), 8);
+    let b3 = request
+        .options
+        .iter()
+        .position(|o| {
+            *o == Command::SetupOrientation {
+                side: Side::B,
+                rotation: 3,
+            }
+        })
+        .unwrap();
+    let preview = layouts[b3].clone();
     let events = kinds(&scenario.play(
         Seat(0),
         Command::SetupOrientation {
@@ -172,6 +190,9 @@ fn the_first_system_lies_at_the_origin_and_the_next_must_touch_a_side() {
     }));
     let placed = &scenario.state().board().systems()[0];
     assert_eq!((placed.side, placed.rotation), (Side::B, 3));
+    for area in scenario.state().board().areas_of(placed.id) {
+        assert_eq!(&area.def, preview.area(area.quadrant));
+    }
     // Вторая система — только рядом стороной, не по диагонали.
     let mut events = Vec::new();
     finish_turn(&mut scenario, Seat(0), &mut events);

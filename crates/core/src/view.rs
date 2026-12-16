@@ -292,6 +292,8 @@ pub struct GameView {
     pub round: u8,
     pub phase: Phase,
     pub first_player: Seat,
+    /// Порядок хода в этом раунде: от первого игрока по часовой стрелке, без выбывших.
+    pub turn_order: Vec<Seat>,
     pub finished: bool,
     /// Итог партии, когда она окончена.
     pub result: Option<GameResult>,
@@ -398,6 +400,7 @@ impl GameView {
             round: state.round().round(),
             phase: state.phase(),
             first_player: state.round().first_player(),
+            turn_order: state.turn_order(),
             finished: state.is_finished(),
             result: state.result().cloned(),
             board: state.board().clone(),
