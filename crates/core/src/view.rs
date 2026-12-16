@@ -71,6 +71,19 @@ pub struct StackView {
     pub tokens: Vec<OrderTokenView>,
 }
 
+/// Область глазами игрока: кто в ней присутствует и сколько отрядов смотрящего в неё
+/// помещается. Клиенту не нужно самому выводить владельца или вместимость из фигур
+/// и модификаторов.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AreaView {
+    pub area: AreaId,
+    /// Чьи отряды или постройки есть в области, по возрастанию места. Один владелец —
+    /// область под его контролем, два — спорная, ни одного — ничья.
+    pub owners: Vec<Seat>,
+    /// Вместимость области для отрядов смотрящего с поправками способностей.
+    pub capacity: u8,
+}
+
 /// От кого и какого решения ждут.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WaitingView {
@@ -172,6 +185,8 @@ pub struct GameView {
     /// Итог партии, когда она окончена.
     pub result: Option<GameResult>,
     pub board: Board,
+    /// Все области поля по порядку номеров.
+    pub areas: Vec<AreaView>,
     /// Штормы, уже передвинутые в этой фазе обновления.
     pub moved_storms: Vec<Border>,
     pub units: Vec<Unit>,
@@ -244,6 +259,16 @@ impl GameView {
             finished: state.is_finished(),
             result: state.result().cloned(),
             board: state.board().clone(),
+            areas: state
+                .board()
+                .areas()
+                .iter()
+                .map(|area| AreaView {
+                    area: area.id,
+                    owners: state.pieces().owners(area.id).into_iter().collect(),
+                    capacity: crate::modifiers::unit_capacity(state, viewer, area.id),
+                })
+                .collect(),
             moved_storms: state.moved_storms().iter().copied().collect(),
             units: state.pieces().units().cloned().collect(),
             structures: state.pieces().structures().cloned().collect(),

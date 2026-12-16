@@ -70,3 +70,31 @@ fn view_survives_json_round_trip() {
     // Скрытый вид приказа не появляется в тексте вида даже случайно.
     assert!(!json.contains("own_order_placed"));
 }
+
+#[test]
+fn areas_show_owners_and_capacity() {
+    let mut scenario = Scenario::duel();
+    let wyndral = scenario.world("wyndral");
+    let view = scenario.game.view(WARDENS);
+    assert_eq!(view.areas.len(), view.board.areas().len());
+    let area = &view.areas[usize::from(wyndral.0)];
+    assert_eq!(area.area, wyndral);
+    assert!(area.owners.is_empty());
+    assert_eq!(
+        area.capacity,
+        view.board.area(wyndral).base_capacity(),
+        "без способностей вместимость равна напечатанной"
+    );
+
+    scenario.unit(CHOIR, "novice", wyndral);
+    assert_eq!(
+        scenario.game.view(WARDENS).areas[usize::from(wyndral.0)].owners,
+        [CHOIR]
+    );
+    scenario.unit(WARDENS, "watcher", wyndral);
+    assert_eq!(
+        scenario.game.view(CHOIR).areas[usize::from(wyndral.0)].owners,
+        [WARDENS, CHOIR],
+        "спорная область"
+    );
+}
