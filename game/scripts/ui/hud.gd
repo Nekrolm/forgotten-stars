@@ -540,7 +540,10 @@ func show_game_over(result: Dictionary, with_names: Names) -> void:
 		var faction := _faction_id(seat)
 		var box := VBoxContainer.new()
 		box.alignment = BoxContainer.ALIGNMENT_CENTER
-		var mark := FactionMark.make(faction, 72.0)
+		# Эмблема победителя — объёмная, как в заставке боя; без графики — плоская метка.
+		var color: Color = SectorMap.FACTION_COLORS.get(faction, Color.WHITE)
+		var mark: Control = FactionMark.make(faction, 72.0) if Presentation.is_headless() \
+			else EmblemView.make(faction, color, 112.0)
 		mark.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		box.add_child(mark)
 		var label := Label.new()
