@@ -2,15 +2,17 @@
 
 Значок — квадрат 64×64, одна белая заливка на прозрачном фоне: интерфейс красит его сам.
 Значки приказов, ресурсов, граней и построек собраны из многоугольников `symbols.py`.
-Значок отряда — силуэт его модели: сетка проецируется на плоскость, закрашивается в
-растр, слегка утолщается (чтобы шесты и клинки не пропадали в 20–32 точках) и обводится
-контуром."""
+Значок отряда — свой знак из `unit_glyphs.py`: главная примета отряда простой крупной
+формой, чтобы отряды одной фракции различались и в 16 точек. У отряда без своего знака
+значок — силуэт модели: сетка проецируется на плоскость, закрашивается в растр, слегка
+утолщается и обводится контуром."""
 
 import os
 
 import numpy as np
 
 import symbols
+import unit_glyphs
 from kit import xf
 
 SIZE = 64
@@ -163,6 +165,36 @@ def silhouette_svg(path: str, model, view, bold=5):
     write_svg(path, loops, even_odd=True)
 
 
+# Знак отряда: доля квадрата и сдвиг влево-вверх — правый нижний угол остаётся значку уровня.
+GLYPH_SCALE = 0.9
+GLYPH_SHIFT = (-0.03, 0.03)
+
+
+def glyph_svg(path: str, steps):
+    """Знак отряда из шагов `unit_glyphs.py`: заливки и вырезы складываются в растре
+    (перекрывающиеся части сливаются в одну форму), растр обводится контуром."""
+    centres = (np.arange(GRID) + 0.5) / GRID
+    xs, ys = np.meshgrid(centres - 0.5, 0.5 - centres)
+    mask = np.zeros((GRID, GRID), dtype=bool)
+    for sign, poly in steps:
+        p = np.asarray(poly, dtype=float) * GLYPH_SCALE + np.asarray(GLYPH_SHIFT)
+        inside = np.zeros_like(mask)
+        for (ax, ay), (bx, by) in zip(p, np.roll(p, -1, axis=0)):
+            if ay == by:
+                continue
+            inside ^= ((ay > ys) != (by > ys)) & (xs < (bx - ax) * (ys - ay) / (by - ay) + ax)
+        mask = (mask | inside) if sign == "+" else (mask & ~inside)
+    loops = []
+    for loop in contours(mask):
+        x, y = loop[:, 0], loop[:, 1]
+        if abs(np.sum(x * np.roll(y, -1) - np.roll(x, -1) * y)) / 2 < 12:
+            continue
+        simple = simplify(loop, 0.7)
+        if len(simple) >= 3:
+            loops.append(simple * (SIZE / GRID))
+    write_svg(path, loops, even_odd=True)
+
+
 def build_all(asset_root: str, builders: dict):
     root = os.path.join(asset_root, "icons")
     count = 0
@@ -170,9 +202,14 @@ def build_all(asset_root: str, builders: dict):
         if not key.startswith("models/units/"):
             continue
         name = key.rsplit("/", 1)[1]
-        view = VIEWS.get(name, FRONT)
-        # Корабль — тонкая полоска: обводка жирнее, чтобы он не пропадал в 16 точек.
-        silhouette_svg(os.path.join(root, "units", name + ".svg"), builder(), view, bold=8 if view[0] >= 24 else 5)
+        target = os.path.join(root, "units", name + ".svg")
+        if name in unit_glyphs.GLYPHS:
+            glyph_svg(target, unit_glyphs.GLYPHS[name]())
+        else:
+            # Отряд без своего знака (новый): силуэт модели. Корабль — тонкая полоска:
+            # обводка жирнее, чтобы он не пропадал в 16 точек.
+            view = VIEWS.get(name, FRONT)
+            silhouette_svg(target, builder(), view, bold=8 if view[0] >= 24 else 5)
         count += 1
     for folder, table in (("orders", symbols.ORDERS), ("resources", symbols.RESOURCES), ("faces", symbols.FACES),
                           ("structures", symbols.STRUCTURES)):

@@ -50,25 +50,30 @@ def die():
     return m
 
 
-def _disc(m: Model, body: str, sides=40, r=0.5, h=0.12):
-    m.add(lathe([(0, 0.012), (r - 0.035, 0.012), (r, 0.045), (r, h - 0.03), (r - 0.03, h), (0, h)], sides), body, smooth=30)
+# Жетон приказа — толстая шестигранная плитка: поперечник (по углам) 1, толщина около 0,2.
+ORDER_HEIGHT = 0.17
+
+
+def _hexagon(m: Model, body: str, r=0.5, h=ORDER_HEIGHT):
+    m.add(lathe([(0, 0.012), (r - 0.03, 0.012), (r, 0.045), (r, h - 0.035), (r - 0.035, h), (0, h)], 6, phase=30), body, smooth=0)
 
 
 def _back(m: Model):
-    """Общая рубашка жетона приказа: кольцо и ромб на цвете владельца."""
-    m.add(ring(0.3, 0.38, 0.014, 32), "faction_dark")
-    m.add(flat([(0, 0.2), (0.13, 0), (0, -0.2), (-0.13, 0)], 0.014), "faction_dark")
+    """Общая рубашка жетона приказа: шестигранная рамка на цвете владельца. Середина
+    пустая: туда клиент кладёт знак фракции."""
+    m.add(ring(0.31, 0.38, 0.014, 6, phase=30), "faction_dark", smooth=0)
 
 
 def _order(kind: str | None):
     m = Model("order_" + (kind or "back"))
-    _disc(m, "faction")
+    _hexagon(m, "faction")
     _back(m)
-    m.add(ring(0.0, 0.42, 0.01, 36), "token_face", at=(0, 0.118, 0))
-    m.add(ring(0.4, 0.44, 0.022, 36, 0.008), "token_rim", at=(0, 0.118, 0))
+    top = ORDER_HEIGHT - 0.002
+    m.add(ring(0.0, 0.41, 0.01, 6, phase=30), "token_face", at=(0, top, 0), smooth=0)
+    m.add(ring(0.385, 0.43, 0.024, 6, 0.008, phase=30), "token_rim", at=(0, top, 0), smooth=0)
     if kind is not None:
         for poly in symbols.ORDERS[kind]():
-            m.add(flat(np.asarray(poly) * 0.72, 0.03, taper=0.94), "token_inlay", at=(0, 0.125, 0), smooth=0)
+            m.add(flat(np.asarray(poly) * 0.64, 0.035, taper=0.94), "token_inlay", at=(0, top + 0.007, 0), smooth=0)
     else:
         # Рубашкой вверх: перевернуть вокруг оси Z.
         m.parts = [(xf(t, rot=(0, 0, 180)), n @ np.diag([-1.0, -1.0, 1.0]), mat, node) for t, n, mat, node in m.parts]
@@ -86,14 +91,13 @@ def _asset(kind: str):
 
 
 def objective():
+    """Маркер цели: плашка с рамкой прицела, лицо в +Y, верх рисунка в −Z. Середина пустая:
+    туда клиент кладёт знак фракции, чья это цель."""
     m = Model("objective")
-    # Клин вершиной к зрителю (в +Z) на тёмной подложке, в середине свет.
-    wedge = [(-0.5, 0.42), (0.5, 0.42), (0.0, -0.52)]
-    m.add(flat(wedge, 0.05), "token_face")
-    m.add(flat(np.asarray(wedge) * 0.9, 0.1, taper=0.9), "faction", at=(0, 0.05, 0), smooth=0)
-    for poly in symbols.objective():
-        m.add(flat(np.asarray(poly) * 0.6 + np.array([0, 0.02]), 0.03, taper=0.92), "faction_light", at=(0, 0.15, 0), smooth=0)
-    m.add(xf(shard(0.07, 0.16, 4, 0.5), at=(0, 0.14, -0.2)), "glow")
+    plate = [(-0.5, -0.36), (-0.36, -0.5), (0.36, -0.5), (0.5, -0.36), (0.5, 0.36), (0.36, 0.5), (-0.36, 0.5), (-0.5, 0.36)]
+    m.add(flat(plate, 0.06), "token_face", smooth=0)
+    for poly in symbols.objective_frame():
+        m.add(flat(np.asarray(poly) * 0.94, 0.05, taper=0.94), "faction", at=(0, 0.06, 0), smooth=0)
     return m
 
 
