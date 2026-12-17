@@ -225,6 +225,7 @@ func _present_event(event: Dictionary, line: String, duration: float, instant: b
 	if not instant:
 		EventCues.present(event, map, client, hud)
 		Sound.play(EventSteps.sound_for(event, map, client.human_seat()))
+		Sound.play(EventSteps.cry_for(event, client.names.factions))
 
 
 ## События боя в интерфейсе боя: раскрытая карта, раунд, итог.

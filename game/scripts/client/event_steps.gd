@@ -134,6 +134,21 @@ static func sound_for(event: Dictionary, map: SectorMap, human: int) -> String:
 	return String(step(kind).get("sound", ""))
 
 
+## События, на которые отряды фракции отвечают боевым кличем: боевая карта легла на стол.
+const CRY_EVENTS := ["combat_card_revealed", "combat_card_played_for_icons"]
+
+
+## Боевой клич к событию: `cry_<фракция>` того, чья карта легла на стол (варианты `_1`,
+## `_2` выбираются случайно); звучит вместе с основным звуком. `factions` — фракции по местам.
+static func cry_for(event: Dictionary, factions: Array) -> String:
+	if not CRY_EVENTS.has(String(event.get("event", ""))):
+		return ""
+	var seat := int(event.get("seat", -1))
+	if seat < 0 or seat >= factions.size():
+		return ""
+	return "cry_" + String(factions[seat])
+
+
 ## Все имена звуков, на которые ссылается таблица (для проверки путей).
 static func sound_ids() -> Array[String]:
 	var ids: Array[String] = ["move_ground", "victory", "defeat", "ui_click", "ui_hover"]
