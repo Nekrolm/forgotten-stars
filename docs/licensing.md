@@ -20,9 +20,11 @@ CC BY-NC-SA 4.0**. Файлы в корне: [LICENSE](../LICENSE) (MIT, «Forgo
 | Документация: текст и картинки `docs/`, `README*.md`, `CHANGELOG.md`, `CONTRIBUTING.md` | CC BY-NC-SA 4.0; фрагменты кода и команды в них — MIT |
 | Godot Engine | MIT, компоненты движка под своими лицензиями |
 | Шрифт Open Sans (встроен в Godot) | SIL OFL 1.1 |
+| Банк инструментов FluidR3 GM, которым сыграна оркестровая музыка | MIT, уведомление в `game/assets/CREDITS.md` |
 | Библиотеки Rust | MIT, Apache-2.0, MPL-2.0, Unlicense, Unicode-3.0 — см. [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) |
 
-Чужих картинок, звуков и текстов в репозитории нет (`game/assets/CREDITS.md`).
+Чужих картинок и текстов в репозитории нет. Чужие звуки — только сэмплы банка FluidR3 GM (MIT)
+внутри оркестровых петель: ноты свои, банк лишь играет их (`game/assets/CREDITS.md`).
 
 ## Что это значит
 

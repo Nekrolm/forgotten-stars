@@ -85,7 +85,15 @@ func _sounds_resolve() -> void:
 			failures.append("sound %s has no file under %s" % [id, Sound.SFX_DIR])
 		elif not load(path) is AudioStream:
 			failures.append("sound %s does not load as a stream" % id)
-	for track: String in ["menu", "map", "combat"]:
+	for faction: Dictionary in content["factions"]:
+		if Sound.variants("cry_" + String(faction["id"])).size() < 2:
+			failures.append("battle cry of %s has fewer than two variants" % faction["id"])
+	var factions := ["clans", "wardens"]
+	if EventSteps.cry_for({"event": "combat_card_revealed", "seat": 1}, factions) != "cry_wardens":
+		failures.append("a revealed combat card does not sound its faction's battle cry")
+	if not EventSteps.cry_for({"event": "event_card_revealed", "seat": 0}, factions).is_empty():
+		failures.append("an event card sounds a battle cry")
+	for track: String in ["menu", "map", "combat", "combat_ground", "combat_void"]:
 		var stream := Sound.music_stream(track)
 		if stream == null:
 			failures.append("music %s has no file under %s" % [track, Sound.MUSIC_DIR])

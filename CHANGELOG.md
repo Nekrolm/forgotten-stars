@@ -32,7 +32,9 @@ screen, alone against bots or over the network.
   objectives as large icons; a permanent map key in the top-left corner; resource icons in
   the resource panel and on faction sheets; unit icons show the unit level everywhere; the
   area tooltip lists troops (ships) and structures apart; storms move and flicker.
-- Separate combat music for ground and void battles.
+- Orchestral music: a grand theme for the sector map and menu, fast tense loops for void
+  battles and heavy war-drum loops for ground battles.
+- Faction battle cries when a combat card is revealed or played for its icons.
 - Cards are shown as cards where the choice depends on them: the combat deck in the upgrade
   shop (scaled-down faces; the pairs an upgrade can replace are framed), the scheme in play
   (a small card in the own panel, on faction sheets and bars; full card on hover), the scheme
