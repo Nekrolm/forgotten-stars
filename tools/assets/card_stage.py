@@ -81,6 +81,8 @@ def model(key: str):
         if key.startswith("models/units/"):
             built.scale_anchor()
             motion.standard(built)
+        if key.startswith(kit.BAKED):
+            built.bake(MATERIALS)
         built.finish()
         _models[key] = built
     return _models[key]
@@ -100,7 +102,8 @@ def _track(channels, node, path, t):
 
 
 def posed(key: str, animation: str | None, t: float):
-    """Части модели в позе анимации на момент t: список (треугольники, нормали, материал)."""
+    """Части модели в позе анимации на момент t: список (треугольники, нормали, материал,
+    затенение вершин или None)."""
     cache_key = (key, animation, round(t, 3))
     if cache_key in _posed:
         return _posed[cache_key]
@@ -126,11 +129,11 @@ def posed(key: str, animation: str | None, t: float):
         return transforms[node]
 
     result = []
-    for tris, normals, material, node in built.parts:
+    for index, (tris, normals, material, node) in enumerate(built.parts):
         matrix, offset = transform(node)
         turned = normals @ matrix.T
         turned /= np.maximum(np.linalg.norm(turned, axis=-1, keepdims=True), 1e-9)
-        result.append((tris @ matrix.T + offset, turned, material))
+        result.append((tris @ matrix.T + offset, turned, material, built.shade[index] if built.shade is not None else None))
     _posed[cache_key] = result
     return result
 
@@ -295,8 +298,8 @@ class Stage:
         size = scale * K
         low = np.full(3, np.inf)
         high = np.full(3, -np.inf)
-        for tris, normals, material in parts:
-            self.scene.add((tris * size) @ matrix.T + at, normals @ matrix.T, self._material(material, color, look))
+        for tris, normals, material, shade in parts:
+            self.scene.add((tris * size) @ matrix.T + at, normals @ matrix.T, self._material(material, color, look), shade)
             flat = tris.reshape(-1, 3)
             low, high = np.minimum(low, flat.min(axis=0)), np.maximum(high, flat.max(axis=0))
         return Actor(at, matrix, size, low, high)

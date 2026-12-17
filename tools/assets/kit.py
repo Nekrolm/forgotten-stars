@@ -194,6 +194,56 @@ def rod(p0, p1, r0, r1=None, seg=6, phase=None) -> np.ndarray:
     return loft([_ring(p0, u, v, a0 * k, b0 * k, seg, phase), _ring(p1, u, v, a1 * k, b1 * k, seg, phase)])
 
 
+def capsule(p0, p1, r0, r1=None, seg=8, cap=2, phase=None) -> np.ndarray:
+    """Стержень со скруглёнными торцами: конечности, стволы, баллоны. `cap` — число поясов
+    скругления на торец."""
+    p0, p1 = np.asarray(p0, dtype=np.float64), np.asarray(p1, dtype=np.float64)
+    r1 = r0 if r1 is None else r1
+    phase = 0.0 if phase is None else phase
+    axis = p1 - p0
+    axis = axis / np.linalg.norm(axis)
+    u, v = _frame(axis)
+    rings = []
+    for i in range(cap, 0, -1):
+        a = math.pi / 2 * i / cap
+        rings.append(_ring(p0 - axis * r0 * math.sin(a), u, v, r0 * math.cos(a), r0 * math.cos(a), seg, phase))
+    rings.append(_ring(p0, u, v, r0, r0, seg, phase))
+    rings.append(_ring(p1, u, v, r1, r1, seg, phase))
+    for i in range(1, cap + 1):
+        a = math.pi / 2 * i / cap
+        rings.append(_ring(p1 + axis * r1 * math.sin(a), u, v, r1 * math.cos(a), r1 * math.cos(a), seg, phase))
+    return loft(rings)
+
+
+def sheet(grid, thickness) -> np.ndarray:
+    """Изогнутый лист с толщиной: плащ, знамя, выгнутая плита. `grid` — точки наружной
+    стороны (ряды, столбцы, 3); вторая сторона отстоит на `thickness` против нормали сетки
+    (ряд × столбец); отрицательная толщина — в другую сторону."""
+    outer = np.asarray(grid, dtype=np.float64)
+    rows, cols = outer.shape[:2]
+    di = np.gradient(outer, axis=0)
+    dj = np.gradient(outer, axis=1)
+    normal = np.cross(di, dj)
+    normal /= np.maximum(np.linalg.norm(normal, axis=2, keepdims=True), 1e-12)
+    inner = outer - normal * thickness
+    loops = [np.concatenate([outer[i], inner[i, ::-1]]) for i in range(rows)]
+    tris = [loft(loops, caps=False)] if rows > 1 else []
+    ends = []
+    for j in range(cols - 1):
+        a, b, c, d = outer[0, j], outer[0, j + 1], inner[0, j + 1], inner[0, j]
+        ends += [(a, d, c), (a, c, b)]
+        a, b, c, d = outer[-1, j], outer[-1, j + 1], inner[-1, j + 1], inner[-1, j]
+        ends += [(a, b, c), (a, c, d)]
+    return solid(np.concatenate(tris + [np.asarray(ends, dtype=np.float64)]))
+
+
+def cbox(sx, sy, sz, c, at_base=False) -> np.ndarray:
+    """Брус со снятыми фасками шириной `c`, центр в начале координат (`at_base` — основание
+    на y = 0)."""
+    result = rbox(sx, sy, sz, min(c, min(sx, sy, sz) * 0.49), 1)
+    return result + np.array([0.0, sy / 2, 0.0]) if at_base else result
+
+
 def tube(points, r, seg=6, closed=False, phase=None) -> np.ndarray:
     """Труба вдоль ломаной. `r` — число, пара (в начале, в конце) или список по точкам."""
     pts = np.asarray(points, dtype=np.float64)
@@ -424,6 +474,121 @@ def flat(poly, depth, taper=1.0) -> np.ndarray:
 
 
 # ---------------------------------------------------------------------------------------
+# Затенение в вершинах
+
+# Каким моделям сборка запекает затенение (начало ключа файла).
+BAKED = ("models/units/", "models/structures/")
+
+
+def tessellate(tris: np.ndarray, normals: np.ndarray, limit: float, passes=3) -> tuple[np.ndarray, np.ndarray]:
+    """Разбить рёбра длиннее `limit` пополам (до `passes` раз). Ребро делится по своей длине,
+    а не по треугольнику, поэтому соседние треугольники делят общее ребро одинаково и швов
+    не остаётся. Нормали вершин интерполируются."""
+    for _ in range(passes):
+        edges = np.linalg.norm(tris[:, [1, 2, 0]] - tris, axis=2)  # рёбра 0-1, 1-2, 2-0
+        split = edges > limit
+        if not split.any():
+            break
+        out_t, out_n = [tris[~split.any(axis=1)]], [normals[~split.any(axis=1)]]
+        mid_t = (tris + tris[:, [1, 2, 0]]) / 2
+        mid_n = normals + normals[:, [1, 2, 0]]
+        mid_n = mid_n / np.maximum(np.linalg.norm(mid_n, axis=2, keepdims=True), 1e-12)
+        count = split.sum(axis=1)
+
+        def emit(mask, corners):
+            """`corners` — тройки (источник, номер): v — вершина, m — середина ребра."""
+            if not mask.any():
+                return
+            pick_t = np.stack([(tris if kind == "v" else mid_t)[mask, index] for kind, index in corners], axis=1)
+            pick_n = np.stack([(normals if kind == "v" else mid_n)[mask, index] for kind, index in corners], axis=1)
+            out_t.append(pick_t)
+            out_n.append(pick_n)
+
+        full = count == 3
+        for corners in ((("v", 0), ("m", 0), ("m", 2)), (("m", 0), ("v", 1), ("m", 1)), (("m", 2), ("m", 1), ("v", 2)),
+                        (("m", 0), ("m", 1), ("m", 2))):
+            emit(full, corners)
+        for k in range(3):
+            a, b, c = k, (k + 1) % 3, (k + 2) % 3
+            # Одно ребро k (a-b): два треугольника.
+            one = (count == 1) & split[:, k]
+            emit(one, (("v", a), ("m", a), ("v", c)))
+            emit(one, (("m", a), ("v", b), ("v", c)))
+            # Два ребра: не делится только ребро k (a-b).
+            two = (count == 2) & ~split[:, k]
+            emit(two, (("v", c), ("m", c), ("m", b)))
+            emit(two, (("m", c), ("v", a), ("v", b)))
+            emit(two, (("m", c), ("v", b), ("m", b)))
+        tris, normals = np.concatenate(out_t), np.concatenate(out_n)
+    return tris, normals
+
+
+def _sphere_directions(count: int) -> np.ndarray:
+    """Равномерные направления на сфере (спираль Фибоначчи)."""
+    i = np.arange(count) + 0.5
+    y = 1.0 - 2.0 * i / count
+    radius = np.sqrt(np.maximum(1.0 - y * y, 0.0))
+    angle = i * math.pi * (3.0 - math.sqrt(5.0))
+    return np.stack([radius * np.cos(angle), y, radius * np.sin(angle)], axis=1)
+
+
+def _surface_samples(tris: np.ndarray, spacing: float, cap=14) -> np.ndarray:
+    """Точки на треугольниках решёткой с шагом около `spacing` (вершины входят)."""
+    edge = np.linalg.norm(tris[:, [1, 2, 0]] - tris, axis=2).max(axis=1)
+    level = np.clip(np.ceil(edge / spacing).astype(np.int64), 1, cap)
+    points = []
+    for n in np.unique(level):
+        chosen = tris[level == n]
+        i, j = np.meshgrid(np.arange(n + 1), np.arange(n + 1), indexing="ij")
+        keep = i + j <= n
+        u, v = i[keep] / n, j[keep] / n
+        w = 1.0 - u - v
+        points.append((chosen[:, None, 0] * u[None, :, None] + chosen[:, None, 1] * v[None, :, None]
+                       + chosen[:, None, 2] * w[None, :, None]).reshape(-1, 3))
+    return np.concatenate(points)
+
+
+def occlusion(points: np.ndarray, normals: np.ndarray, occluders: np.ndarray, ground: float | None = None,
+              directions=96, size=112) -> np.ndarray:
+    """Доля открытого неба в точках (0 — закрыто со всех сторон, 1 — открыто): по карте
+    глубины с каждого из `directions` направлений, вес направления — косинус к нормали.
+    `ground` — высота земли: свет снизу до неё не доходит целиком, только отражённый."""
+    low, high = occluders.reshape(-1, 3).min(axis=0), occluders.reshape(-1, 3).max(axis=0)
+    centre = (low + high) / 2
+    radius = float(np.linalg.norm(high - low)) / 2 * 1.03 + 1e-9
+    pixel = 2 * radius / size
+    samples = _surface_samples(occluders, pixel * 0.7)
+    lifted = points + normals * pixel * 1.2
+    total = np.zeros(len(points))
+    weight = np.zeros(len(points))
+    for d in _sphere_directions(directions):
+        u, v = _frame(d)
+        cos = normals @ d
+        facing = cos > 0.02
+        if not facing.any():
+            continue
+        sx = np.clip(((samples - centre) @ u / pixel + size / 2).astype(np.int64), 0, size - 1)
+        sy = np.clip(((samples - centre) @ v / pixel + size / 2).astype(np.int64), 0, size - 1)
+        depth = np.full(size * size, -np.inf)
+        np.maximum.at(depth, sy * size + sx, (samples - centre) @ d)
+        depth = depth.reshape(size, size)
+        px = np.clip(((lifted[facing] - centre) @ u / pixel + size / 2).astype(np.int64), 0, size - 1)
+        py = np.clip(((lifted[facing] - centre) @ v / pixel + size / 2).astype(np.int64), 0, size - 1)
+        # Сравнение с самым высоким соседом: дырки между точками карты не дают ложного света,
+        # а запас в два шага карты не даёт поверхности затенять саму себя.
+        height = (lifted[facing] - centre) @ d
+        blocked = np.zeros(len(height), dtype=bool)
+        for dx, dy in ((0, 0),):
+            blocked |= depth[np.clip(py + dy, 0, size - 1), np.clip(px + dx, 0, size - 1)] > height + pixel * 2.0
+        seen = (~blocked).astype(np.float64)
+        if ground is not None and d[1] < 0:
+            seen *= 0.35
+        total[facing] += seen * cos[facing]
+        weight[facing] += cos[facing]
+    return total / np.maximum(weight, 1e-9)
+
+
+# ---------------------------------------------------------------------------------------
 # Модель и запись glTF
 
 
@@ -477,6 +642,8 @@ class Model:
         self.loops = {"idle"}
         self.hover = False
         self.hint: tuple[str, float] | None = None
+        # Затенение вершин по частям (тот же порядок, что `parts`) или None, пока не запечено.
+        self.shade: list[np.ndarray] | None = None
 
     def node(self, name: str, pivot=(0, 0, 0), parent: str | None = None):
         """Объявить узел и вернуть область `with`, внутри которой части идут в него."""
@@ -585,6 +752,35 @@ class Model:
     def triangles(self) -> int:
         return sum(len(p[0]) for p in self.parts)
 
+    def bake(self, materials: dict, edge=0.1, floor=0.3):
+        """Запечь затенение в вершины: большие грани дробятся (ребро не длиннее `edge` от
+        большего габарита), для каждой вершины считается доля открытого неба (`occlusion`).
+        Светящиеся части не затеняются, прозрачные не заслоняют. Земля под наземной моделью
+        приглушает свет снизу. Вызывается после `fit`, один раз."""
+        if self.shade is not None:
+            return self
+        low, high = self.bounds()
+        limit = float((high - low).max()) * edge
+        self.source_triangles = self.triangles()
+        self.parts = [tessellate(t, n, limit) + (m, node) for t, n, m, node in self.parts]
+        solid_parts = [t for t, _, m, _ in self.parts if materials[m].get("alpha", 1.0) >= 1.0]
+        occluders = np.concatenate(solid_parts) if solid_parts else np.concatenate([p[0] for p in self.parts])
+        points = np.concatenate([p[0].reshape(-1, 3) for p in self.parts])
+        normals = np.concatenate([p[1].reshape(-1, 3) for p in self.parts])
+        open_sky = occlusion(points, normals, occluders, None if self.hover else float(low[1]))
+        # Открытая грань вверх на земле получает 1, полностью закрытая щель — `floor`.
+        value = floor + (1.0 - floor) * np.clip(open_sky * 1.12, 0.0, 1.0) ** 0.8
+        value = np.round(value * 31.0) / 31.0
+        self.shade, at = [], 0
+        for tris, _, material, _ in self.parts:
+            count = len(tris) * 3
+            part = value[at:at + count].reshape(-1, 3)
+            if "emissive" in materials[material]:
+                part = np.ones_like(part)
+            self.shade.append(part)
+            at += count
+        return self
+
     def finish(self):
         low, high = self.bounds()
         self.anchors.setdefault("Anchor_Top", (0.0, float(high[1]) + 0.12, 0.0))
@@ -631,16 +827,20 @@ def write_glb(model: Model, path: str, materials: dict) -> dict:
     def mesh_for(node_name: str | None, pivot: np.ndarray):
         primitives = []
         for material in order:
-            chosen = [p for p in model.parts if p[2] == material and p[3] == node_name]
+            picked = [i for i, p in enumerate(model.parts) if p[2] == material and p[3] == node_name]
+            chosen = [model.parts[i] for i in picked]
             if not chosen:
                 continue
             positions = np.concatenate([p[0].reshape(-1, 3) for p in chosen]) - pivot
             normals = np.concatenate([p[1].reshape(-1, 3) for p in chosen])
-            packed = np.round(np.concatenate([positions, normals], axis=1), 5).astype(np.float32)
+            columns = [positions, normals]
+            if model.shade is not None:
+                columns.append(np.concatenate([model.shade[i].reshape(-1, 1) for i in picked]))
+            packed = np.round(np.concatenate(columns, axis=1), 5).astype(np.float32)
             unique, inverse = np.unique(packed, axis=0, return_inverse=True)
             inverse = inverse.reshape(-1)
             pos = np.ascontiguousarray(unique[:, :3])
-            nrm = unique[:, 3:].astype(np.float64)
+            nrm = unique[:, 3:6].astype(np.float64)
             nrm = (nrm / np.maximum(np.linalg.norm(nrm, axis=1, keepdims=True), 1e-9)).astype(np.float32)
             wide = len(unique) > 65535
             indices = inverse.astype(np.uint32 if wide else np.uint16)
@@ -651,8 +851,15 @@ def write_glb(model: Model, path: str, materials: dict) -> dict:
                               "type": "VEC3"})
             accessors.append({"bufferView": push(indices.tobytes(), 34963), "componentType": 5125 if wide else 5123,
                               "count": len(indices), "type": "SCALAR"})
-            primitives.append({"attributes": {"POSITION": base, "NORMAL": base + 1}, "indices": base + 2,
-                               "material": order.index(material)})
+            attributes = {"POSITION": base, "NORMAL": base + 1}
+            if model.shade is not None:
+                # Затенение — множитель цвета материала: COLOR_0, байты 0…255 как доли.
+                level = np.clip(np.round(unique[:, 6].astype(np.float64) * 255.0), 0, 255).astype(np.uint8)
+                rgba = np.stack([level, level, level, np.full(len(level), 255, dtype=np.uint8)], axis=1)
+                accessors.append({"bufferView": push(rgba.tobytes(), 34962), "componentType": 5121, "normalized": True,
+                                  "count": len(rgba), "type": "VEC4"})
+                attributes["COLOR_0"] = len(accessors) - 1
+            primitives.append({"attributes": attributes, "indices": base + 2, "material": order.index(material)})
         if not primitives:
             return None
         meshes.append({"name": node_name or model.name, "primitives": primitives})

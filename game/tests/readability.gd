@@ -308,6 +308,7 @@ func _game_screen() -> void:
 	map.rig.overview(true)
 	await _frames(3)
 	_check_plates(map, client)
+	_check_objective_tokens(map, client)
 	_check_legend(hud, client)
 	_check_log(hud)
 	_check_panel(hud)
@@ -315,6 +316,53 @@ func _game_screen() -> void:
 	_check_storms(map, client)
 	game.queue_free()
 	await process_frame
+
+
+## Жетон цели прилеплен к боку мира, а не висит над полюсом с постройками: он на
+## поверхности ниже колец отрядов, лицом наружу, на стороне камеры, и ни одно место отряда
+## или постройки на этом мире его не задевает, как бы мир ни повернулся.
+func _check_objective_tokens(map: SectorMap, client: GameClient) -> void:
+	var view := client.shown_view
+	var owners := {}
+	for token: Dictionary in view.get("objectives", []):
+		owners[int(token["area"])] = int(token["owner"])
+	var reach := SectorMap.OBJECTIVE_SIZE * 0.5
+	for area: Dictionary in view["board"]["areas"]:
+		var id := int(area["id"])
+		if area["def"]["kind"] != "world":
+			continue
+		var world := map.world_node(id)
+		var token := map.area_node(id).get_node_or_null("Objective") as Node3D
+		if token == null or world == null:
+			failures.append("world %d has no objective token" % id)
+			continue
+		if token.visible != owners.has(id):
+			failures.append("world %d shows its objective token wrongly" % id)
+		var radius := map.world_radius(id)
+		var spot := token.position - world.position
+		if spot.length() < radius or spot.length() > radius + reach:
+			failures.append("the objective token of world %d is not on the surface: %.2f of %.2f" % [id, spot.length(), radius])
+		if spot.y > radius * 0.45 or spot.y < 0.0:
+			failures.append("the objective token of world %d is not on the side of the world" % id)
+		if token.transform.basis.y.normalized().dot(spot.normalized()) < 0.99:
+			failures.append("the objective token of world %d does not face outwards" % id)
+		var to_camera := map.rig.camera.global_position - world.global_position
+		if Vector3(spot.x, 0, spot.z).normalized().dot(Vector3(to_camera.x, 0, to_camera.z).normalized()) < 0.5:
+			failures.append("the objective token of world %d is not on the camera side" % id)
+		# Отряды вращаются с миром, жетон нет: важна только широта. Кольцо, в котором
+		# стоят отряды мира (до семи), и постройки у полюса выше верхнего края жетона.
+		var token_top := SectorMap.OBJECTIVE_LATITUDE + rad_to_deg(asin(reach / spot.length()))
+		for count in [1, 4, 7]:
+			for index: int in count:
+				var place := map.surface_local(id, index, count).origin
+				var low := rad_to_deg(asin(place.y / radius)) - rad_to_deg(asin(0.3 / radius))
+				if low < token_top:
+					failures.append("unit place %d of %d on world %d reaches the objective token" % [index, count, id])
+		for count in [1, 3]:
+			for index: int in count:
+				var place := map.surface_local(id, index, count, true).origin
+				if rad_to_deg(asin(place.y / radius)) - rad_to_deg(asin(0.6 / radius)) < token_top:
+					failures.append("structure place %d of %d on world %d reaches the objective token" % [index, count, id])
 
 
 ## Плашка у каждой области с данными вида партии; на обзоре плашки видны, мышь сквозь них

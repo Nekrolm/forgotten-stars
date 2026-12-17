@@ -60,6 +60,12 @@ screen, alone against bots or over the network.
   wedge; every unit has its own hand-drawn icon, so the six units of a faction are told apart
   at a glance; unit tables mark the cost column with the materiel icon and a forge icon.
 - The log is collapsed with a button on the log window itself.
+- Unit models reworked: the two infantry units of every faction no longer share a silhouette,
+  gear or main material; limbs, tanks and domes are rounded, boxes are bevelled, cloth is
+  folded sheets; ambient shading is baked into the vertices, so shapes read without scene
+  shadows.
+- The 3D objective token is stuck to the side of its world, always on the camera side, instead
+  of floating over the pole where it could cut through structures.
 - Procedural models, emblems, icons, synthesised sound and music.
 - Settings: animation speed, graphics, window, UI scale, language (English, Russian; first run
   follows the system language), volume, key bindings, first-game hints; reset to defaults.

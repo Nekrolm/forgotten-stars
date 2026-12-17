@@ -18,7 +18,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import motion  # noqa: E402
-from kit import write_glb  # noqa: E402
+from kit import BAKED, write_glb  # noqa: E402
 from materials import MATERIALS  # noqa: E402
 
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
@@ -74,12 +74,16 @@ def main() -> int:
         if key.startswith("models/units/"):
             model.scale_anchor()
             motion.standard(model)
+        if key.startswith(BAKED):
+            model.bake(MATERIALS)
         path = os.path.join(ASSET_ROOT, key + ".glb")
         os.makedirs(os.path.dirname(path), exist_ok=True)
         info = write_glb(model, path, MATERIALS)
         total_bytes += info["bytes"]
         unit = key.startswith("models/units/")
-        flag = "  (!) вне 500–6000" if unit and not 500 <= info["triangles"] <= 6000 else ""
+        # Бюджет считается по сетке до запекания затенения: оно дробит крупные грани.
+        source = getattr(model, "source_triangles", info["triangles"])
+        flag = "  (!) вне 500–8000 до запекания" if unit and not 500 <= source <= 8000 else ""
         extra = f"  узлов {info['nodes']}, {'/'.join(info['animations'])}" if info["animations"] else ""
         print(f"{key.removeprefix('models/'):<34}{info['triangles']:>8}{info['bytes']:>9}  {info['size']}{flag}{extra}")
     print(f"всего {total_bytes / 1024:.0f} КБ")
