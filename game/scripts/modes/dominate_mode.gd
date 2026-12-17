@@ -174,7 +174,7 @@ func cancel() -> bool:
 	return true
 
 
-func targets() -> Array:
+func mode_targets() -> Array:
 	var result := button_targets()
 	if String(request["decision"]) == "faction_ability":
 		for unit: int in _units():

@@ -58,6 +58,11 @@ var shown_view: Dictionary = {}
 var request: Dictionary = {}
 ## Можно ли сейчас начать текущий приказ человека заново ([method restart_order]).
 var can_restart_order := false
+## Можно ли сейчас отменить последнее действие человека ([method undo]).
+var can_undo := false
+## Номера вариантов запроса, после которых отменить будет уже нечего (ход перейдёт
+## дальше): интерфейс просит подтвердить такой вариант.
+var final_options: Array = []
 var queue: EventQueue
 
 var _content: Dictionary = {}
@@ -199,7 +204,20 @@ func choose(index: int) -> bool:
 func restart_order() -> bool:
 	if request.is_empty() or not can_restart_order:
 		return false
-	var answer: Dictionary = _parse(session.restart_order())
+	return _take_back(session.restart_order())
+
+
+## Отменить последнее действие человека: выкладку при подготовке поля, перемещение
+## или покупку. Ядро возвращает партию на шаг назад.
+func undo() -> bool:
+	if request.is_empty() or not can_undo:
+		return false
+	return _take_back(session.undo())
+
+
+## Ответ моста на отмену: запрос закрывается, свежий вид и события идут в очередь показа.
+func _take_back(answer_text: String) -> bool:
+	var answer: Dictionary = _parse(answer_text)
 	if _fatal_sent:
 		return false
 	if not answer.get("ok", false):
@@ -207,6 +225,8 @@ func restart_order() -> bool:
 		return false
 	request = {}
 	can_restart_order = false
+	can_undo = false
+	final_options = []
 	decision_closed.emit()
 	if remote:
 		return true
@@ -275,6 +295,10 @@ func _process(delta: float) -> void:
 			request = pending
 			_request_serial = int(state.get("serial", -1))
 			can_restart_order = bool(state.get("can_restart_order", false))
+			can_undo = bool(state.get("can_undo", false))
+			final_options = []
+			for index: Variant in state.get("final_options", []):
+				final_options.append(int(index))
 			decision_requested.emit(request)
 
 

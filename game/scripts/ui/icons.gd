@@ -71,6 +71,14 @@ static func face_color(face_name: String) -> Color:
 	return FaceIcon.COLORS.get(face_name, Color.WHITE)
 
 
+## Значок цели. Без фракции — общий значок (`resources/objective`: рамка с точкой), с
+## фракцией — рамка со знаком этой фракции ([ObjectiveIcon]).
+static func objective(faction: String, size: float, tint: Color) -> Control:
+	if faction.is_empty():
+		return resource("objective", size, tint)
+	return ObjectiveIcon.make(faction, size, tint)
+
+
 ## Значок вида отряда; заглушка — по классу (`ground`, `ship`). В правом нижнем углу —
 ## уровень отряда (требование к уровню командования, из данных игры: [member Models.levels]);
 ## `level` задаёт его явно, `-1` — взять из данных. Узел значка уровня — `Level`.

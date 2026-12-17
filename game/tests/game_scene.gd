@@ -12,16 +12,17 @@ extends SceneTree
 ## после боя снова играет музыка карты.
 ## Запуск: godot --headless --path game --script res://tests/game_scene.gd
 
-## Партии: настройки, зерно «игрока» и пробовать ли «Начать заново». Зёрна подобраны так,
+## Партии: настройки, зерно «игрока», пробовать ли «Начать заново» и «Отменить» (`undo`). Зёрна подобраны так,
 ## чтобы вместе партии дошли до всех решений из [constant COVERED] и форм вопросов карт
 ## из [constant SHAPES]; если правила или режимы изменятся и что-то пропадёт, тест скажет
 ## что — тогда нужно подобрать другие зёрна.
 const GAMES := [
-	{"config": {"seed": 5, "seats": ["aggressive", "human"]}, "rng": 38, "restart": false},
-	{"config": {"seed": 5, "seats": ["human", "aggressive"]}, "rng": 38, "restart": false},
+	{"config": {"seed": 3, "seats": ["human", "aggressive"]}, "rng": 22, "restart": false},
+	{"config": {"seed": 14, "seats": ["aggressive", "human"]}, "rng": 99, "restart": false},
 	{"config": {"seed": 9, "seats": ["aggressive", "human"]}, "rng": 66, "restart": false},
-	{"config": {"seed": 2, "seats": ["human", "aggressive"]}, "rng": 17, "restart": false},
-	{"config": {"seed": 19, "seats": ["human", "aggressive"]}, "rng": 136, "restart": false},
+	{"config": {"seed": 2, "seats": ["human", "aggressive"]}, "rng": 15, "restart": false},
+	# С отменой шагов: «игрок» иногда берёт перемещение или покупку назад.
+	{"config": {"seed": 19, "seats": ["human", "aggressive"]}, "rng": 136, "restart": false, "undo": true},
 	{"config": {"seed": 2, "seats": ["human", "aggressive"]}, "rng": 3, "restart": true},
 	{"config": {"seed": 7, "seats": ["human", "aggressive"], "factions": ["clans", "remnant"]},
 		"rng": 11, "restart": false},
@@ -37,7 +38,7 @@ const GAMES := [
 	{"config": {"seed": 5, "seats": ["aggressive", "human", "aggressive", "random"],
 		"factions": ["choir", "remnant", "clans", "wardens"]}, "rng": 16, "restart": false},
 	{"config": {"seed": 8, "mode": "full", "seats": ["aggressive", "random", "human", "aggressive"],
-		"factions": ["clans", "wardens", "remnant", "choir"]}, "rng": 7, "restart": false},
+		"factions": ["clans", "wardens", "remnant", "choir"]}, "rng": 7, "restart": false, "undo": true},
 ]
 ## Партия, которая сохраняется посреди боя и продолжается из сохранения.
 const RESUME_GAME := {"config": {"seed": 11, "seats": ["human", "aggressive"]}, "rng": 102}
@@ -66,7 +67,11 @@ var failures: Array[String] = []
 var handled := {}
 var kinds := {}
 var shapes := {}
+## Шаги подготовки поля, чей показ уже проверен ([method _check_setup]).
+var setup_checks := {}
 var restarts := 0
+var undos := 0
+var confirms := 0
 var human_factions := {}
 var player_counts := {}
 ## Петли боя, которые включались при открытии постановки боя (наземный бой, бой в пустоте).
@@ -109,6 +114,13 @@ func _initialize() -> void:
 			failures.append("no game for %d players" % count)
 	if restarts == 0:
 		failures.append("the order restart was never tried")
+	if undos == 0:
+		failures.append("undo was never tried")
+	for kind: String in ["setup_tile", "setup_orientation", "setup_storm"]:
+		if not setup_checks.has(kind):
+			failures.append("the setup screen of %s was never checked" % kind)
+	if confirms == 0:
+		failures.append("no final step was confirmed with the apply button")
 	for where: String in ["buy_upgrades", "move_storm", "use_scheme", "held_scheme"]:
 		if not card_views.has(where):
 			failures.append("card faces were never checked in %s: pick other seeds" % where)
@@ -143,6 +155,7 @@ func _play(spec: Dictionary) -> void:
 	_watch_music(game)
 	var player := ScenePlayer.new()
 	player.try_restart = spec["restart"]
+	player.try_undo = spec.get("undo", false)
 	var checked := [false]
 	var actions: int = await player.play(self, game, spec["rng"], func() -> bool:
 		if not checked[0] and not client.request.is_empty():
@@ -153,6 +166,11 @@ func _play(spec: Dictionary) -> void:
 			player_counts[view["players"].size()] = true
 			if spec.get("rare", false):
 				_check_rare_modes(game, client)
+		var kind := String(client.request.get("decision", ""))
+		if kind.begins_with("setup_") and not setup_checks.has(kind) and game.current_mode != null \
+				and game.current_mode.is_ready() and not game.current_mode.is_confirming():
+			setup_checks[kind] = true
+			_check_setup(kind, game, client)
 		return false)
 	if not (game.get_node("Hud").get_node("%GameOver") as Control).visible:
 		failures.append("game %s did not finish (%d actions)" % [spec["config"], actions])
@@ -182,6 +200,8 @@ func _watch_music(game: Node) -> void:
 func _collect(player: ScenePlayer) -> void:
 	failures.append_array(player.failures)
 	restarts += player.restarts
+	undos += player.undos
+	confirms += player.confirms
 	for kind: String in player.handled:
 		handled[kind] = player.handled[kind]
 	for kind: String in player.kinds:
@@ -294,6 +314,66 @@ func _check_rare_modes(game: Node, client: GameClient) -> void:
 			failures.append("%s offers %d targets for %d options" % [kind, targets.size(),
 				request["options"].size()])
 	game._on_decision_requested(real)
+
+
+## Подготовка поля на экране: рука систем — рисунки с данными миров; предпросмотр системы —
+## настоящие планеты и плашки с ресурсами над ними; у шторма метка под мышью меняет цвет.
+func _check_setup(kind: String, game: Node, client: GameClient) -> void:
+	var map: SectorMap = game.get_node("SectorMap")
+	var bar := (game.get_node("Hud") as Hud).mode_bar.content()
+	match kind:
+		"setup_tile":
+			var minis := bar.find_children("Side_*", "", true, false)
+			if minis.is_empty():
+				failures.append("the hand of systems shows no tile pictures")
+			for mini: TileMini in minis:
+				for key: String in TileMini.QUADRANTS:
+					var cell := mini.quadrant(key)
+					var def: Dictionary = mini.layout.get(key, {})
+					if cell == null:
+						failures.append("a tile picture has no quadrant %s" % key)
+					elif def.get("kind", "") == "world" \
+							and int(cell.get_meta("data")["capacity"]) != int(def["capacity"]):
+						failures.append("a tile picture shows a wrong capacity")
+					elif def.get("kind", "") != "world" and int(cell.get_meta("data")["capacity"]) <= 0:
+						failures.append("a tile picture shows no capacity of the void")
+		"setup_orientation":
+			var preview := map.get_node_or_null("TilePreview")
+			if preview == null:
+				failures.append("the system has no preview on the map")
+				return
+			var worlds := 0
+			for key: String in SectorMap.QUADRANT_OFFSETS:
+				var plate := map.plates.preview_plate(key)
+				if plate == null:
+					failures.append("the preview of quadrant %s has no plate" % key)
+					continue
+				var part := preview.get_node("Quadrant_" + key)
+				var data: Dictionary = plate.get_meta("data", {})
+				if part.get_node_or_null("World") != null:
+					worlds += 1
+					if String(data.get("name", "")).is_empty() or int(data.get("capacity", 0)) <= 0:
+						failures.append("the preview plate of a world has no name or capacity")
+					if (part.get_node("World") as MeshInstance3D).material_override == null \
+							and (part.get_node("World") as MeshInstance3D).get_active_material(0) == null:
+						failures.append("the preview world has no surface")
+				elif int(data.get("capacity", 0)) <= 0:
+					failures.append("the preview plate of a void has no capacity")
+			if worlds == 0:
+				failures.append("the preview shows no worlds")
+		"setup_storm":
+			var keys := map.marker_keys()
+			if keys.is_empty():
+				failures.append("the storm placement shows no borders")
+				return
+			var key := String(keys[0])
+			var rest := map.marker_color(key)
+			map.hover_marker(key)
+			if map.hovered_marker() != key or map.marker_color(key).is_equal_approx(rest):
+				failures.append("the border under the cursor does not change colour")
+			map.hover_marker("")
+			if not map.marker_color(key).is_equal_approx(rest):
+				failures.append("the border keeps the hover colour after the cursor left")
 
 
 func _check_map(map: SectorMap, client: GameClient) -> void:

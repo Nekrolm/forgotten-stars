@@ -115,6 +115,8 @@ pub struct SetupView {
     pub storms_to_place: Vec<Seat>,
     /// Описания систем на руках, чтобы показать их до выкладки.
     pub tiles: Vec<crate::system::TileDef>,
+    /// Вместимость пустоты: в описании области её нет, она одна на все пустоты.
+    pub void_capacity: u8,
 }
 
 impl SetupFrame {
@@ -225,6 +227,7 @@ impl SetupFrame {
             chosen_cell,
             storms_to_place: self.storms[self.next_storm.min(self.storms.len())..].to_vec(),
             tiles,
+            void_capacity: crate::system::VOID_CAPACITY,
         }
     }
 

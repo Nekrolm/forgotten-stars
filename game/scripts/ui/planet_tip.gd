@@ -96,7 +96,9 @@ func show_world(world_area: int, view: Dictionary, names: Names) -> void:
 			row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			row.add_theme_constant_override("separation", 4)
 			var seat := int(token["owner"])
-			row.add_child(Icons.resource("objective", 16.0, _color(view, seat).lightened(0.3)))
+			var players: Array = view.get("players", [])
+			var faction := String(players[seat]["faction"]) if seat >= 0 and seat < players.size() else ""
+			row.add_child(Icons.objective(faction, 18.0, _color(view, seat).lightened(0.3)))
 			row.add_child(_label(Texts.fmt("ui.objective_of", {"who": names.faction(seat)}), 13, DIM))
 			column.add_child(row)
 

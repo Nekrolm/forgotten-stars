@@ -12,6 +12,9 @@ extends RefCounted
 const MAX_FRAMES := 40000
 ## Сколько кадров подряд режим может не предлагать целей, пока ждёт ответа ядра.
 const MAX_IDLE := 200
+## Как часто «игрок» берёт ход назад и сколько раз за партию.
+const UNDO_CHANCE := 0.15
+const MAX_UNDOS := 8
 const STEP_KINDS := ["move_ships", "move_ground_units", "deploy_units", "deploy_structure"]
 ## Виды решений, которые показывает общая панель, и «игрок» отвечает в ней случайной
 ## кнопкой. Своего режима нет только у будущих видов; для остальных панель — ошибка.
@@ -31,6 +34,12 @@ var restarts := 0
 var card_views := {}
 ## Пробовать «Начать заново» (по разу за партию).
 var try_restart := true
+## Нажимать ли иногда «Отменить» и сколько раз это сделано. После отмены партия должна
+## вернуться ровно к предыдущему запросу с прежней расстановкой фигур.
+var try_undo := false
+var undos := 0
+## Сколько раз завершающий шаг был подтверждён кнопкой «Применить».
+var confirms := 0
 ## Пропускать показ на каждом кадре (1.0) или изредка, с такой вероятностью на кадр: тогда
 ## анимации идут в темпе очереди, а пропуск приходится на случайные моменты.
 var skip_chance := 1.0
@@ -59,6 +68,9 @@ func play(tree: SceneTree, game: Node, rng_seed: int, until := Callable()) -> in
 	var last_request := {}
 	var last_checked := {}
 	var restarted := false
+	# Шаги человека, которые ядро может отменить: запрос и расстановка перед каждым.
+	var undo_stack: Array = []
+	var undo_expected: Array = []
 	var skip_rng := RandomNumberGenerator.new()
 	skip_rng.seed = rng_seed + 1
 	for frame in MAX_FRAMES:
@@ -91,6 +103,12 @@ func play(tree: SceneTree, game: Node, rng_seed: int, until := Callable()) -> in
 				if units_key(client.view) != restart_pending:
 					failures.append("restart did not return the pieces to the start of the order")
 				restart_pending = ""
+			if not client.can_undo:
+				undo_stack.clear()
+			if not undo_expected.is_empty():
+				if JSON.stringify(request) != undo_expected[0] or units_key(client.view) != undo_expected[1]:
+					failures.append("undo did not return to the previous step (now %s)" % kind)
+				undo_expected = []
 			if kind == save_at and saved.is_empty():
 				saved = client.session.save()
 				saved_kind = kind
@@ -124,6 +142,16 @@ func play(tree: SceneTree, game: Node, rng_seed: int, until := Callable()) -> in
 				restart_pending = order_start_units
 				restart.pressed.emit()
 				continue
+		if try_undo and undos < MAX_UNDOS and client.can_undo and not undo_stack.is_empty() \
+				and not mode.is_confirming() and rng.randf() < UNDO_CHANCE:
+			var undo := hud.mode_bar.find_child("Undo", true, false) as Button
+			if undo == null or undo.disabled:
+				failures.append("undo is allowed but has no button in %s" % kind)
+			else:
+				undos += 1
+				undo_expected = undo_stack.pop_back()
+				undo.pressed.emit()
+				continue
 		var targets := mode.targets()
 		if targets.is_empty():
 			idle += 1
@@ -137,11 +165,17 @@ func play(tree: SceneTree, game: Node, rng_seed: int, until := Callable()) -> in
 		# числа решений.
 		if kind == "execute_or_defer" and rng.randf() < 0.8:
 			target = targets[0]
+		var before := [JSON.stringify(request), units_key(client.view)]
+		if mode.is_confirming():
+			confirms += 1
 		if target["type"] == "button":
 			(target["button"] as BaseButton).pressed.emit()
 		else:
 			mode.pick(target)
 		actions += 1
+		# Запрос закрылся: ответ ушёл в ядро, и этот шаг теперь можно отменить.
+		if client.request.is_empty():
+			undo_stack.append(before)
 		if failures.size() > 20:
 			break
 	for kind: String in game.handled:

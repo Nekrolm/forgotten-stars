@@ -199,7 +199,7 @@ func cancel() -> bool:
 	return false
 
 
-func targets() -> Array:
+func mode_targets() -> Array:
 	var result := button_targets()
 	match String(request["decision"]):
 		"move_storm":

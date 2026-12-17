@@ -17,6 +17,8 @@ screen, alone against bots or over the network.
 - Games for two, three and four players on ready-made layouts or with the full board-building
   setup; official errata applied.
 - Deterministic: a game is a seed and a list of commands; saves are checked by replay.
+- A diagonal storm move is a turn: the storm goes to one of the four adjacent sides and
+  changes orientation.
 
 ### Bots
 - Heuristic bots on three difficulty levels that see only what a player sees; a tournament
@@ -45,6 +47,19 @@ screen, alone against bots or over the network.
   effects that first appear mid-combat (routed units, dice, combat tokens, flashes, smoke,
   floating text) are drawn once while the game loads and their shaders stay alive, and card
   pictures are loaded in the background and kept in memory.
+- Plan, then apply: placements during board setup, moves and purchases are taken back one
+  step at a time with Undo (Ctrl+Z); the step that ends the turn asks for confirmation and
+  shows on the map what it will do.
+- Board setup uses the same icons as the map: tile cards show every world's capacity, income,
+  resource and objective slot, the tile preview shows textured worlds with resource plates,
+  and the storm border under the cursor is highlighted.
+- More room on the board: smaller worlds, the overview fits the whole board between the
+  panels, void capacity and ships sit in the middle of their area; order tokens are large,
+  thick hexagons.
+- Objectives carry the mark of their faction inside a target frame instead of a generic
+  wedge; every unit has its own hand-drawn icon, so the six units of a faction are told apart
+  at a glance; unit tables mark the cost column with the materiel icon and a forge icon.
+- The log is collapsed with a button on the log window itself.
 - Procedural models, emblems, icons, synthesised sound and music.
 - Settings: animation speed, graphics, window, UI scale, language (English, Russian; first run
   follows the system language), volume, key bindings, first-game hints; reset to defaults.

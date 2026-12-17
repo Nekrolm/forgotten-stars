@@ -178,7 +178,7 @@ impl RemoteSession {
     }
 
     /// `{"finished", "human_to_move", "bot_to_move", "others_to_move", "human",
-    /// "can_restart_order", "serial", "phase"}`. `bot_to_move` всегда `false`: боты ходят
+    /// "can_restart_order", "can_undo", "final_options", "serial", "phase"}`. `bot_to_move` всегда `false`: боты ходят
     /// на сервере.
     pub fn status(&self) -> String {
         let caught_up = self.batches.is_empty();
@@ -193,6 +193,8 @@ impl RemoteSession {
             "others_to_move": caught_up && others,
             "human": seat,
             "can_restart_order": caught_up && status.is_some_and(|s| s.can_restart_order),
+            "can_undo": caught_up && status.is_some_and(|s| s.can_undo),
+            "final_options": status.filter(|_| caught_up).map(|s| s.final_options.clone()).unwrap_or_default(),
             "serial": self.client.serial(),
             "phase": self.client.phase(),
         }))
@@ -232,6 +234,10 @@ impl RemoteSession {
 
     pub fn restart_order(&mut self) -> String {
         Self::answer(self.client.restart_order(), "no_restart")
+    }
+
+    pub fn undo(&mut self) -> String {
+        Self::answer(self.client.undo(), "no_undo")
     }
 
     /// Лобби глазами игрока или `null`.

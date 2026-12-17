@@ -115,7 +115,7 @@ func hover_text(target: Dictionary) -> String:
 	return Texts.fmt("ui.place_here", {"order": ctx.names.order(_kind), "system": ctx.names.system(system)})
 
 
-func targets() -> Array:
+func mode_targets() -> Array:
 	var result := button_targets()
 	if not _kind.is_empty():
 		for system: int in _systems_for(_kind):

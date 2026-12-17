@@ -365,7 +365,7 @@ func cancel() -> bool:
 
 
 ## Цели для тестов: кнопки и всё, что можно выбрать на карте и на постановке.
-func targets() -> Array:
+func mode_targets() -> Array:
 	var result := button_targets()
 	var keys := _first_keys()
 	if not _picked.is_empty() and not _seconds(_picked).is_empty():

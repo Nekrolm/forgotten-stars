@@ -181,6 +181,11 @@ pub enum EventKind {
         seat: Seat,
         system: SystemId,
     },
+    /// Игрок отменил своё последнее действие: выкладку, перемещение или покупку.
+    /// Событие сессии, а не правил (см. [`crate::session::Session::undo`]).
+    StepUndone {
+        seat: Seat,
+    },
     OrderResolved {
         seat: Seat,
         system: SystemId,
@@ -653,6 +658,7 @@ impl EventKind {
         "order_revealed",
         "order_deferred",
         "order_restarted",
+        "step_undone",
         "order_resolved",
         "unit_purchased",
         "structure_purchased",

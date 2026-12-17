@@ -84,7 +84,7 @@ func hover_text(target: Dictionary) -> String:
 	return ""
 
 
-func targets() -> Array:
+func mode_targets() -> Array:
 	if String(request["decision"]) == "reveal_order":
 		var result := button_targets()
 		for system: int in _systems():

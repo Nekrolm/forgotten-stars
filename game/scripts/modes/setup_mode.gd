@@ -3,20 +3,30 @@ extends InteractionMode
 ## (`setup_cell`), стороны и поворота (`setup_orientation`), стартовых сил (`setup_forces`),
 ## жетонов целей (`setup_objective`) и шторма (`setup_storm`).
 ##
-## Рука систем — маленькие рисунки обеих сторон; щелчок выкладывает. Клетки, куда можно
-## положить систему, — призраки на растущем поле. Сторону и поворот показывает призрак
-## системы в выбранной клетке: кнопки и клавиши Z, X (поворот), C (другая сторона), Enter
-## (положить). Стартовые силы — лоток оставшихся фигур: выбор фигуры подсвечивает области,
+## Рука систем — рисунки обеих сторон с портретами планет и теми же значками, что на
+## плашках областей и в легенде ([TileMini]); щелчок выбирает. Клетки, куда можно
+## положить систему, — призраки на растущем поле. Сторону и поворот показывает
+## предпросмотр системы в выбранной клетке — планеты как на поле и плашки над ними:
+## кнопки и клавиши Z, X (поворот), C (другая сторона), Enter (положить). Стартовые
+## силы — лоток оставшихся фигур: выбор фигуры подсвечивает области,
 ## над ними видно, сколько своих отрядов уже стоит и сколько помещается; щелчок ставит.
 ## Жетоны целей — по владельцам, щелчок по подсвеченному миру кладёт. Шторм — призраки
-## границ. Всё, что можно выбрать, берётся из вариантов ядра.
+## границ, граница под мышью загорается. Всё, что можно выбрать, берётся из вариантов ядра.
+##
+## Каждый шаг своего хода выкладки можно взять назад кнопкой «Отменить» (Ctrl+Z): выбор
+## системы, клетку, выкладку, каждую фигуру и жетон. Последнее действие хода (после него
+## ходит следующий игрок) сначала показывается на поле и ждёт кнопки «Применить».
 
 const STRUCTURES := ["bastion", "city", "factory"]
 
 ## Выбранная фигура стартовых сил (`unit:<вид>` или `structure:<вид>`) или чей жетон цели.
 var _item := ""
-## Номер варианта стороны и поворота в предпросмотре.
+## Номер варианта стороны и поворота в предпросмотре и система, для которой он выбран:
+## после отмены выкладки предпросмотр возвращается в том же положении.
 var _orientation := 0
+var _orientation_tile := ""
+## Размер рисунка стороны системы в руке.
+const TILE_SIDE := 108.0
 var _buttons: Dictionary = {}
 
 
@@ -27,6 +37,7 @@ func mode_name() -> String:
 func reset() -> void:
 	_item = ""
 	_orientation = 0
+	_orientation_tile = ""
 	_buttons.clear()
 
 
@@ -53,6 +64,7 @@ func show() -> void:
 			_show_objectives()
 		"setup_storm":
 			_show_storms()
+	add_undo_action()
 
 
 func _setup() -> Dictionary:
@@ -90,11 +102,11 @@ func _tile_card(id: String, action := Callable()) -> Control:
 		button.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 		button.pressed.connect(action)
 		button.tooltip_text = ctx.names.tile(id)
-		button.custom_minimum_size = Vector2(118, 86)
 		box = button
 	else:
 		box = PanelContainer.new()
-		box.custom_minimum_size = Vector2(118, 86)
+	box.name = "Tile_" + id.validate_node_name()
+	box.custom_minimum_size = Vector2(TILE_SIDE * 2.0 + 6.0 + 12.0, TILE_SIDE + 30.0)
 	var column := VBoxContainer.new()
 	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	column.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -104,7 +116,9 @@ func _tile_card(id: String, action := Callable()) -> Control:
 	sides.alignment = BoxContainer.ALIGNMENT_CENTER
 	sides.add_theme_constant_override("separation", 6)
 	for side: String in ["a", "b"]:
-		sides.add_child(TileMini.make(def.get(side, {}), 48.0))
+		var mini := TileMini.make(def.get(side, {}), TILE_SIDE, int(_setup().get("void_capacity", 0)))
+		mini.name = "Side_" + side
+		sides.add_child(mini)
 	column.add_child(sides)
 	var name := Label.new()
 	name.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
@@ -112,8 +126,8 @@ func _tile_card(id: String, action := Callable()) -> Control:
 	name.text = ctx.names.tile(id)
 	name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	name.custom_minimum_size.x = 108
-	name.add_theme_font_size_override("font_size", 12)
+	name.custom_minimum_size.x = TILE_SIDE * 2.0
+	name.add_theme_font_size_override("font_size", 13)
 	column.add_child(name)
 	box.add_child(column)
 	return box
@@ -151,8 +165,11 @@ func _show_cells() -> void:
 
 func _show_orientation() -> void:
 	var cell := Vector2i(int(request["x"]), int(request["y"]))
-	if _orientation >= options().size():
+	var tile := String(request.get("tile", ""))
+	var layouts: Array = request.get("layouts", [])
+	if tile != _orientation_tile or _orientation >= layouts.size():
 		_orientation = 0
+	_orientation_tile = tile
 	var turn_left := ctx.bar.add_action("⟲", tr("ui.setup_rotate_left_tip"), func() -> void: rotate(-1))
 	turn_left.custom_minimum_size = Vector2(52, 36)
 	var turn_right := ctx.bar.add_action("⟳", tr("ui.setup_rotate_right_tip"), func() -> void: rotate(1))
@@ -201,11 +218,11 @@ func flip() -> void:
 		_refresh_orientation()
 
 
+## Положить систему так, как показывает предпросмотр. Кнопка сама говорит «положить»,
+## поэтому отдельного подтверждения нет.
 func confirm() -> void:
 	if decision() == "setup_orientation":
-		var index := _orientation
-		_orientation = 0
-		submit(index)
+		submit_now(_orientation)
 
 
 func handle_key(keycode: int) -> bool:
@@ -365,7 +382,7 @@ func _show_objectives() -> void:
 			continue
 		var color := ctx.map.faction_color(owner).lightened(0.3)
 		_add_item_button("objective:%d" % owner, ctx.names.faction(owner), count,
-			Icons.resource("objective", 18.0, color), available)
+			Icons.objective(ctx.map.faction_of(owner), 20.0, color), available)
 	if not available.has(_item):
 		_item = ""
 	if _item.is_empty() and available.size() == 1:
@@ -374,6 +391,15 @@ func _show_objectives() -> void:
 
 
 # --- Шторм ---------------------------------------------------------------------------------
+
+## Последнее действие хода на поле: фигура или жетон — подсветка области, шторм — сама
+## граница цветом выбора.
+func show_final(option: Dictionary) -> void:
+	if String(option.get("command", "")) == "setup_storm":
+		ctx.map.add_border_marker("storm:final", option["border"], SectorMap.STYLE_COLORS["selected"], false)
+		return
+	super.show_final(option)
+
 
 func _show_storms() -> void:
 	ctx.bar.set_info(tr("ui.setup_pick_storm"))
@@ -441,7 +467,7 @@ func hover_text(target: Dictionary) -> String:
 	return ctx.names.area(area)
 
 
-func targets() -> Array:
+func mode_targets() -> Array:
 	var result := button_targets()
 	match decision():
 		"setup_cell":

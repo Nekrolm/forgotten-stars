@@ -215,7 +215,7 @@ func _without_fixtures() -> void:
 		failures.append("a storm model appears without a file")
 	var marker := Tokens.objective(0.6, COLOR)
 	if not marker.get_node("Marker") is MeshInstance3D:
-		failures.append("the placeholder objective marker is not a prism")
+		failures.append("the placeholder objective marker is not a plate")
 	marker.free()
 	var drawn := [Icons.order("advance", 16.0), Icons.face("morale", 16.0)]
 	if not drawn[0] is Glyph or not drawn[1] is FaceIcon:

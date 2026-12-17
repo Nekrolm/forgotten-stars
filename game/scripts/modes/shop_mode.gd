@@ -229,5 +229,5 @@ func cancel() -> bool:
 	return true
 
 
-func targets() -> Array:
+func mode_targets() -> Array:
 	return button_targets()
