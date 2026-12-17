@@ -48,8 +48,13 @@ const FACTION_COLORS := {
 const NEUTRAL_COLOR := Color(0.6, 0.6, 0.6)
 ## Масштаб фигур на карте: модели в метрах карты, но на обзоре сектора их нужно видеть.
 const PIECE_SCALE := 2.0
-## Наибольший габарит маркера цели над миром.
-const OBJECTIVE_SIZE := 1.25
+## Наибольший габарит жетона цели на боку мира.
+const OBJECTIVE_SIZE := 0.95
+## Жетон цели прилеплен к боку мира ниже колец отрядов: широта (градусы) и поворот от
+## направления на камеру вокруг оси мира (градусы), чтобы жетон не закрывал середину мира.
+## С миром он не вращается: всегда на стороне камеры.
+const OBJECTIVE_LATITUDE := 14.0
+const OBJECTIVE_SIDE := 34.0
 ## Масштаб фигур на поверхности мира: мир крупнее прежнего, фигуры на нём чуть меньше.
 const SURFACE_SCALE := 2.0
 ## Скорость вращения миров, радиан в секунду; под мышью и при выборе на мире вращение
@@ -57,7 +62,7 @@ const SURFACE_SCALE := 2.0
 const SPIN_SPEED := 0.07
 ## Широты колец, на которых стоят отряды (градусы): верхняя часть сферы видна с любого
 ## угла обычной камеры, поэтому отряды не уходят из вида, пока мир вращается.
-const SURFACE_RINGS := [[58.0, 7], [38.0, 11], [20.0, 16]]
+const SURFACE_RINGS := [[60.0, 7], [42.0, 11], [26.0, 16]]
 ## Строй кораблей в пустоте: сколько в ряду и на какой высоте над полем.
 const VOID_COLUMNS := 3
 const VOID_HEIGHT := 1.0
@@ -256,7 +261,8 @@ static func void_slot(index: int, count: int) -> Vector3:
 
 ## Место фигуры на поверхности мира в координатах сферы: ось +Y фигуры — нормаль,
 ## нос смотрит вниз по меридиану (к экватору). Отряды стоят кольцами на широтах
-## [constant SURFACE_RINGS], постройки — у полюса.
+## [constant SURFACE_RINGS], постройки — у полюса. Кольца подняты над жетоном цели на
+## боку мира ([method objective_place]).
 func surface_local(area: int, index: int, count: int, structure := false) -> Transform3D:
 	var radius := world_radius(area)
 	var latitude := 90.0
@@ -285,6 +291,38 @@ func surface_local(area: int, index: int, count: int, structure := false) -> Tra
 	var z := -south.normalized()
 	var x := normal.cross(z).normalized()
 	return Transform3D(Basis(x, normal, x.cross(normal)), normal * radius)
+
+
+## Место жетона цели на боку мира радиуса `radius` относительно центра сферы: жетон лежит
+## на поверхности лицом наружу, верх рисунка смотрит к полюсу. `toward` — направление от
+## мира к камере (берётся его горизонтальная часть): жетон стоит на этой стороне мира,
+## сдвинутый вбок на [constant OBJECTIVE_SIDE].
+static func objective_place(radius: float, toward: Vector3) -> Transform3D:
+	var flat := Vector3(toward.x, 0.0, toward.z)
+	flat = flat.normalized() if flat.length() > 0.001 else Vector3(0, 0, 1)
+	flat = flat.rotated(Vector3.UP, deg_to_rad(OBJECTIVE_SIDE))
+	var lat := deg_to_rad(OBJECTIVE_LATITUDE)
+	var normal := flat * cos(lat) + Vector3.UP * sin(lat)
+	var south := flat * sin(lat) - Vector3.UP * cos(lat)
+	var x := normal.cross(south).normalized()
+	# Плоский жетон касается сферы серединой: приподнят, чтобы края не уходили в облака.
+	var sag := radius - sqrt(maxf(radius * radius - OBJECTIVE_SIZE * OBJECTIVE_SIZE / 4.0, 0.0))
+	return Transform3D(Basis(x, normal, x.cross(normal)), normal * (radius + 0.1 + sag * 0.35))
+
+
+## Поставить жетон цели мира `area` на сторону мира, обращённую к камере; размер жетона
+## (его меняют анимации появления и сбора) сохраняется.
+func _seat_objective(area: int) -> void:
+	var node := area_node(area)
+	var world := world_node(area)
+	var token := node.get_node_or_null("Objective") as Node3D if node != null else null
+	if token == null or world == null:
+		return
+	var toward := Vector3(0, 0, 1)
+	if rig != null and rig.camera != null and rig.camera.is_inside_tree() and world.is_inside_tree():
+		toward = rig.camera.global_position - world.global_position
+	var place := objective_place(world_radius(area), toward)
+	token.transform = Transform3D(place.basis.scaled(token.scale), world.position + place.origin)
 
 
 ## Точка на поверхности мира в координатах карты с учётом текущего поворота сферы.
@@ -493,11 +531,12 @@ func _build_world(node: Node3D, id: int, def: Dictionary) -> void:
 	owner_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	node.add_child(owner_ring)
 
+	# Жетон цели прилеплен к боку мира со стороны камеры ([method _seat_objective]).
 	var objective := Tokens.objective(OBJECTIVE_SIZE, NEUTRAL_COLOR)
 	objective.name = "Objective"
-	objective.position.y = radius * 2.0 + 0.95
 	objective.visible = false
 	node.add_child(objective)
+	_seat_objective(id)
 
 
 ## Мир как он выглядит на поле: сфера `World` с обликом из [PlanetLook] (поверхность,
@@ -1554,6 +1593,7 @@ func _spin_worlds(delta: float) -> void:
 		var factor := move_toward(float(_spin[area]), want, delta * 1.5)
 		_spin[area] = factor
 		world.rotation.y = fmod(world.rotation.y + delta * SPIN_SPEED * factor, TAU)
+		_seat_objective(area)
 	for node: Node3D in _units.values():
 		if node.has_meta("surface"):
 			_follow(node)
