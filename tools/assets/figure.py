@@ -3,7 +3,7 @@
 
 import numpy as np
 
-from kit import ik
+from kit import ik, sheet
 
 
 def fin(poly_zy, thickness, taper=1.0):
@@ -36,3 +36,24 @@ def biped(h=1.8, shoulder=0.24, hip=0.11, stance=0.15, stride=0.12, lean=0.0, ha
         j["hand_" + side] = hand
         j["elbow_" + side] = ik(shoulder_point, hand, h * 0.17, h * 0.17, (sign * 1.0, -0.6, 0.8))
     return j
+
+
+def cloak(top_y, hem_y, r_top, r_hem, a0=20.0, a1=160.0, cols=13, rows=5, folds=3.0, depth=0.04, thickness=0.025,
+          sz=0.85, sweep=0.0, centre=(0.0, 0.0), ragged=0.0):
+    """Плащ или юбка: лист по дуге вокруг оси Y от угла a0 до a1 (90° — за спиной, +Z), от
+    `top_y` до подола `hem_y`. `folds` — число складок, `depth` — их глубина у подола,
+    `sweep` — отлёт подола назад, `ragged` — зубцы по подолу (доля высоты)."""
+    grid = np.zeros((rows, cols, 3))
+    for i in range(rows):
+        t = i / (rows - 1)
+        radius = r_top + (r_hem - r_top) * t ** 0.8
+        for k in range(cols):
+            s = k / (cols - 1)
+            a = np.radians(a0 + (a1 - a0) * s)
+            wave = np.cos(folds * 2 * np.pi * s)
+            rr = radius + depth * t * wave
+            y = top_y + (hem_y - top_y) * t
+            if i == rows - 1 and ragged:
+                y += (top_y - hem_y) * ragged * (0.5 + 0.5 * wave)
+            grid[i, k] = (centre[0] + rr * np.cos(a), y, centre[1] + rr * np.sin(a) * sz + sweep * t * t)
+    return sheet(grid, thickness)

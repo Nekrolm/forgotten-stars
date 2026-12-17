@@ -170,6 +170,7 @@ class Scene:
         self.tris: list[np.ndarray] = []
         self.normals: list[np.ndarray] = []
         self.material_of: list[np.ndarray] = []
+        self.shades: list[np.ndarray] = []
         self.materials: list[dict] = []
         self._index: dict = {}
 
@@ -185,16 +186,19 @@ class Scene:
                                    "alpha": alpha, "shadow": shadow, "rim": rim})
         return self._index[key]
 
-    def add(self, tris: np.ndarray, normals: np.ndarray, material: int):
+    def add(self, tris: np.ndarray, normals: np.ndarray, material: int, shade: np.ndarray | None = None):
+        """`shade` — запечённое затенение вершин (N, 3), множитель отражённого света."""
         if len(tris):
             self.tris.append(np.asarray(tris, dtype=np.float64))
             self.normals.append(np.asarray(normals, dtype=np.float64))
             self.material_of.append(np.full(len(tris), material, dtype=np.int32))
+            self.shades.append(np.ones((len(tris), 3)) if shade is None else np.asarray(shade, dtype=np.float64))
 
     def arrays(self):
         if not self.tris:
-            return np.zeros((0, 3, 3)), np.zeros((0, 3, 3)), np.zeros(0, dtype=np.int32)
-        return np.concatenate(self.tris), np.concatenate(self.normals), np.concatenate(self.material_of)
+            return np.zeros((0, 3, 3)), np.zeros((0, 3, 3)), np.zeros(0, dtype=np.int32), np.zeros((0, 3))
+        return (np.concatenate(self.tris), np.concatenate(self.normals), np.concatenate(self.material_of),
+                np.concatenate(self.shades))
 
 
 class Light:
@@ -234,7 +238,7 @@ def _shadow_map(tris, casts, light: Light, size=640):
     return {"right": right, "up": up, "forward": forward, "origin": origin, "span": span, "size": size, "depth": zbuf}
 
 
-def _shade(points, normals, view, material, light: Light, shadow_map, distance):
+def _shade(points, normals, view, material, light: Light, shadow_map, distance, shade=None):
     """Осветить точки: возвращает (цвет, свечение, непрозрачность)."""
     color, metallic, roughness = material["color"], material["metallic"], material["roughness"]
     n_dot_l = normals @ light.key_dir
@@ -272,6 +276,8 @@ def _shade(points, normals, view, material, light: Light, shadow_map, distance):
     # Контровой свет по краю силуэта, со стороны неба.
     fresnel = (1.0 - n_dot_v) ** 3
     out += (fresnel * np.clip(normals[:, 1] * 0.5 + 0.7, 0, 1))[:, None] * light.rim * 0.6
+    if shade is not None:
+        out *= shade[:, None]
     glow = np.broadcast_to(material["emissive"], out.shape).copy()
     alpha = np.clip(material["alpha"] + material["rim"] * (1.0 - n_dot_v) ** 2, 0, 1)
     # Дымка по расстоянию.
@@ -284,7 +290,7 @@ def _shade(points, normals, view, material, light: Light, shadow_map, distance):
 def render(scene: Scene, camera: Camera, light: Light, width: int, height: int):
     """Нарисовать сцену. Возвращает (цвет H×W×3, свечение H×W×3, покрытие H×W, глубина H×W;
     глубина — расстояние вдоль взгляда, бесконечность там, где пусто). Значения линейные."""
-    tris, normals, material_of = scene.arrays()
+    tris, normals, material_of, shades = scene.arrays()
     color = np.zeros((height, width, 3))
     glow = np.zeros((height, width, 3))
     cover = np.zeros((height, width))
@@ -322,6 +328,7 @@ def render(scene: Scene, camera: Camera, light: Light, width: int, height: int):
         points = np.einsum("nk,nkd->nd", weights, tris[tri])
         normal = np.einsum("nk,nkd->nd", weights, normals[tri])
         normal /= np.maximum(np.linalg.norm(normal, axis=1, keepdims=True), 1e-9)
+        shade = np.einsum("nk,nk->n", weights, shades[tri])
         view = camera.eye - points
         distance = np.linalg.norm(view, axis=1)
         view /= np.maximum(distance[:, None], 1e-9)
@@ -336,7 +343,8 @@ def render(scene: Scene, camera: Camera, light: Light, width: int, height: int):
         for index in np.unique(materials):
             pick = materials == index
             shaded[pick], emitted[pick], alpha[pick] = _shade(points[pick], normal[pick], view[pick],
-                                                              scene.materials[index], light, shadow_map, distance[pick])
+                                                              scene.materials[index], light, shadow_map, distance[pick],
+                                                              shade[pick])
         if opaque:
             color[ys, xs] = shaded
             glow[ys, xs] = emitted
