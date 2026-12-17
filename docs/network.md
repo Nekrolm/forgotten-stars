@@ -48,6 +48,7 @@ TCP из стандартной библиотеки Rust, без асинхро
 | `start` | — | Хозяин: начать |
 | `submit` | `serial`, `command` | Ответ на запрос с номером `serial`: команда из его вариантов, в JSON ядра |
 | `restart_order` | `serial` | «Начать приказ заново» |
+| `undo` | `serial` | Отменить свой последний шаг (выкладку при подготовке, перемещение, покупку) |
 | `ping` / `pong` | `id` | Проверка связи |
 | `bye` | — | Уйти |
 
@@ -63,10 +64,12 @@ TCP из стандартной библиотеки Rust, без асинхро
 | `presence` | `seats`: `seat`, `name`, `human`, `connected`, `bot` | Кто за местами: на связи ли человек, ходит ли за него бот |
 | `timers` | `timers`: `seat`, `turn_ms`, `reserve_ms` | Идущие часы хода (только когда часы включены) |
 | `notice` | `kind` (`joined`, `left`, `bot_took_over`, `returned`, `timer_expired`, `kicked`), `seat`, `name` | Короткие сообщения о людях за столом |
-| `error` | `kind`, `message` | Отклонённое сообщение; соединение остаётся. Виды: `malformed`, `phase`, `stale`, `rule`, `no_restart`, `lobby.*` |
+| `error` | `kind`, `message` | Отклонённое сообщение; соединение остаётся. Виды: `malformed`, `phase`, `stale`, `rule`, `no_restart`, `no_undo`, `lobby.*` |
 | `ping` / `pong` | `id` | Проверка связи |
 
-`status`: `finished`, `to_move` (чьих ответов ждёт ядро), `you_to_move`, `can_restart_order`.
+`status`: `finished`, `to_move` (чьих ответов ждёт ядро), `you_to_move`, `can_restart_order`, `can_undo` (свой последний шаг можно отменить), `final_options` (номера вариантов своего запроса, после которых отменить будет нельзя: клиент просит их подтвердить). Отмену видят все: событие `step_undone` и вид партии после неё приходят обычным `update`.
+
+Версия протокола — 2: во второй появились сообщение `undo` и поля `can_undo`, `final_options`.
 
 Причины `rejected`: `protocol`, `core_version`, `content` (несовместимая сборка), `password`, `full`, `started` (партия идёт, а токена нет), `token` (неизвестный токен), `kicked`, `handshake` (нет приветствия, неверное первое сообщение), `violation` (испорченные кадры, превышены частота или размер), `replaced` (то же место подключилось заново), `timeout`, `shutdown` (сервер остановлен, партия сохранена).
 

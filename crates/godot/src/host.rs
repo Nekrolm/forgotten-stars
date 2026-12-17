@@ -222,6 +222,8 @@ impl Host {
             "bot_to_move": self.bot_to_move(),
             "human": self.human,
             "can_restart_order": self.session.can_restart_order(self.human),
+            "can_undo": self.session.can_undo(self.human),
+            "final_options": self.session.final_options(self.human),
         }))
     }
 
@@ -331,6 +333,19 @@ impl Host {
                 to_json(&json!({"ok": true, "events": events}))
             }
             Err(error) => error_json("no_restart", &error.to_string()),
+        }
+    }
+
+    /// Отменить последнее действие человека: выкладку при подготовке поля, перемещение
+    /// или покупку. Доступно, когда `status().can_undo`. Ответ как у [`Host::submit`];
+    /// вид партии и запрос клиент берёт заново.
+    pub fn undo(&mut self) -> String {
+        match self.session.undo(self.human) {
+            Ok(_) => {
+                let events = self.take_human_events();
+                to_json(&json!({"ok": true, "events": events}))
+            }
+            Err(error) => error_json("no_undo", &error.to_string()),
         }
     }
 
@@ -581,6 +596,53 @@ mod tests {
             return;
         }
         panic!("no seed reached a restartable order");
+    }
+
+    #[test]
+    fn the_human_undoes_setup_steps_one_by_one() {
+        let config = r#"{"seed": 8, "mode": "full", "seats": ["human", "random"],
+            "factions": ["remnant", "choir"]}"#;
+        let mut host = Host::start(content(), config).unwrap();
+        // До своего первого решения подготовки.
+        loop {
+            let status: Value = serde_json::from_str(&host.status()).unwrap();
+            if status["human_to_move"] == true {
+                break;
+            }
+            host.step_bot();
+        }
+        let status: Value = serde_json::from_str(&host.status()).unwrap();
+        assert_eq!(status["can_undo"], false);
+        let mut trail = vec![(host.view(), host.request())];
+        // Система, сторона, первые фигуры: каждое действие можно взять назад.
+        for _ in 0..4 {
+            let status: Value = serde_json::from_str(&host.status()).unwrap();
+            let finals: Vec<u64> = status["final_options"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|v| v.as_u64().unwrap())
+                .collect();
+            if finals.contains(&0) {
+                break;
+            }
+            let answer: Value = serde_json::from_str(&host.submit_option(0)).unwrap();
+            assert_eq!(answer["ok"], true, "{answer}");
+            let status: Value = serde_json::from_str(&host.status()).unwrap();
+            assert_eq!(status["can_undo"], true);
+            trail.push((host.view(), host.request()));
+        }
+        assert!(trail.len() >= 4, "only {} steps", trail.len());
+        trail.pop();
+        while let Some((view, request)) = trail.pop() {
+            let answer: Value = serde_json::from_str(&host.undo()).unwrap();
+            assert_eq!(answer["ok"], true, "{answer}");
+            assert_eq!(answer["events"][0]["event"], "step_undone");
+            assert_eq!(host.view(), view);
+            assert_eq!(host.request(), request);
+        }
+        let again: Value = serde_json::from_str(&host.undo()).unwrap();
+        assert_eq!(again["error"]["kind"], "no_undo");
     }
 
     #[test]

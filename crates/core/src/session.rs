@@ -12,9 +12,13 @@
 //! для каждого места отдельно ([`Session::take_events`]): каждый получает только то, что ему
 //! положено видеть.
 //!
-//! Перемещения и покупки приказа можно отменить, пока приказ не дошёл до боя, удара
-//! или конца: сессия помнит партию в начале исполнения приказа и по просьбе игрока
-//! возвращается к ней ([`Session::restart_order`]).
+//! Свои действия игрок может отменять по одному, пока он только раскладывает и планирует:
+//! выкладывает систему, силы и цели при подготовке поля, перемещает отряды или покупает
+//! по приказу. Сессия помнит партию перед каждым таким действием и по просьбе игрока
+//! возвращается на шаг ([`Session::undo`]) или к началу приказа
+//! ([`Session::restart_order`]). Действие, после которого отменить уже ничего нельзя
+//! (ход переходит дальше, начинается бой), сессия называет заранее
+//! ([`Session::final_options`]): клиент просит подтвердить его.
 //!
 //! Сохранение ([`SaveGame`]) — это настройки партии и журнал команд. Партия
 //! восстанавливается повтором журнала ([`replay`]), а отпечаток состояния ([`state_hash`])
@@ -99,6 +103,8 @@ pub enum SessionError {
     Replay(ReplayError),
     /// Начать приказ заново сейчас нельзя: см. [`Session::can_restart_order`].
     NothingToRestart,
+    /// Отменять нечего: см. [`Session::can_undo`].
+    NothingToUndo,
 }
 
 impl fmt::Display for SessionError {
@@ -115,6 +121,7 @@ impl fmt::Display for SessionError {
             }
             SessionError::Replay(error) => write!(f, "replay: {error}"),
             SessionError::NothingToRestart => f.write_str("no order to restart"),
+            SessionError::NothingToUndo => f.write_str("nothing to undo"),
         }
     }
 }
@@ -217,27 +224,59 @@ pub fn replay_unchecked(content: Arc<Content>, save: &SaveGame) -> Result<Game, 
     Ok(game)
 }
 
-/// Партия в начале исполнения приказа: к ней можно вернуться, пока игрок только
-/// перемещает отряды или покупает.
+/// Круг шагов, в котором действия игрока отменяются по одному.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum UndoScope {
+    /// Ход подготовки поля: система, клетка, сторона и поворот, силы, цели, шторм.
+    Setup,
+    /// Перемещения и покупки приказа в этой системе.
+    Order(SystemId),
+}
+
+/// Партия перед действием, которое можно отменить.
 #[derive(Debug)]
-struct OrderCheckpoint {
+struct UndoPoint {
     seat: Seat,
-    system: SystemId,
+    scope: UndoScope,
     /// Длина журнала команд в этой точке.
     log_len: usize,
     game: Game,
 }
 
-/// Шаг приказа, который можно переиграть: перемещение или покупка. Здесь игрок не узнаёт
-/// ничего скрытого, а бой, удар и конец приказа лежат уже за этими шагами.
-fn restartable_step(request: &DecisionRequest) -> Option<SystemId> {
+/// Шаг, действия которого можно отменять. Здесь игрок не узнаёт ничего скрытого и ничего
+/// не решает случай: всё, что он выложил, переместил или купил, видно всем и возвращается
+/// без следа. Бой, удар, конец приказа и ход следующего игрока лежат уже за этими шагами.
+fn undo_scope(request: &DecisionRequest) -> Option<UndoScope> {
     match request.kind {
+        DecisionKind::SetupTile { .. }
+        | DecisionKind::SetupCell { .. }
+        | DecisionKind::SetupOrientation { .. }
+        | DecisionKind::SetupForces { .. }
+        | DecisionKind::SetupObjective { .. }
+        | DecisionKind::SetupStorm => Some(UndoScope::Setup),
         DecisionKind::MoveShips { system }
         | DecisionKind::MoveGroundUnits { system }
         | DecisionKind::DeployUnits { system, .. }
-        | DecisionKind::DeployStructure { system, .. } => Some(system),
+        | DecisionKind::DeployStructure { system, .. } => Some(UndoScope::Order(system)),
         _ => None,
     }
+}
+
+/// Круг шагов, в котором партия ждёт только этого игрока, или `None`.
+fn waiting_scope(game: &Game, seat: Seat) -> Option<UndoScope> {
+    match game.pending() {
+        Pending::Decisions(requests) => match requests.as_slice() {
+            [only] if only.seat == seat => undo_scope(only),
+            _ => None,
+        },
+        Pending::GameOver => None,
+    }
+}
+
+/// Осталась ли партия после действия в том же круге шагов того же игрока: случайность
+/// не тратилась, и ждут снова только его.
+fn stays_in_scope(before: &Game, after: &Game, seat: Seat, scope: UndoScope) -> bool {
+    before.state().rng == after.state().rng && waiting_scope(after, seat) == Some(scope)
 }
 
 /// Сессия партии.
@@ -251,8 +290,8 @@ pub struct Session {
     inboxes: Vec<Vec<Event>>,
     /// Ещё не забранные общие события: для зрителя и журнала.
     public: Vec<Event>,
-    /// Начало исполнения текущего приказа, если его можно переиграть.
-    checkpoint: Option<OrderCheckpoint>,
+    /// Действия, которые ещё можно отменить, от раннего к позднему: партия перед каждым.
+    undo: Vec<UndoPoint>,
 }
 
 impl Session {
@@ -276,7 +315,7 @@ impl Session {
             controllers,
             log: Vec::new(),
             public: Vec::new(),
-            checkpoint: None,
+            undo: Vec::new(),
         };
         session.distribute(&events);
         Ok(session)
@@ -303,7 +342,7 @@ impl Session {
             controllers,
             log: save.commands.clone(),
             public: Vec::new(),
-            checkpoint: None,
+            undo: Vec::new(),
         })
     }
 
@@ -364,48 +403,76 @@ impl Session {
 
     /// Применить ответ места. Годится для любого места; внешние участники отвечают только так.
     pub fn submit(&mut self, seat: Seat, command: Command) -> Result<Vec<Event>, RuleError> {
+        // Боты не передумывают: партию перед действием помним только для внешних участников.
+        let scope = self
+            .is_external(seat)
+            .then(|| waiting_scope(&self.game, seat))
+            .flatten();
+        let before = scope.map(|_| self.game.clone());
         let events = self.game.apply(seat, command.clone())?;
-        let execute = command == Command::Execute;
+        let log_len = self.log.len();
         self.log.push(LoggedCommand { seat, command });
         self.distribute(&events);
-        self.update_checkpoint(seat, execute);
+        let continues = self
+            .undo
+            .last()
+            .is_none_or(|point| point.seat == seat && Some(point.scope) == scope);
+        if !continues {
+            self.undo.clear();
+        }
+        match (scope, before) {
+            (Some(scope), Some(game)) if stays_in_scope(&game, &self.game, seat, scope) => {
+                self.undo.push(UndoPoint {
+                    seat,
+                    scope,
+                    log_len,
+                    game,
+                });
+            }
+            _ => self.undo.clear(),
+        }
         Ok(events)
     }
 
-    /// Запомнить начало исполнения приказа или забыть его, когда приказ ушёл дальше
-    /// перемещений и покупок.
-    fn update_checkpoint(&mut self, seat: Seat, execute: bool) {
-        let step = self.request(seat).as_ref().and_then(restartable_step);
-        if execute {
-            self.checkpoint = step.map(|system| OrderCheckpoint {
-                seat,
-                system,
-                log_len: self.log.len(),
-                game: self.game.clone(),
-            });
-            return;
+    fn is_external(&self, seat: Seat) -> bool {
+        matches!(
+            self.controllers.get(seat.index()),
+            Some(Controller::External)
+        )
+    }
+
+    /// Можно ли этому месту отменить своё последнее действие: оно выкладывало, перемещало
+    /// или покупало, никто другой с тех пор не ходил, случайность не тратилась, и партия
+    /// всё ещё ждёт его в том же круге шагов.
+    pub fn can_undo(&self, seat: Seat) -> bool {
+        self.undo.last().is_some_and(|point| point.seat == seat)
+    }
+
+    /// Отменить последнее действие места: партия возвращается к положению перед ним,
+    /// команда уходит из журнала. Все получают событие [`EventKind::StepUndone`];
+    /// положение фигур клиент берёт из свежего вида.
+    pub fn undo(&mut self, seat: Seat) -> Result<Vec<Event>, SessionError> {
+        if !self.can_undo(seat) {
+            return Err(SessionError::NothingToUndo);
         }
-        let keep = self
-            .checkpoint
-            .as_ref()
-            .is_some_and(|point| point.seat == seat && step == Some(point.system));
-        if !keep {
-            self.checkpoint = None;
-        }
+        let point = self.undo.pop().expect("checked above");
+        self.game = point.game;
+        self.log.truncate(point.log_len);
+        let events = vec![Event {
+            visibility: Visibility::Public,
+            kind: EventKind::StepUndone { seat },
+        }];
+        self.distribute(&events);
+        Ok(events)
     }
 
     /// Можно ли этому месту начать текущий приказ заново: оно уже что-то переместило
     /// или купило этим приказом, приказ ещё не дошёл до боя, удара или конца, никто
     /// другой с тех пор не ходил и случайность не тратилась.
     pub fn can_restart_order(&self, seat: Seat) -> bool {
-        self.checkpoint.as_ref().is_some_and(|point| {
-            point.seat == seat
-                && self.log.len() > point.log_len
-                && self.log[point.log_len..]
-                    .iter()
-                    .all(|logged| logged.seat == seat)
-                && point.game.state().rng == self.game.state().rng
-        })
+        self.undo
+            .first()
+            .is_some_and(|point| point.seat == seat && matches!(point.scope, UndoScope::Order(_)))
     }
 
     /// Начать текущий приказ заново: партия возвращается в начало его исполнения,
@@ -415,18 +482,46 @@ impl Session {
         if !self.can_restart_order(seat) {
             return Err(SessionError::NothingToRestart);
         }
-        let point = self.checkpoint.as_ref().expect("checked above");
-        self.game = point.game.clone();
+        let point = self.undo.drain(..).next().expect("checked above");
+        let UndoScope::Order(system) = point.scope else {
+            unreachable!("checked above");
+        };
+        self.game = point.game;
         self.log.truncate(point.log_len);
         let events = vec![Event {
             visibility: Visibility::Public,
-            kind: EventKind::OrderRestarted {
-                seat,
-                system: point.system,
-            },
+            kind: EventKind::OrderRestarted { seat, system },
         }];
         self.distribute(&events);
         Ok(events)
+    }
+
+    /// Номера вариантов текущего запроса места, после которых отменить будет уже нечего:
+    /// ход перейдёт к другому игроку, начнётся бой или приказ закончится. Клиент просит
+    /// подтвердить такой вариант. «Готово» сюда не входит: это и так явное завершение.
+    /// Считается только на шагах, где действия отменяются, и только для внешних участников.
+    pub fn final_options(&self, seat: Seat) -> Vec<usize> {
+        if !self.is_external(seat) {
+            return Vec::new();
+        }
+        let Some(scope) = waiting_scope(&self.game, seat) else {
+            return Vec::new();
+        };
+        let Some(request) = self.request(seat) else {
+            return Vec::new();
+        };
+        request
+            .options
+            .iter()
+            .enumerate()
+            .filter(|&(_, command)| *command != Command::Done)
+            .filter(|&(_, command)| {
+                let mut after = self.game.clone();
+                after.apply(seat, command.clone()).is_ok()
+                    && !stays_in_scope(&self.game, &after, seat, scope)
+            })
+            .map(|(index, _)| index)
+            .collect()
     }
 
     /// Дать ответить одному боту, которого ждёт ядро. Если ждут только внешних участников,

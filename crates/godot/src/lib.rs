@@ -196,6 +196,13 @@ impl StarsSession {
         self.with_host(|host| host.restart_order())
     }
 
+    /// Отменить последнее действие человека (выкладку, перемещение или покупку), когда
+    /// `status().can_undo`. Ответ как у [`StarsSession::submit`].
+    #[func]
+    fn undo(&mut self) -> GString {
+        self.with_host(|host| host.undo())
+    }
+
     /// Ход одного бота: `{"progress": "applied", "seat", "events"}`, `"waiting"`,
     /// `"game_over"` или `"error"`.
     #[func]
@@ -321,6 +328,11 @@ impl StarsNetClient {
     #[func]
     fn restart_order(&mut self) -> GString {
         self.with_remote(RemoteSession::restart_order)
+    }
+
+    #[func]
+    fn undo(&mut self) -> GString {
+        self.with_remote(RemoteSession::undo)
     }
 
     #[func]

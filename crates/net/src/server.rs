@@ -154,6 +154,15 @@ struct Player {
     conn: Option<u64>,
 }
 
+/// Что человек ответил на открытый запрос.
+enum Reply {
+    Command(Command),
+    /// Начать приказ заново.
+    Restart,
+    /// Отменить последнее действие.
+    Undo,
+}
+
 /// Кто ходит за место в партии.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Owner {
@@ -773,9 +782,12 @@ impl Server {
         if self.in_game() {
             match message {
                 ClientMsg::Submit { serial, command } => {
-                    self.on_submit(player, serial, Some(command));
+                    self.on_submit(player, serial, Reply::Command(command));
                 }
-                ClientMsg::RestartOrder { serial } => self.on_submit(player, serial, None),
+                ClientMsg::RestartOrder { serial } => {
+                    self.on_submit(player, serial, Reply::Restart);
+                }
+                ClientMsg::Undo { serial } => self.on_submit(player, serial, Reply::Undo),
                 _ => self.send_to_player(player, &error_msg("phase", "the game is running")),
             }
             return;
@@ -814,7 +826,7 @@ impl Server {
                 faction,
                 locked,
             } => self.lobby(|lobby| lobby.assign_faction(player, seat, faction, locked)),
-            ClientMsg::Submit { .. } | ClientMsg::RestartOrder { .. } => {
+            ClientMsg::Submit { .. } | ClientMsg::RestartOrder { .. } | ClientMsg::Undo { .. } => {
                 self.send_to_player(player, &error_msg("phase", "the game has not started"));
                 return;
             }
@@ -954,6 +966,8 @@ impl Server {
             you_to_move: to_move.contains(&seat.0),
             to_move,
             can_restart_order: session.can_restart_order(seat),
+            can_undo: session.can_undo(seat),
+            final_options: session.final_options(seat),
         }
     }
 
@@ -1057,8 +1071,9 @@ impl Server {
         }
     }
 
-    /// Ответ человека (`command`) или просьба начать приказ заново (`None`).
-    fn on_submit(&mut self, player: PlayerId, serial: u64, command: Option<Command>) {
+    /// Ответ человека на открытый запрос: команда, отмена последнего действия или
+    /// просьба начать приказ заново.
+    fn on_submit(&mut self, player: PlayerId, serial: u64, reply: Reply) {
         let Stage::Game(game) = &mut self.stage else {
             return;
         };
@@ -1079,17 +1094,22 @@ impl Server {
             return;
         }
         let place = Seat(seat_u8(seat));
-        let result = match command {
-            Some(command) => game
+        let result = match reply {
+            Reply::Command(command) => game
                 .session
                 .submit(place, command)
                 .map(|_| ())
                 .map_err(|error| error_msg("rule", &error.to_string())),
-            None => game
+            Reply::Restart => game
                 .session
                 .restart_order(place)
                 .map(|_| ())
                 .map_err(|error| error_msg("no_restart", &error.to_string())),
+            Reply::Undo => game
+                .session
+                .undo(place)
+                .map(|_| ())
+                .map_err(|error| error_msg("no_undo", &error.to_string())),
         };
         match result {
             Ok(()) => self.after_change(Some(seat)),

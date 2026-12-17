@@ -21,7 +21,7 @@ use stars_core::{Command, DecisionRequest};
 use crate::lobby::{LobbyView, RoomSettings};
 
 /// Версия протокола. Растёт при любом несовместимом изменении сообщений.
-pub const PROTOCOL_VERSION: u32 = 1;
+pub const PROTOCOL_VERSION: u32 = 2;
 /// Предел кадра от клиента: команды и лобби короткие.
 pub const MAX_CLIENT_FRAME: usize = 64 * 1024;
 /// Предел кадра от сервера: вид партии занимает десятки килобайт.
@@ -155,6 +155,10 @@ pub enum ClientMsg {
     RestartOrder {
         serial: u64,
     },
+    /// Отменить своё последнее действие (когда `status.can_undo`).
+    Undo {
+        serial: u64,
+    },
     Ping {
         id: u64,
     },
@@ -216,6 +220,12 @@ pub struct SeatStatus {
     /// Ждёт ли ядро ответа этого места.
     pub you_to_move: bool,
     pub can_restart_order: bool,
+    /// Можно ли отменить своё последнее действие.
+    #[serde(default)]
+    pub can_undo: bool,
+    /// Номера вариантов открытого запроса, после которых отменить будет нечего.
+    #[serde(default)]
+    pub final_options: Vec<usize>,
 }
 
 /// Кто за местом сейчас.

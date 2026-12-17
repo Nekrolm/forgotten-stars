@@ -299,13 +299,14 @@ fn bad_messages_neither_crash_the_server_nor_change_the_game() {
         command: Command::Defer,
     });
     mover.send(&ClientMsg::RestartOrder { serial });
+    mover.send(&ClientMsg::Undo { serial });
     mover.send(&ClientMsg::TakeSeat { seat: 3 });
     mover.send(&ClientMsg::Hello(Hello::new("again")));
     table.pump(&mut [&mut *mover, &mut *other]);
     let mover_errors = errors(&mover.take_events());
     assert_eq!(
         mover_errors,
-        ["stale", "rule", "no_restart", "phase", "phase"]
+        ["stale", "rule", "no_restart", "no_undo", "phase", "phase"]
     );
     assert_eq!(errors(&other.take_events()), ["stale"]);
     assert_eq!(table.server.net_save().unwrap(), before);
@@ -364,6 +365,47 @@ fn bad_messages_neither_crash_the_server_nor_change_the_game() {
         table.pump(&mut [&mut host, &mut guest]);
     }
     assert!(table.server.session().unwrap().log().len() > before.game.commands.len());
+}
+
+#[test]
+fn a_player_takes_back_a_setup_step_and_everyone_sees_it() {
+    let settings = RoomSettings {
+        mode: stars_core::SetupMode::Full,
+        seed: Some(4),
+        ..RoomSettings::default()
+    };
+    let (mut table, mut host, mut guest) = two_humans(settings);
+    let (mover, other) = if host.request().is_some() {
+        (&mut host, &mut guest)
+    } else {
+        (&mut guest, &mut host)
+    };
+    let before = table.server.net_save().unwrap();
+    let asked = mover.request().unwrap().clone();
+    let status = mover.status().unwrap().clone();
+    assert!(!status.can_undo);
+    // Выбор системы с руки ход не заканчивает.
+    assert!(status.final_options.is_empty());
+    assert!(mover.undo().is_err());
+    mover.submit_option(1).unwrap();
+    table.pump(&mut [&mut *mover, &mut *other]);
+    assert!(mover.status().unwrap().can_undo);
+    assert!(!other.status().unwrap().can_undo);
+    assert_ne!(mover.request(), Some(&asked));
+    mover.take_events();
+    other.take_events();
+    mover.undo().unwrap();
+    table.pump(&mut [&mut *mover, &mut *other]);
+    assert_eq!(mover.request(), Some(&asked));
+    assert!(!mover.status().unwrap().can_undo);
+    assert_eq!(table.server.net_save().unwrap(), before);
+    for client in [&mut *mover, &mut *other] {
+        let undone = client.take_events().iter().any(|event| {
+            matches!(event, ClientEvent::Update { events, .. }
+                if events.iter().any(|e| matches!(e.kind, stars_core::EventKind::StepUndone { .. })))
+        });
+        assert!(undone, "both players are told about the undo");
+    }
 }
 
 #[test]

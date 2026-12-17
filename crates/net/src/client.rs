@@ -584,6 +584,18 @@ impl NetClient {
         Ok(())
     }
 
+    /// Отменить своё последнее действие.
+    pub fn undo(&mut self) -> Result<(), String> {
+        let can = self.status.as_ref().is_some_and(|s| s.can_undo);
+        if self.request().is_none() || !can {
+            return Err("nothing to undo".into());
+        }
+        let serial = self.serial;
+        self.send(&ClientMsg::Undo { serial });
+        self.awaiting = true;
+        Ok(())
+    }
+
     pub fn take_seat(&mut self, seat: u8) {
         self.send(&ClientMsg::TakeSeat { seat });
     }
