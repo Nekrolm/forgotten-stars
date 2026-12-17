@@ -200,6 +200,13 @@ func _play(game_spec: Dictionary, last: bool) -> void:
 			(target["button"] as BaseButton).pressed.emit()
 		else:
 			mode.pick(target)
+		# Последнее действие хода ждёт кнопки «Применить»: первое такое при подготовке
+		# поля и первое в приказе снимаются.
+		var confirm := "56_setup_confirm" if kind.begins_with("setup_") else "57_order_confirm"
+		if mode.is_confirming() and not taken.has(confirm) and OS.get_environment("SHOT_KINDS").is_empty():
+			taken[confirm] = true
+			await _frames(20)
+			await _shot(confirm)
 		# Посреди партии: своя панель с колодами, справочник, соперник, журнал.
 		if last and int(client.view.get("round", 0)) >= 5 and not taken.has("panels") \
 				and not stage.is_active() and kind == "place_order":
@@ -266,6 +273,12 @@ func _stage(kind: String, mode: InteractionMode, map: SectorMap, client: GameCli
 			for target: Dictionary in mode.targets():
 				if target["type"] == "button" and (target["button"] as Button).toggle_mode:
 					(target["button"] as Button).pressed.emit()
+					break
+		"setup_storm":
+			# Граница под мышью загорается.
+			for target: Dictionary in mode.targets():
+				if target["type"] == "marker":
+					map.hover_marker(String(target["id"]))
 					break
 		"buy_upgrades":
 			# Выбрать боевое улучшение: в колоде подсвечиваются карты на замену.

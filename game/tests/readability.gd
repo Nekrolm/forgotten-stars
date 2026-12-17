@@ -1,6 +1,8 @@
 extends SceneTree
 ## Читаемость карты без графики: у каждой области поля есть плашка с данными из вида
-## партии (название, вместимость, доход, ресурс, цели) и плашки не ловят мышь; легенда
+## партии (название, вместимость, доход, ресурс, цели со знаком фракции) и плашки не ловят
+## мышь; у каждого отряда фракции свой значок; рисунок системы в руке показывает те же
+## данные, что плашка; журнал сворачивается кнопкой на своём окне; легенда
 ## в левом верхнем углу объясняет каждый значок ресурса, сворачивается и прячется в бою;
 ## у значка отряда есть уровень; таблица отрядов панели фракции — со значками; своя
 ## панель — со значками ресурсов; окошко области делит войска (корабли) и постройки;
@@ -27,6 +29,8 @@ func _initialize() -> void:
 	_unit_icons_show_level()
 	await process_frame
 	_faction_tables_have_icons()
+	_icons_and_tokens()
+	_tile_minis()
 	_storm_plays_idle()
 	_combat_tracks()
 	await _game_screen()
@@ -79,7 +83,106 @@ func _faction_tables_have_icons() -> void:
 			var icon := grid.get_node_or_null("Icon_" + String(unit["id"]))
 			if icon == null or icon.get_node_or_null("Level") == null:
 				failures.append("unit table of %s has no icon with level for %s" % [faction["id"], unit["id"]])
+			# Цена: число и, если нужна кузня, её значок вместо слова.
+			var cost := grid.get_node_or_null("Cost_" + String(unit["id"]))
+			if cost == null or (cost.get_node_or_null("Forge") != null) != bool(unit.get("forge", false)):
+				failures.append("unit table of %s shows the forge of %s wrongly" % [faction["id"], unit["id"]])
+		# Колонка цены помечена значком материалов.
+		var head := grid.get_node_or_null("Head_cost")
+		if head == null or head.get_node_or_null("Icon") == null:
+			failures.append("unit table of %s has no materiel icon on the cost column" % faction["id"])
 	panel.queue_free()
+
+
+# --- Значки и жетоны -----------------------------------------------------------------------
+
+## Свой значок у каждого отряда: файлы значков отрядов одной фракции все разные. Значок
+## цели фракции — рамка со знаком этой фракции, без фракции — общий значок. Жетон приказа
+## без файла — шестигранная плитка, маркер цели несёт знак фракции-владельца.
+func _icons_and_tokens() -> void:
+	for faction: Dictionary in content["factions"]:
+		var seen := {}
+		for unit: Dictionary in faction["unit"]:
+			var path := "res://assets/icons/units/%s.svg" % String(unit["id"])
+			if not FileAccess.file_exists(path):
+				failures.append("unit %s has no icon file" % unit["id"])
+				continue
+			var text := FileAccess.get_file_as_string(path)
+			if seen.has(text):
+				failures.append("units %s and %s share one icon" % [seen[text], unit["id"]])
+			seen[text] = String(unit["id"])
+		var own := Icons.objective(String(faction["id"]), 24.0, Color.WHITE)
+		if not own is ObjectiveIcon or (own as ObjectiveIcon).faction != String(faction["id"]):
+			failures.append("the objective icon of %s does not carry its faction mark" % faction["id"])
+		own.free()
+	var generic := Icons.objective("", 24.0, Color.WHITE)
+	if generic is ObjectiveIcon:
+		failures.append("the objective icon without a faction is not the generic one")
+	generic.free()
+	var marker := Tokens.objective(1.0, Color.WHITE, "wardens")
+	if marker.get_node_or_null("Mark") == null:
+		failures.append("the objective marker of a faction has no faction mark")
+	Tokens.paint_objective(marker, Color.WHITE, "clans")
+	if marker.find_children("Mark", "", false, false).size() != 1 or String(marker.get_meta("faction", "")) != "clans":
+		failures.append("the objective marker does not change its faction mark with the owner")
+	Tokens.paint_objective(marker, Color.WHITE, "")
+	if marker.get_node_or_null("Mark") != null:
+		failures.append("an objective marker without an owner keeps a faction mark")
+	marker.free()
+	var body := Tokens._disc(Color.WHITE)
+	if (body.mesh as CylinderMesh).radial_segments != 6:
+		failures.append("the placeholder order token is not a hexagon")
+	body.free()
+	if Tokens.ORDER_DIAMETER < 1.6 or Tokens.ORDER_THICKNESS < 0.3:
+		failures.append("order tokens are small or thin again")
+	# Строй кораблей в пустоте стоит посередине области при любом числе кораблей.
+	for count in [1, 2, 3, 4, 5, 7]:
+		var box := AABB(SectorMap.void_slot(0, count), Vector3.ZERO)
+		for index in count:
+			box = box.expand(SectorMap.void_slot(index, count))
+		var middle := box.get_center()
+		if absf(middle.x) > 0.05 or absf(middle.z) > 0.05:
+			failures.append("%d ships in a void are not centred: %s" % [count, middle])
+
+
+# --- Рука систем ---------------------------------------------------------------------------
+
+## Рисунок стороны системы показывает те же данные, что плашка области: вместимость, доход,
+## ресурс и место для цели каждого мира, вместимость пустоты.
+func _tile_minis() -> void:
+	var layout := {
+		"nw": {"kind": "world", "id": "osselun", "capacity": 3, "materiel": 2, "asset": "forge", "objective": true},
+		"ne": {"kind": "void"},
+		"se": {"kind": "world", "id": "varnketh", "capacity": 1, "materiel": 0, "asset": null, "objective": false},
+		"sw": {"kind": "void"},
+	}
+	var mini := TileMini.make(layout, 120.0, 3)
+	root.add_child(mini)
+	for key: String in layout:
+		var cell := mini.quadrant(key)
+		if cell == null:
+			failures.append("the tile picture has no quadrant %s" % key)
+			continue
+		var data: Dictionary = cell.get_meta("data", {})
+		var def: Dictionary = layout[key]
+		var world: bool = def["kind"] == "world"
+		var want := {
+			"kind": String(def["kind"]),
+			"capacity": int(def["capacity"]) if world else 3,
+			"materiel": int(def.get("materiel", 0)),
+			"asset": String(def["asset"]) if def.get("asset") != null else "",
+			"objective": world and bool(def.get("objective", true)),
+		}
+		for field: String in want:
+			if str(data.get(field)) != str(want[field]):
+				failures.append("tile quadrant %s shows %s = %s, not %s" % [key, field, data.get(field), want[field]])
+		if (cell.find_child("Planet", true, false) != null) != world:
+			failures.append("tile quadrant %s shows the planet wrongly" % key)
+		if (cell.find_child("ObjectiveSlot", true, false) != null) != bool(want["objective"]):
+			failures.append("tile quadrant %s shows the objective slot wrongly" % key)
+		if (cell.find_child("Asset", true, false) != null) != not String(want["asset"]).is_empty():
+			failures.append("tile quadrant %s shows the resource icon wrongly" % key)
+	mini.queue_free()
 
 
 # --- Шторм ---------------------------------------------------------------------------------
@@ -206,6 +309,7 @@ func _game_screen() -> void:
 	await _frames(3)
 	_check_plates(map, client)
 	_check_legend(hud, client)
+	_check_log(hud)
 	_check_panel(hud)
 	_check_tip(hud, map, client)
 	_check_storms(map, client)
@@ -247,9 +351,15 @@ func _check_plates(map: SectorMap, client: GameClient) -> void:
 			failures.append("plate %d has no name" % id)
 		if (plate.find_child("Asset", true, false) != null) != not String(want["asset"]).is_empty():
 			failures.append("plate %d shows the resource icon wrongly" % id)
-		var marks := plate.find_children("Objective", "", true, false).size()
-		if marks != (want["objectives"] as Array).size():
-			failures.append("plate %d shows %d objectives for %d" % [id, marks, (want["objectives"] as Array).size()])
+		var marks := plate.find_children("Objective", "", true, false)
+		if marks.size() != (want["objectives"] as Array).size():
+			failures.append("plate %d shows %d objectives for %d" % [id, marks.size(), (want["objectives"] as Array).size()])
+		# Цель на плашке — знак фракции владельца в рамке, а не один цвет.
+		for index in mini(marks.size(), (want["objectives"] as Array).size()):
+			var owner := int(want["objectives"][index])
+			if not marks[index] is ObjectiveIcon \
+					or (marks[index] as ObjectiveIcon).faction != String(view["players"][owner]["faction"]):
+				failures.append("plate %d does not show the faction mark of objective owner %d" % [id, owner])
 		for node in [plate] + plate.find_children("*", "Control", true, false):
 			if (node as Control).mouse_filter != Control.MOUSE_FILTER_IGNORE:
 				failures.append("plate %d catches the mouse (%s)" % [id, node.name])
@@ -304,6 +414,26 @@ func _check_legend(hud: Hud, client: GameClient) -> void:
 	if legend.visible:
 		failures.append("the map key stays in combat")
 	hud.set_combat(false)
+
+
+## Журнал сворачивается кнопкой на своём окне; в верхней полосе кнопки журнала нет.
+func _check_log(hud: Hud) -> void:
+	var panel := hud.get_node("%LogPanel") as Control
+	var toggle := hud.get_node_or_null("%LogToggle") as Button
+	if toggle == null or not panel.is_ancestor_of(toggle):
+		failures.append("the log has no toggle button on its own window")
+		return
+	if hud.find_child("LogButton", true, false) != null:
+		failures.append("the top bar still has a log button")
+	var open_top := panel.offset_top
+	toggle.pressed.emit()
+	if hud.is_log_open() or not panel.visible or not toggle.is_visible_in_tree():
+		failures.append("the collapsed log does not keep its header with the button")
+	if panel.offset_top <= open_top:
+		failures.append("the collapsed log is as tall as the open one")
+	toggle.pressed.emit()
+	if not hud.is_log_open():
+		failures.append("the log does not expand again")
 
 
 ## Своя панель: у каждой строки запасов значок.

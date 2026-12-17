@@ -200,7 +200,7 @@ static func path_point(points: Array, t: float) -> Vector3:
 ## Летящий жетон приказа: та же рубашка, что в стопке ([Tokens]).
 func _token_mesh(seat: int) -> Node3D:
 	var token := Tokens.order_back(_faction(seat), _color(seat))
-	token.scale = Vector3.ONE * 1.4
+	token.scale = Vector3.ONE * 1.15
 	return token
 
 
@@ -410,7 +410,7 @@ func _anim_token_fly_in(event: Dictionary, duration: float) -> void:
 	var node := map.system_node(system)
 	if node == null:
 		return
-	var land := node.global_position + Vector3(0, 0.07 + 0.19 * _stack_size(system), 0)
+	var land := node.global_position + Vector3(0, Tokens.ORDER_BASE + Tokens.ORDER_STEP * _stack_size(system), 0)
 	var camera := map.rig.camera
 	var depth := camera.global_position.distance_to(land) * 0.45
 	var start := _world_at(hud.tray_point(seat), depth)

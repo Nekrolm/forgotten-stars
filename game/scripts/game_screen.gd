@@ -58,6 +58,7 @@ func _ready() -> void:
 	context.content = client.content()
 	context.choose = _choose
 	context.restart_order = client.restart_order
+	context.undo = client.undo
 	context.stage = stage
 	context.combat_hud = hud.combat_hud
 	modes = ModeRegistry.new(context)
@@ -421,7 +422,8 @@ func _on_retreat_preview(areas: Array) -> void:
 ## Отменить выбор в режиме. Возвращает `true`, если было что отменять.
 func _cancel() -> bool:
 	if current_mode != null and current_mode.is_ready():
-		current_mode.cancel()
+		if not current_mode.cancel_confirm():
+			current_mode.cancel()
 		return true
 	return false
 
@@ -443,8 +445,20 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action("open_reference"):
 		hud.open_rules()
 		get_viewport().set_input_as_handled()
-	elif current_mode != null and current_mode.is_ready() and current_mode.handle_key(keycode):
+	elif current_mode != null and current_mode.is_ready() and _mode_key(event as InputEventKey):
 		get_viewport().set_input_as_handled()
+
+
+## Клавиши режима: Ctrl+Z отменяет последнее действие, Enter подтверждает последнее
+## действие хода, остальное разбирает сам режим.
+func _mode_key(event: InputEventKey) -> bool:
+	if event.keycode == KEY_Z and event.is_command_or_control_pressed():
+		return current_mode.undo()
+	if current_mode.is_confirming():
+		if event.keycode in [KEY_ENTER, KEY_KP_ENTER]:
+			current_mode.confirm_final()
+		return true
+	return current_mode.handle_key(event.keycode)
 
 
 func _on_menu() -> void:

@@ -29,6 +29,7 @@ const STEPS := {
 	"order_revealed": {"sound": "order_reveal", "anim": "token_flip"},
 	"order_deferred": {"sound": "order_defer", "anim": "token_to_deck"},
 	"order_restarted": {"sound": "", "anim": ""},
+	"step_undone": {"sound": "", "anim": ""},
 	"order_resolved": {"sound": "", "anim": "token_resolve"},
 	"unit_purchased": {"sound": "purchase", "anim": "materialise"},
 	"structure_purchased": {"sound": "build", "anim": "rise"},

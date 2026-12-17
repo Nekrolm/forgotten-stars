@@ -292,9 +292,9 @@ func cancel() -> bool:
 	return false
 
 
-func targets() -> Array:
+func mode_targets() -> Array:
 	if decision() == "card_ability":
-		return super.targets()
+		return super.mode_targets()
 	var result := button_targets()
 	match decision():
 		"choose_combat_card":

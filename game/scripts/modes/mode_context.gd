@@ -19,6 +19,8 @@ var content: Dictionary = {}
 var choose: Callable
 ## Начать текущий приказ заново. Задаёт экран партии.
 var restart_order: Callable
+## Отменить последнее действие. Задаёт экран партии.
+var undo: Callable
 
 
 ## Данные фракции по идентификатору.

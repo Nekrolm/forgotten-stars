@@ -108,12 +108,6 @@ layout_mode = 2
 tooltip_text = "ui.skip_tip"
 text = "ui.skip"
 
-[node name="LogButton" type="Button" parent="Root/TopBar/Pad/Row"]
-unique_name_in_owner = true
-layout_mode = 2
-tooltip_text = "ui.log_tip"
-text = "ui.log"
-
 [node name="OverviewButton" type="Button" parent="Root/TopBar/Pad/Row"]
 unique_name_in_owner = true
 layout_mode = 2
@@ -217,9 +211,35 @@ offset_bottom = -12.0
 grow_horizontal = 0
 grow_vertical = 0
 
-[node name="Log" type="RichTextLabel" parent="Root/LogPanel"]
+[node name="LogColumn" type="VBoxContainer" parent="Root/LogPanel"]
+layout_mode = 2
+theme_override_constants/separation = 2
+
+[node name="LogHeader" type="HBoxContainer" parent="Root/LogPanel/LogColumn"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="LogTitle" type="Label" parent="Root/LogPanel/LogColumn/LogHeader"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.66, 0.7, 0.78, 1)
+theme_override_font_sizes/font_size = 12
+text = "ui.log"
+
+[node name="LogToggle" type="Button" parent="Root/LogPanel/LogColumn/LogHeader"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(20, 18)
+layout_mode = 2
+focus_mode = 0
+auto_translate_mode = 2
+theme_override_font_sizes/font_size = 12
+flat = true
+text = "−"
+
+[node name="Log" type="RichTextLabel" parent="Root/LogPanel/LogColumn"]
 unique_name_in_owner = true
 layout_mode = 2
+size_flags_vertical = 3
 bbcode_enabled = true
 scroll_following = true
 meta_underlined = false

@@ -49,7 +49,7 @@ const NEUTRAL_COLOR := Color(0.6, 0.6, 0.6)
 ## Масштаб фигур на карте: модели в метрах карты, но на обзоре сектора их нужно видеть.
 const PIECE_SCALE := 2.0
 ## Наибольший габарит маркера цели над миром.
-const OBJECTIVE_SIZE := 0.85
+const OBJECTIVE_SIZE := 1.25
 ## Масштаб фигур на поверхности мира: мир крупнее прежнего, фигуры на нём чуть меньше.
 const SURFACE_SCALE := 2.0
 ## Скорость вращения миров, радиан в секунду; под мышью и при выборе на мире вращение
@@ -58,6 +58,9 @@ const SPIN_SPEED := 0.07
 ## Широты колец, на которых стоят отряды (градусы): верхняя часть сферы видна с любого
 ## угла обычной камеры, поэтому отряды не уходят из вида, пока мир вращается.
 const SURFACE_RINGS := [[58.0, 7], [38.0, 11], [20.0, 16]]
+## Строй кораблей в пустоте: сколько в ряду и на какой высоте над полем.
+const VOID_COLUMNS := 3
+const VOID_HEIGHT := 1.0
 const SPACE_SKY := preload("res://shaders/space_sky.gdshader")
 const STORM_SHADER := preload("res://shaders/storm.gdshader")
 const HIGHLIGHT_COLOR := Color(1.0, 0.85, 0.3)
@@ -103,6 +106,9 @@ var _markers: Dictionary = {}
 ## Метки клеток поля (куда можно положить систему): ключ → клетка `Vector2i`.
 var _cells: Dictionary = {}
 var _cell_nodes: Array = []
+## Узлы меток клеток по ключам и метка под мышью (ключ или пустая строка).
+var _cell_marks: Dictionary = {}
+var _hover_marker := ""
 ## Предпросмотр системы, которую игрок поворачивает (подготовка поля).
 var _tile_preview: Node3D
 ## Надписи над областями (вместимость при расстановке): область → `Label3D`.
@@ -225,7 +231,7 @@ func world_radius(area: int) -> float:
 
 
 static func radius_for_capacity(capacity: int) -> float:
-	return 1.25 + 0.28 * float(capacity)
+	return 1.1 + 0.2 * float(capacity)
 
 
 ## Место фигуры номер `index` из `count` в области: на мире — точка на его поверхности
@@ -233,11 +239,19 @@ static func radius_for_capacity(capacity: int) -> float:
 func slot_position(area: int, index: int, count: int) -> Vector3:
 	if is_world(area) and _areas.has(area):
 		return surface_global(area, surface_local(area, index, count)).origin
-	var center := area_center(area)
-	var columns := 3
-	var row := index / columns
-	var column := index % columns
-	return center + Vector3((column - 1) * 1.6, 1.0 + 0.15 * row, (row - 0.5) * 1.9)
+	return area_center(area) + void_slot(index, count)
+
+
+## Место корабля номер `index` из `count` в строю пустоты относительно её центра: ряды по
+## [constant VOID_COLUMNS], строй и каждый неполный ряд стоят посередине области.
+static func void_slot(index: int, count: int) -> Vector3:
+	var total := maxi(count, index + 1)
+	var rows := ceili(float(total) / float(VOID_COLUMNS))
+	var row := index / VOID_COLUMNS
+	var in_row := mini(total - row * VOID_COLUMNS, VOID_COLUMNS)
+	var column := index % VOID_COLUMNS
+	return Vector3((float(column) - float(in_row - 1) / 2.0) * 1.6, VOID_HEIGHT + 0.15 * float(row),
+		(float(row) - float(rows - 1) / 2.0) * 1.9)
 
 
 ## Место фигуры на поверхности мира в координатах сферы: ось +Y фигуры — нормаль,
@@ -281,6 +295,18 @@ func surface_global(area: int, local: Transform3D) -> Transform3D:
 	var spin := Transform3D(Basis(Vector3.UP, world.rotation.y), world.position + (_areas[area] as Node3D).position \
 		+ (_systems[area_system(area)] as Node3D).position)
 	return spin * local
+
+
+## Вместимость пустоты: пока поле собирают, её сообщает ядро (в описании области её
+## нет); иначе она берётся у любой пустоты поля.
+func void_capacity() -> int:
+	var setup: Variant = view.get("setup")
+	if setup is Dictionary and setup.has("void_capacity"):
+		return int(setup["void_capacity"])
+	for area: Dictionary in view.get("board", {}).get("areas", []):
+		if area["def"]["kind"] != "world":
+			return int(view["areas"][int(area["id"])]["capacity"])
+	return 0
 
 
 ## Сфера мира (`Area_<id>/World`) или `null`.
@@ -367,9 +393,12 @@ func _build_centre(system_node: Node3D) -> void:
 	var disc := MeshInstance3D.new()
 	disc.name = "OrderSpot"
 	var mesh := CylinderMesh.new()
-	mesh.top_radius = 0.9
-	mesh.bottom_radius = 0.9
+	# Место для приказов — шестигранник под шестигранные жетоны.
+	mesh.top_radius = Tokens.ORDER_DIAMETER * 0.62
+	mesh.bottom_radius = Tokens.ORDER_DIAMETER * 0.62
 	mesh.height = 0.06
+	mesh.radial_segments = 6
+	mesh.rings = 1
 	disc.mesh = mesh
 	disc.position.y = 0.04
 	disc.material_override = _flat(SPOT_COLOR)
@@ -377,8 +406,8 @@ func _build_centre(system_node: Node3D) -> void:
 	var ring := MeshInstance3D.new()
 	ring.name = "StackRing"
 	var torus := TorusMesh.new()
-	torus.inner_radius = 1.0
-	torus.outer_radius = 1.2
+	torus.inner_radius = Tokens.ORDER_DIAMETER * 0.66
+	torus.outer_radius = Tokens.ORDER_DIAMETER * 0.66 + 0.2
 	ring.mesh = torus
 	ring.position.y = 0.1
 	ring.material_override = _flat(HIGHLIGHT_COLOR)
@@ -447,7 +476,34 @@ func _build_area(area: Dictionary) -> void:
 func _build_world(node: Node3D, id: int, def: Dictionary) -> void:
 	var radius := world_radius(id)
 	var world_id := String(def["id"])
-	# Сфера мира вращается вокруг своей оси; фигуры на поверхности следуют за ней.
+	build_planet(node, world_id, radius)
+	_spin[id] = 1.0
+
+	var owner_ring := MeshInstance3D.new()
+	owner_ring.name = "Owner"
+	var torus := TorusMesh.new()
+	torus.inner_radius = radius + 0.12
+	torus.outer_radius = radius + 0.24
+	torus.rings = 48
+	torus.ring_segments = 8
+	owner_ring.mesh = torus
+	owner_ring.position.y = 0.12
+	owner_ring.scale = Vector3(1.0, 0.35, 1.0)
+	owner_ring.visible = false
+	owner_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	node.add_child(owner_ring)
+
+	var objective := Tokens.objective(OBJECTIVE_SIZE, NEUTRAL_COLOR)
+	objective.name = "Objective"
+	objective.position.y = radius * 2.0 + 0.95
+	objective.visible = false
+	node.add_child(objective)
+
+
+## Мир как он выглядит на поле: сфера `World` с обликом из [PlanetLook] (поверхность,
+## облака, кольца) под узлом `node`. Тем же мир показан в предпросмотре системы, которую
+## ещё не выложили. Сфера вращается вокруг своей оси; фигуры на поверхности следуют за ней.
+static func build_planet(node: Node3D, world_id: String, radius: float) -> MeshInstance3D:
 	var sphere := MeshInstance3D.new()
 	sphere.name = "World"
 	var mesh := SphereMesh.new()
@@ -485,27 +541,7 @@ func _build_world(node: Node3D, id: int, def: Dictionary) -> void:
 		ring.rotation_degrees = Vector3(-14, 30, 9)
 		ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		node.add_child(ring)
-	_spin[id] = 1.0
-
-	var owner_ring := MeshInstance3D.new()
-	owner_ring.name = "Owner"
-	var torus := TorusMesh.new()
-	torus.inner_radius = radius + 0.12
-	torus.outer_radius = radius + 0.24
-	torus.rings = 48
-	torus.ring_segments = 8
-	owner_ring.mesh = torus
-	owner_ring.position.y = 0.12
-	owner_ring.scale = Vector3(1.0, 0.35, 1.0)
-	owner_ring.visible = false
-	owner_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	node.add_child(owner_ring)
-
-	var objective := Tokens.objective(OBJECTIVE_SIZE, NEUTRAL_COLOR)
-	objective.name = "Objective"
-	objective.position.y = radius * 2.0 + 0.95
-	objective.visible = false
-	node.add_child(objective)
+	return sphere
 
 
 func _build_void(node: Node3D) -> void:
@@ -522,17 +558,6 @@ func _build_void(node: Node3D) -> void:
 	material.albedo_color.a = 0.35
 	dust.material_override = material
 	node.add_child(dust)
-
-
-## Полная сводка мира: для предпросмотра системы, которую ещё не выложили.
-func _summary_text(def: Dictionary) -> String:
-	var name := tr("world." + String(def["id"]))
-	var parts: Array[String] = ["▣%d" % int(def.get("capacity", 0))]
-	if int(def.get("materiel", 0)) > 0:
-		parts.append("+%d" % int(def["materiel"]))
-	if def.get("asset") != null:
-		parts.append(tr("asset." + String(def["asset"])) if def["asset"] != "any" else tr("ui.any_asset"))
-	return "%s\n%s" % [name, "  ".join(parts)]
 
 
 func _world_color(world_id: String) -> Color:
@@ -631,7 +656,8 @@ func _sync_areas() -> void:
 		var objective := node.get_node("Objective") as Node3D
 		objective.visible = objectives.has(id)
 		if objective.visible:
-			Tokens.paint_objective(objective, faction_color(objectives[id]).lightened(0.25))
+			Tokens.paint_objective(objective, faction_color(objectives[id]).lightened(0.25),
+				_faction_of(objectives[id]))
 
 
 func _sync_orders() -> void:
@@ -668,7 +694,7 @@ func _sync_orders() -> void:
 			var disc := Tokens.order_back(_faction_of(int(token["owner"])), faction_color(int(token["owner"])),
 				String(kind) if kind != null else "")
 			disc.name = "Token_%d" % index
-			disc.position.y = 0.07 + 0.19 * index
+			disc.position.y = Tokens.ORDER_BASE + Tokens.ORDER_STEP * index
 			orders.add_child(disc)
 			if kind != null:
 				var label := Label3D.new()
@@ -681,7 +707,7 @@ func _sync_orders() -> void:
 				label.outline_size = 12
 				label.modulate = HIGHLIGHT_COLOR
 				label.no_depth_test = true
-				label.position.y = 0.78
+				label.position.y = Tokens.ORDER_THICKNESS + 0.7
 				label.visible = _face_systems.has(int(stack["system"])) \
 					or (_hover.get("type") == "stack" and int(_hover["id"]) == int(stack["system"]))
 				disc.add_child(label)
@@ -693,6 +719,11 @@ static func token_mark(faction: String, color: Color) -> MeshInstance3D:
 	var mark := Tokens.faction_mark(faction, color)
 	mark.position.y = 0.08
 	return mark
+
+
+## Идентификатор фракции места (пусто, если такого места нет).
+func faction_of(seat: int) -> String:
+	return _faction_of(seat)
 
 
 func _faction_of(seat: int) -> String:
@@ -1127,9 +1158,10 @@ func add_border_marker(key: String, border: Dictionary, color: Color, ghost := t
 		node.position = Vector3(x * PITCH, 1.7, (y - 0.5) * PITCH)
 		half = Vector3(TILE / 2, 0, 0)
 	node.mesh = box
-	node.material_override = marker_material(Color(color, 0.35 if ghost else 0.6))
+	var rest := Color(color, 0.35 if ghost else 0.6)
+	node.material_override = marker_material(rest)
 	add_child(node)
-	_markers[key] = {"node": node, "a": node.position - half, "b": node.position + half}
+	_markers[key] = {"node": node, "a": node.position - half, "b": node.position + half, "color": rest}
 
 
 func clear_markers() -> void:
@@ -1141,6 +1173,59 @@ func clear_markers() -> void:
 			node.queue_free()
 	_cell_nodes.clear()
 	_cells.clear()
+	_cell_marks.clear()
+	_hover_marker = ""
+
+
+## Метка под мышью: она ярче остальных и цвета выбора, чтобы было видно, что выберет
+## щелчок. Пустой ключ — мышь ушла с меток.
+func hover_marker(key: String) -> void:
+	if key == _hover_marker:
+		return
+	_paint_marker(_hover_marker, false)
+	_hover_marker = key if _markers.has(key) or _cell_marks.has(key) else ""
+	_paint_marker(_hover_marker, true)
+
+
+## Метка под мышью (ключ) или пустая строка.
+func hovered_marker() -> String:
+	return _hover_marker
+
+
+## Ключи меток на границах (для тестов).
+func marker_keys() -> Array:
+	return _markers.keys()
+
+
+## Цвет метки на границе сейчас (для тестов).
+func marker_color(key: String) -> Color:
+	if not _markers.has(key):
+		return Color.TRANSPARENT
+	return ((_markers[key]["node"] as MeshInstance3D).material_override as StandardMaterial3D).albedo_color
+
+
+func _paint_marker(key: String, hovered: bool) -> void:
+	if _markers.has(key):
+		var marker: Dictionary = _markers[key]
+		var node := marker["node"] as MeshInstance3D
+		if is_instance_valid(node):
+			var rest: Color = marker["color"]
+			(node.material_override as StandardMaterial3D).albedo_color = \
+				Color(STYLE_COLORS["selected"], 0.85) if hovered else rest
+			node.scale = Vector3.ONE * (1.06 if hovered else 1.0)
+	elif _cell_marks.has(key):
+		var node := _cell_marks[key] as MeshInstance3D
+		if is_instance_valid(node):
+			var rest: Color = node.get_meta("color")
+			var color: Color = STYLE_COLORS["selected"] if hovered else rest
+			# Наведённая клетка не «дышит» вместе с остальными, а горит ровно.
+			if hovered:
+				_glows.erase(node)
+			elif not _glows.has(node):
+				_glows.append(node)
+			(node.material_override as StandardMaterial3D).albedo_color = Color(color, 0.45 if hovered else 0.16)
+			for edge: MeshInstance3D in node.get_children():
+				(edge.material_override as StandardMaterial3D).albedo_color = Color(color, 0.95 if hovered else 0.85)
 
 
 ## Центр клетки поля (`x`, `y` как у систем в виде партии).
@@ -1172,19 +1257,24 @@ func add_cell_marker(key: String, cell: Vector2i, color: Color) -> void:
 		edge.position = [Vector3(0, 0.05, -half), Vector3(half, 0.05, 0), Vector3(0, 0.05, half),
 			Vector3(-half, 0.05, 0)][side]
 		node.add_child(edge)
+	node.set_meta("color", color)
 	_cells[key] = cell
 	_cell_nodes.append(node)
+	_cell_marks[key] = node
 	_glows.append(node)
 
 
 ## Предпросмотр системы в клетке: как она ляжет при выбранных стороне и повороте.
-## `layout` — области по четвертям (`{"nw": AreaDef, ...}` из запроса ядра).
+## `layout` — области по четвертям (`{"nw": AreaDef, ...}` из запроса ядра). Миры выглядят
+## как на поле (тот же облик планеты), над каждой областью — такая же плашка со значками
+## вместимости, дохода, ресурса и места для цели ([method AreaPlates.set_preview]).
 func show_tile_preview(cell: Vector2i, layout: Dictionary) -> void:
 	clear_tile_preview()
 	_tile_preview = Node3D.new()
 	_tile_preview.name = "TilePreview"
 	_tile_preview.position = cell_center(cell)
 	add_child(_tile_preview)
+	var previews := []
 	for quadrant: String in QUADRANT_OFFSETS:
 		var def: Dictionary = layout.get(quadrant, {})
 		var offset: Vector2 = QUADRANT_OFFSETS[quadrant] * (TILE / 4.0)
@@ -1193,6 +1283,7 @@ func show_tile_preview(cell: Vector2i, layout: Dictionary) -> void:
 		part.position = Vector3(offset.x, 0.0, offset.y)
 		_tile_preview.add_child(part)
 		var plate := MeshInstance3D.new()
+		plate.name = "Plate"
 		var plate_mesh := BoxMesh.new()
 		plate_mesh.size = Vector3(TILE / 2 - 0.25, 0.1, TILE / 2 - 0.25)
 		plate.mesh = plate_mesh
@@ -1201,37 +1292,24 @@ func show_tile_preview(cell: Vector2i, layout: Dictionary) -> void:
 		material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		plate.material_override = material
 		part.add_child(plate)
+		var point := _tile_preview.position + part.position
 		if not world:
 			_build_void(part)
+			previews.append({"key": quadrant, "def": def, "point": point + Vector3(0, AreaPlates.VOID_LIFT, 0),
+				"capacity": void_capacity()})
 			continue
 		var radius := radius_for_capacity(int(def.get("capacity", 1)))
-		var sphere := MeshInstance3D.new()
-		var mesh := SphereMesh.new()
-		mesh.radius = radius
-		mesh.height = radius * 2.0
-		sphere.mesh = mesh
-		sphere.position.y = radius + 0.1
-		var world_material := StandardMaterial3D.new()
-		world_material.albedo_color = Color(_world_color(String(def["id"])), 0.8)
-		world_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		sphere.material_override = world_material
-		part.add_child(sphere)
-		var label := Label3D.new()
-		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		label.fixed_size = true
-		label.pixel_size = 0.0004
-		label.font_size = 32
-		label.outline_size = 10
-		label.no_depth_test = true
-		label.position.y = radius * 2.0 + 1.2
-		label.text = _summary_text(def)
-		part.add_child(label)
+		build_planet(part, String(def["id"]), radius)
+		previews.append({"key": quadrant, "def": def,
+			"point": point + Vector3(0, radius * 2.0 + 0.1 + AreaPlates.WORLD_LIFT, 0)})
+	plates.set_preview(previews)
 
 
 func clear_tile_preview() -> void:
 	if _tile_preview != null and is_instance_valid(_tile_preview):
 		_tile_preview.queue_free()
 	_tile_preview = null
+	plates.set_preview([])
 
 
 ## Короткие надписи над областями (например, сколько ещё помещается): область → текст.
@@ -1279,8 +1357,8 @@ func frame_rect(rect: AABB) -> void:
 			visible_all = false
 			break
 	if not visible_all:
-		# Точка взгляда чуть южнее центра: поле поднимается над нижними панелями.
-		rig.focus(rect.get_center() + Vector3(0, 0, rect.size.z * 0.1), maxf(rig.distance_for(rect), 30.0))
+		var fitted := rig.fit(rect)
+		rig.focus(fitted["target"], maxf(float(fitted["distance"]), 30.0))
 
 
 ## Прямоугольник поля из клеток (систем и пустых клеток), в метрах карты.
@@ -1515,6 +1593,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		if target != _hover:
 			var old_area := int(_hover.get("area", -1))
 			_hover = target
+			hover_marker(String(target["id"]) if target.get("type", "") == "marker" else "")
 			_refresh_faces()
 			target_hovered.emit(target)
 			if int(target.get("area", -1)) != old_area:

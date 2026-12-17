@@ -44,7 +44,7 @@ func hover_text(target: Dictionary) -> String:
 	return ""
 
 
-func targets() -> Array:
+func mode_targets() -> Array:
 	var result := []
 	for unit: int in _units():
 		result.append({"type": "unit", "id": unit})

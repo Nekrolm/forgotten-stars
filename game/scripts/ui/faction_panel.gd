@@ -241,9 +241,11 @@ func _reference(faction: String) -> Control:
 		var head := _cell(tr(key), DIM)
 		head.tooltip_text = tr(key + "_tip") if Texts.has(key + "_tip") else ""
 		head.mouse_filter = Control.MOUSE_FILTER_PASS
-		# Сила, здоровье и дух — значком перед словом.
+		# Цена, сила, здоровье и дух — значком перед словом: цена платится материалами.
 		var icon: Control = null
 		match key:
+			"ui.col_cost":
+				icon = Icons.resource("materiel", 16.0, Glyph.COLORS["materiel"])
 			"ui.col_strength":
 				icon = Icons.resource("strength", 16.0, Glyph.COLORS["strength"])
 			"ui.col_health":
@@ -279,10 +281,7 @@ func _reference(faction: String) -> Control:
 		grid.add_child(name_cell)
 		grid.add_child(_cell(tr("ui.class_" + String(unit["class"])), DIM))
 		grid.add_child(_cell(str(int(unit["level"]))))
-		var cost := str(int(unit["cost"]))
-		if bool(unit.get("forge", false)):
-			cost += " + " + tr("asset.forge")
-		grid.add_child(_cell(cost))
+		grid.add_child(_cost_cell(String(unit["id"]), int(unit["cost"]), bool(unit.get("forge", false))))
 		grid.add_child(_cell(str(int(unit["strength"]))))
 		grid.add_child(_cell(str(int(unit["health"]))))
 		grid.add_child(_cell(str(int(unit["morale"]))))
@@ -300,11 +299,18 @@ func _reference(faction: String) -> Control:
 		label.tooltip_text = tr("structure_text." + kind) if Texts.has("structure_text." + kind) else ""
 		label.mouse_filter = Control.MOUSE_FILTER_PASS
 		structures.add_child(label)
-		var text := Texts.fmt("ui.price", {"cost": int(costs.get(kind, 0))})
+		var line := HBoxContainer.new()
+		line.name = "Structure_" + kind
+		line.add_theme_constant_override("separation", 4)
+		var coin := Icons.resource("materiel", 16.0, Glyph.COLORS["materiel"])
+		coin.tooltip_text = tr("ui.col_cost")
+		coin.mouse_filter = Control.MOUSE_FILTER_PASS
+		line.add_child(coin)
+		line.add_child(_cell(str(int(costs.get(kind, 0)))))
 		if kind == "bastion":
-			text += " · " + Texts.fmt("ui.bastion_stats", {"strength": int(bastion.get("strength", 0)),
-				"health": int(bastion.get("health", 0)), "morale": int(bastion.get("morale", 0))})
-		structures.add_child(_cell(text, DIM))
+			line.add_child(_cell(" · " + Texts.fmt("ui.bastion_stats", {"strength": int(bastion.get("strength", 0)),
+				"health": int(bastion.get("health", 0)), "morale": int(bastion.get("morale", 0))}), DIM))
+		structures.add_child(line)
 	column.add_child(structures)
 	column.add_child(_heading(tr("ability." + faction)))
 	var ability := _cell(tr("ability_text." + faction))
@@ -312,6 +318,23 @@ func _reference(faction: String) -> Control:
 	ability.custom_minimum_size.x = 520
 	column.add_child(ability)
 	return column
+
+
+## Цена отряда: число материалов и, если отряду нужна кузня, «+» и её значок. Слово
+## «кузня» — в подсказке. Узел — `Cost_<вид>`, значок кузни в нём — `Forge`.
+func _cost_cell(kind: String, cost: int, forge: bool) -> Control:
+	var cell := HBoxContainer.new()
+	cell.name = "Cost_" + kind
+	cell.add_theme_constant_override("separation", 3)
+	cell.add_child(_cell(str(cost)))
+	if forge:
+		cell.add_child(_cell("+", DIM))
+		var icon := Icons.resource("forge", 16.0, Glyph.COLORS["forge"])
+		icon.name = "Forge"
+		cell.add_child(icon)
+		cell.tooltip_text = tr("asset.forge")
+		cell.mouse_filter = Control.MOUSE_FILTER_PASS
+	return cell
 
 
 func _faction(id: String) -> Dictionary:

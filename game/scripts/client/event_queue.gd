@@ -32,6 +32,7 @@ const DURATIONS := {
 	"order_placed": 0.6,
 	"order_revealed": 0.9,
 	"order_restarted": 0.3,
+	"step_undone": 0.2,
 	"order_deferred": 0.7,
 	"order_resolved": 0.3,
 	"event_token_added": 0.6,

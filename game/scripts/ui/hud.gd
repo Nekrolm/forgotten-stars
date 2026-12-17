@@ -21,6 +21,8 @@ signal log_clicked(event: Dictionary)
 
 const SPEEDS := [1.0, 2.0, 4.0]
 const MAX_LOG_ENTRIES := 300
+## Свёрнутый журнал: заголовок с кнопкой в правом нижнем углу.
+const LOG_FOLDED_SIZE := Vector2(132, 30)
 const ROUNDS := 8
 ## События, которые открывают свёрнутую группу журнала (бой, удар), и которые её закрывают.
 const GROUP_START := ["combat_started", "orbital_strike_started"]
@@ -42,6 +44,7 @@ const LOG_DIM := "#9aa3b5"
 @onready var _scheme_slot: HBoxContainer = %SchemeSlot
 @onready var _log_panel: Control = %LogPanel
 @onready var _log: RichTextLabel = %Log
+var _log_open_offsets := [0.0, 0.0]
 @onready var _info: Label = %InfoLabel
 @onready var _cue: Label = %Cue
 @onready var _toast: Label = %Toast
@@ -92,7 +95,9 @@ func _ready() -> void:
 		button.pressed.connect(func() -> void: speed_changed.emit(speed))
 		_speeds.add_child(button)
 	%SkipButton.pressed.connect(func() -> void: skip_pressed.emit())
-	%LogButton.pressed.connect(toggle_log)
+	%LogToggle.pressed.connect(toggle_log)
+	_log_open_offsets = [_log_panel.offset_left, _log_panel.offset_top]
+	_show_log(true)
 	%OverviewButton.pressed.connect(func() -> void: overview_pressed.emit())
 	%HelpButton.toggled.connect(func(on: bool) -> void: _help.visible = on)
 	%MenuButton.pressed.connect(toggle_game_menu)
@@ -137,9 +142,23 @@ func _ready() -> void:
 	_build_net_overlay()
 
 
+## Свернуть журнал до заголовка или развернуть: кнопка на самом окне журнала и клавиша.
 func toggle_log() -> void:
-	_log_panel.visible = not _log_panel.visible
-	_reserve_bar_space()
+	_show_log(not is_log_open())
+
+
+## Развёрнут ли журнал. Свёрнутый остаётся заголовком с кнопкой в углу экрана.
+func is_log_open() -> bool:
+	return _log.visible
+
+
+func _show_log(open: bool) -> void:
+	_log.visible = open
+	%LogToggle.text = "−" if open else "+"
+	%LogToggle.tooltip_text = tr("ui.log_collapse" if open else "ui.log_expand")
+	_log_panel.offset_left = _log_open_offsets[0] if open else -LOG_FOLDED_SIZE.x - 12.0
+	_log_panel.offset_top = _log_open_offsets[1] if open else -LOG_FOLDED_SIZE.y - 12.0
+	_reserve_bar_space.call_deferred()
 
 
 ## Пересчитать место полосы режима (например, когда рука боя скрыта).

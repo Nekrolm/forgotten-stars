@@ -129,9 +129,13 @@ func _draw() -> void:
 			draw_colored_polygon(PackedVector2Array([c + Vector2(r * 0.6, -r), c + Vector2(r, -r * 0.45),
 				c + Vector2(r * 0.2, -r * 0.45)]), tint)
 		"objective":
-			# Цель: треугольник вершиной вниз, как маркер на карте.
-			draw_colored_polygon(PackedVector2Array([c + Vector2(-r, -r * 0.7), c + Vector2(r, -r * 0.7),
-				c + Vector2(0, r)]), tint)
+			# Цель: рамка прицела с точкой, как маркер на карте (там в рамке знак фракции).
+			for flip: Vector2 in [Vector2(1, 1), Vector2(-1, 1), Vector2(-1, -1), Vector2(1, -1)]:
+				var corner := PackedVector2Array()
+				for point: Vector2 in ObjectiveIcon.CORNER:
+					corner.append(c + Vector2(point.x * flip.x, -point.y * flip.y) * r * 2.0)
+				draw_colored_polygon(corner, tint)
+			draw_circle(c, r * 0.28, tint)
 		"dot":
 			# Метка цвета: круг с тёмной каймой.
 			draw_circle(c, r * 0.75, dark)

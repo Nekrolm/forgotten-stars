@@ -17,6 +17,12 @@ signal zoom_changed(distance: float)
 ## Щелчок правой кнопкой без поворота камеры: интерфейс отменяет текущий выбор.
 signal right_clicked
 
+## Наклон камеры в обзоре сектора.
+const OVERVIEW_PITCH := 55.0
+## Края экрана, занятые интерфейсом (слева, сверху, справа, снизу), в точках экрана:
+## верхняя полоса и нижние панели. Обзор умещает поле между ними.
+const SAFE_MARGINS := [40.0, 60.0, 40.0, 236.0]
+
 @export var min_distance := 3.0
 @export var max_distance := 130.0
 @export var min_pitch := 20.0
@@ -35,6 +41,7 @@ var bounds := AABB(Vector3(-50, 0, -50), Vector3(100, 0, 100))
 var overview_target := Vector3.ZERO
 var overview_distance := 40.0
 
+var _overview_rect := AABB()
 var _target := Vector3.ZERO
 var _yaw := 0.0
 var _pitch := 55.0
@@ -91,7 +98,12 @@ func restore(state: Dictionary, instant := false) -> void:
 ## Показать весь сектор.
 func overview(instant := false) -> void:
 	_yaw = 0.0
-	_pitch = 55.0
+	_pitch = OVERVIEW_PITCH
+	if _overview_rect.size != Vector3.ZERO:
+		# Окно могло изменить размер: обзор считается заново.
+		var view := fit(_overview_rect)
+		overview_target = view["target"]
+		overview_distance = view["distance"]
 	focus(overview_target, overview_distance, instant)
 	if instant:
 		yaw = _yaw
@@ -99,12 +111,14 @@ func overview(instant := false) -> void:
 		_apply(1.0)
 
 
-## Задать сектор: прямоугольник поля на плоскости XZ. Обзор чуть смещён вправо и вниз,
-## чтобы поле не пряталось под панелью решения справа и панелью игрока слева внизу.
+## Задать сектор: прямоугольник поля на плоскости XZ. Обзор показывает его целиком между
+## верхней полосой и нижними панелями.
 func set_bounds(rect: AABB) -> void:
-	bounds = rect.grow(4.0)
-	overview_target = rect.get_center() + Vector3(rect.size.x * 0.12, 0, rect.size.z * 0.08)
-	overview_distance = distance_for(rect)
+	_overview_rect = rect
+	var view := fit(rect)
+	overview_target = view["target"]
+	overview_distance = view["distance"]
+	bounds = rect.grow(4.0).expand(overview_target)
 
 
 ## Расширить границы точки взгляда, не меняя обзора (поле, которое ещё собирают).
@@ -114,8 +128,67 @@ func extend_bounds(rect: AABB) -> void:
 
 ## Расстояние, с которого прямоугольник поля виден целиком.
 func distance_for(rect: AABB) -> float:
-	var size := maxf(rect.size.x, rect.size.z * 1.8)
-	return clampf(size * 1.4, min_distance, max_distance)
+	return fit(rect)["distance"]
+
+
+## Точка взгляда и расстояние, с которых прямоугольник поля целиком помещается на экране
+## между панелями интерфейса ([constant SAFE_MARGINS]) при наклоне обзора и повороте 0.
+## `height` — высота того, что стоит на поле: верх планет тоже должен попасть в кадр.
+func fit(rect: AABB, height := 4.5) -> Dictionary:
+	var screen := Vector2(1600, 900)
+	if is_inside_tree():
+		screen = get_viewport().get_visible_rect().size
+	var fov := camera.fov if camera != null else 40.0
+	var tan_y := tan(deg_to_rad(fov) / 2.0)
+	var tan_x := tan_y * screen.x / maxf(screen.y, 1.0)
+	var safe := Rect2(
+		-1.0 + 2.0 * SAFE_MARGINS[0] / screen.x, -1.0 + 2.0 * SAFE_MARGINS[3] / screen.y,
+		2.0 - 2.0 * (SAFE_MARGINS[0] + SAFE_MARGINS[2]) / screen.x,
+		2.0 - 2.0 * (SAFE_MARGINS[1] + SAFE_MARGINS[3]) / screen.y)
+	var tilt := deg_to_rad(OVERVIEW_PITCH)
+	var target := rect.get_center()
+	var low := min_distance
+	var high := max_distance
+	var box := Rect2()
+	for step in 18:
+		var middle := (low + high) / 2.0
+		# Сдвиг точки взгляда ставит поле в середину свободной части экрана.
+		for pass_index in 6:
+			box = _projection(rect, target, middle, tilt, tan_x, tan_y, height)
+			var shift := box.get_center() - safe.get_center()
+			target.x += shift.x * middle * tan_x
+			target.z -= shift.y * middle * tan_y / sin(tilt)
+		box = _projection(rect, target, middle, tilt, tan_x, tan_y, height)
+		if box.size.x <= safe.size.x and box.size.y <= safe.size.y:
+			high = middle
+		else:
+			low = middle
+	for pass_index in 6:
+		box = _projection(rect, target, high, tilt, tan_x, tan_y, height)
+		var shift := box.get_center() - safe.get_center()
+		target.x += shift.x * high * tan_x
+		target.z -= shift.y * high * tan_y / sin(tilt)
+	return {"target": Vector3(target.x, 0.0, target.z), "distance": high}
+
+
+## Рамка прямоугольника поля на экране (в долях от -1 до 1, y вверх) для камеры на
+## расстоянии `at` от точки `target`.
+static func _projection(
+		rect: AABB, target: Vector3, at: float, tilt: float, tan_x: float, tan_y: float,
+		height: float) -> Rect2:
+	var box := Rect2()
+	var first := true
+	for x: float in [rect.position.x, rect.end.x]:
+		for z: float in [rect.position.z, rect.end.z]:
+			for y: float in [0.0, height]:
+				var point := Vector3(x, y, z) - target
+				var depth := maxf(at - point.y * sin(tilt) - point.z * cos(tilt), 0.01)
+				var spot := Vector2(
+					point.x / (depth * tan_x),
+					(point.y * cos(tilt) - point.z * sin(tilt)) / (depth * tan_y))
+				box = Rect2(spot, Vector2.ZERO) if first else box.expand(spot)
+				first = false
+	return box
 
 
 ## Крупный ли сейчас план: подписи миров на нём не нужны.

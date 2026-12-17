@@ -14,6 +14,11 @@ extends RefCounted
 ##
 ## Щелчки по карте приходят в [method pick]: область, отряд, стопка приказов или метка.
 ## Те же методы вызывают тесты, чтобы сыграть партию «щелчками» без мыши.
+##
+## Выкладку при подготовке поля, перемещения и покупки приказа игрок отменяет по одному
+## ([method add_undo_action], Ctrl+Z): отменяет ядро, режим только просит. Вариант, после
+## которого отменять будет нечего (ход перейдёт дальше; ядро называет такие варианты
+## заранее), режим сначала показывает и просит подтвердить ([method confirm_final]).
 
 var ctx: ModeContext
 var request: Dictionary = {}
@@ -21,6 +26,8 @@ var view: Dictionary = {}
 
 var _plan: Array = []
 var _waiting := false
+## Вариант, который ждёт подтверждения, или -1.
+var _confirming := -1
 
 
 func setup(context: ModeContext) -> void:
@@ -37,6 +44,7 @@ func begin(new_request: Dictionary, new_view: Dictionary) -> void:
 	request = new_request
 	view = new_view
 	_waiting = false
+	_confirming = -1
 	while not _plan.is_empty():
 		var index := find_option(_plan.pop_front())
 		if index >= 0:
@@ -69,6 +77,7 @@ func suspend() -> void:
 func finish() -> void:
 	_plan.clear()
 	_waiting = false
+	_confirming = -1
 	request = {}
 	reset()
 	_clear_map()
@@ -94,7 +103,7 @@ func is_ready() -> bool:
 
 ## Щелчок по карте: `{"type": "area"|"unit"|"stack"|"marker"|"die"|"token"|"structure", "id"}`.
 func pick(target: Dictionary) -> void:
-	if not is_ready() or target.is_empty():
+	if not is_ready() or target.is_empty() or is_confirming():
 		return
 	match String(target.get("type", "")):
 		"area":
@@ -158,8 +167,16 @@ func hover_text(_target: Dictionary) -> String:
 
 
 ## Что сейчас можно выбрать щелчком: цели на карте (`{"type", "id"}`) и кнопки
-## (`{"type": "button", "button"}`). Нужен тестам, которые играют через режимы.
+## (`{"type": "button", "button"}`). Нужен тестам, которые играют через режимы. Пока
+## режим ждёт подтверждения, цель одна — кнопка «Применить».
 func targets() -> Array:
+	if is_confirming():
+		return button_targets()
+	return mode_targets()
+
+
+## Цели самого режима. Переопределяется режимом.
+func mode_targets() -> Array:
 	return []
 
 
@@ -219,13 +236,86 @@ func command_index(command: String) -> int:
 	return -1
 
 
-## Отправить вариант с этим номером.
+## Отправить вариант с этим номером. Вариант, после которого отменить будет нечего,
+## сначала показывается и ждёт подтверждения.
 func submit(index: int) -> void:
 	if not is_ready() or index < 0 or index >= options().size():
 		return
+	if not is_confirming() and ctx.client.final_options.has(index):
+		_ask_confirm(index)
+		return
+	submit_now(index)
+
+
+## Отправить вариант без подтверждения: игрок уже нажал кнопку, которая завершает шаг.
+func submit_now(index: int) -> void:
+	if not is_ready() or index < 0 or index >= options().size():
+		return
+	_confirming = -1
 	_waiting = true
 	if not ctx.choose.call(index):
 		_waiting = false
+
+
+# --- Подтверждение и отмена ----------------------------------------------------------------
+
+## Ждёт ли режим подтверждения последнего действия хода.
+func is_confirming() -> bool:
+	return _confirming >= 0
+
+
+func _ask_confirm(index: int) -> void:
+	_confirming = index
+	var option: Dictionary = options()[index]
+	_clear_map()
+	open_bar()
+	ctx.bar.set_info(tr("ui.confirm_final"))
+	var what := Label.new()
+	what.name = "Final"
+	what.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	what.text = ctx.labels.option_label(option, request, view)
+	ctx.bar.content().add_child(what)
+	show_final(option)
+	var apply := ctx.bar.add_action(tr("ui.confirm_apply"), tr("ui.confirm_apply_tip"), confirm_final)
+	apply.name = "Apply"
+	var back := ctx.bar.add_action(tr("ui.confirm_back"), tr("ui.confirm_back_tip"),
+		func() -> void: cancel_confirm())
+	back.name = "Back"
+	back.set_meta("take_back", true)
+
+
+## Показать на карте, что сделает вариант, который ждёт подтверждения. По умолчанию —
+## подсветка того, на что он указывает; режим может показать точнее.
+func show_final(option: Dictionary) -> void:
+	ctx.map.highlight(ctx.labels.option_refs(option, request, view), "selected")
+
+
+## Применить вариант, который ждёт подтверждения.
+func confirm_final() -> void:
+	if is_ready() and is_confirming():
+		submit_now(_confirming)
+
+
+## Вернуться от подтверждения к выбору. `true`, если было что отменять.
+func cancel_confirm() -> bool:
+	if not is_confirming():
+		return false
+	_confirming = -1
+	show()
+	return true
+
+
+## Отменить последнее действие (просит ядро). `true`, если было что отменять.
+func undo() -> bool:
+	if not is_ready() or not ctx.client.can_undo:
+		return false
+	_confirming = -1
+	_plan.clear()
+	_waiting = true
+	if not ctx.undo.call():
+		_waiting = false
+		return false
+	return true
 
 
 ## Отправить первую команду сейчас, остальные — на следующие запросы этого режима.
@@ -300,6 +390,15 @@ func add_restart_action() -> void:
 					_waiting = true
 					ctx.restart_order.call())
 		button.set_meta("restart", true)
+		button.set_meta("take_back", true)
+
+
+## Кнопка «Отменить», если ядро разрешает отменить последнее действие.
+func add_undo_action() -> void:
+	if ctx.client.can_undo:
+		var button := ctx.bar.add_action(tr("ui.undo"), tr("ui.undo_tip"), func() -> void: undo())
+		button.name = "Undo"
+		button.set_meta("take_back", true)
 
 
 ## Кнопка для варианта: подпись по `Labels`, нажатие отправляет вариант.
@@ -312,12 +411,13 @@ func add_option_action(index: int, text := "", tooltip := "") -> Button:
 	return button
 
 
-## Активные кнопки полосы как цели для тестов (без «начать заново»).
+## Активные кнопки полосы как цели для тестов. Кнопки, которые берут ход назад («Отменить»,
+## «Назад», «Начать заново»; мета `take_back`), в цели не входят.
 func button_targets() -> Array:
 	var result := []
 	for button in ctx.bar.find_children("*", "BaseButton", true, false):
 		var base := button as BaseButton
-		if base.is_visible_in_tree() and not base.disabled and not base.get_meta("restart", false) \
+		if base.is_visible_in_tree() and not base.disabled and not base.get_meta("take_back", false) \
 				and not base.is_queued_for_deletion():
 			result.append({"type": "button", "button": base})
 	return result

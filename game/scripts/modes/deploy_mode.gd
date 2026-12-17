@@ -126,6 +126,7 @@ func show() -> void:
 			add_option_action(done, tr("ui.no_structure"), "")
 		else:
 			add_option_action(done, tr("ui.deploy_done"), tr("ui.deploy_done_tip"))
+	add_undo_action()
 	add_restart_action()
 	_refresh()
 
@@ -249,7 +250,7 @@ func hover_text(target: Dictionary) -> String:
 	return ""
 
 
-func targets() -> Array:
+func mode_targets() -> Array:
 	var result := button_targets()
 	if not _item.is_empty():
 		for option: Dictionary in _item_options(_item):

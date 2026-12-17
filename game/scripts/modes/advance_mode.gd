@@ -44,6 +44,7 @@ func show() -> void:
 			add_option_action(done, tr("ui.ships_done"), tr("ui.ships_done_tip"))
 		else:
 			add_option_action(done, tr("ui.finish_move"), tr("ui.finish_move_tip"))
+	add_undo_action()
 	add_restart_action()
 	_refresh()
 
@@ -189,7 +190,7 @@ func hover_text(target: Dictionary) -> String:
 	return text
 
 
-func targets() -> Array:
+func mode_targets() -> Array:
 	var result := button_targets()
 	if _kind() == "orbital_strike":
 		for area: int in _sources():
