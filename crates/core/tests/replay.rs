@@ -1,22 +1,24 @@
 //! Сохранение и повтор партии.
 //!
 //! Эталонный повтор: `tests/data/golden-duel.json` — записанная партия ботов на все восемь
-//! раундов (бои с боевыми картами и их решениями, подкрепления, отступление, орбитальный
-//! удар, способность фракции, карты событий, покупка улучшения, замыслы). Повтор журнала
+//! раундов (бои с боевыми картами и их решениями, подкрепления, отступление, орбитальные
+//! удары, способность фракции, карты событий, покупка улучшений боя и приказа). Повтор журнала
 //! обязан привести к тому же состоянию, что записано в отпечатке. Если правило меняется
 //! намеренно и партия расходится, эталон перезаписывается командой
-//! `cargo run -p stars-cli -- play --seed 40 --bots aggressive --quiet --save crates/core/tests/data/golden-duel.json`
-//! и изменение объясняется в описании pull request.
+//! `cargo run -p stars-cli -- play --seed 19 --bots aggressive --quiet --save crates/core/tests/data/golden-duel.json`
+//! и изменение объясняется в описании pull request. Если после перезаписи в партии не
+//! осталось перечисленного, подбирается другое зерно. Последний раз эталоны перезаписаны,
+//! когда диагональный ход шторма стал поворотом (трактовка 6).
 //!
 //! Второй эталон, `tests/data/golden-remnant-clans.json`, — партия Наследия против кланов
-//! (бои с картами, переброс и потеря кубиков, жертва отряда, удары, замыслы, в том числе
-//! перекладка приказа и налёт). Перезапись:
-//! `cargo run -p stars-cli -- play --seed 85 --bots aggressive --factions remnant,clans --quiet --save crates/core/tests/data/golden-remnant-clans.json`
+//! (бои с картами, переброс кубиков, жертва отряда, отступление, удары, замыслы, в том
+//! числе перекладка приказа). Перезапись:
+//! `cargo run -p stars-cli -- play --seed 372 --bots aggressive --factions remnant,clans --quiet --save crates/core/tests/data/golden-remnant-clans.json`
 //!
 //! Третий эталон, `tests/data/golden-four-full.json`, — партия четверых с полной процедурой
 //! подготовки (раздача и выкладка систем, стартовые силы, цели и штормы игроками), боями
 //! и выбыванием одного из игроков. Перезапись:
-//! `cargo run -p stars-cli -- play --seed 4 --bots aggressive --players 4 --setup full --quiet --save crates/core/tests/data/golden-four-full.json`
+//! `cargo run -p stars-cli -- play --seed 59 --bots aggressive --players 4 --setup full --quiet --save crates/core/tests/data/golden-four-full.json`
 
 use std::sync::Arc;
 
@@ -47,7 +49,7 @@ fn golden_replay_reaches_the_recorded_state() {
     let game = replay(content(), &save).unwrap_or_else(|error| panic!("{error}"));
     assert_eq!(game.pending(), Pending::GameOver);
     let result = game.result().expect("the recorded game is over");
-    assert_eq!(result.winners, [Seat(1)]);
+    assert_eq!(result.winners, [Seat(0)]);
     assert_eq!(result.reason, EndReason::RoundLimit);
 }
 
@@ -58,7 +60,7 @@ fn golden_replay_of_the_new_factions_reaches_the_recorded_state() {
     let game = replay(content(), &save).unwrap_or_else(|error| panic!("{error}"));
     assert_eq!(game.pending(), Pending::GameOver);
     let result = game.result().expect("the recorded game is over");
-    assert_eq!(result.winners, [Seat(1)]);
+    assert_eq!(result.winners, [Seat(0)]);
     assert_eq!(result.reason, EndReason::RoundLimit);
 }
 
@@ -70,9 +72,11 @@ fn golden_replay_of_a_four_player_full_setup_reaches_the_recorded_state() {
     let game = replay(content(), &save).unwrap_or_else(|error| panic!("{error}"));
     assert_eq!(game.pending(), Pending::GameOver);
     let result = game.result().expect("the recorded game is over");
-    assert_eq!(result.winners, [Seat(2)]);
+    assert_eq!(result.winners, [Seat(3)]);
     assert_eq!(result.reason, EndReason::RoundLimit);
-    assert!(result.standings[0].eliminated);
+    // Наследие (третье место за столом) выбыло, остальные доиграли.
+    let eliminated: Vec<bool> = result.standings.iter().map(|s| s.eliminated).collect();
+    assert_eq!(eliminated, [false, false, true, false]);
     assert_eq!(game.state().board().systems().len(), 12);
     assert_eq!(game.state().board().storms().len(), 4);
 }

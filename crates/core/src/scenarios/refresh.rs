@@ -242,10 +242,24 @@ fn players_draw_a_card_per_order_token_and_keep_one() {
         seat: WARDENS,
         card: card("tithe")
     }));
-    // У «Десятины» северо-восток и юго-запад: на раскладке дуэли штормам так не сдвинуться.
-    assert!(kinds(&events).contains(&EventKind::StormStayed {
+    // У «Десятины» северо-восток и юго-запад: диагональ поворачивает шторм на соседнюю
+    // сторону. Восточный шторм ложится на северный край поля.
+    assert!(matches!(
+        &scenario.request(WARDENS).kind,
+        DecisionKind::MoveStorm { card: c, .. } if *c == card("tithe")
+    ));
+    let events = scenario.play(
+        WARDENS,
+        Command::MoveStorm {
+            storm: EAST_STORM,
+            direction: Direction::NorthEast,
+        },
+    );
+    assert!(kinds(&events).contains(&EventKind::StormMoved {
         seat: WARDENS,
-        card: card("tithe")
+        from: EAST_STORM,
+        to: Border::Horizontal { x: 2, y: 0 },
+        direction: Direction::NorthEast
     }));
     let osselun = scenario.world("osselun");
     assert!(matches!(
@@ -283,13 +297,42 @@ fn a_single_drawn_card_is_kept_without_asking() {
 fn storm_moves_respect_edges_other_storms_and_one_move_per_phase() {
     let mut scenario = Scenario::duel();
     let state = scenario.state_mut();
-    // Шторм не уходит за край поля (восточный на северо-восток) и не встаёт на другой шторм
-    // (западный на северо-восток попал бы на место восточного).
-    assert!(storm::legal_moves(state, &[Direction::NorthEast]).is_empty());
+    // Шторм не уходит за край поля: на севере у восточного шторма края сетки нет.
     assert_eq!(
         storm::legal_moves(state, &[Direction::North]),
         [(WEST_STORM, Direction::North)]
     );
+    // Диагональ поворачивает шторм на соседнюю сторону: оба шторма могут повернуть на
+    // северо-восток, восточный — на внешний край поля.
+    assert_eq!(
+        storm::legal_moves(state, &[Direction::NorthEast]),
+        [
+            (WEST_STORM, Direction::NorthEast),
+            (EAST_STORM, Direction::NorthEast)
+        ]
+    );
+    // Повернуть на сторону, занятую другим штормом, нельзя.
+    state.board.place_storm(Border::Horizontal { x: 1, y: 1 });
+    assert!(
+        !storm::legal_moves(state, &[Direction::NorthEast])
+            .contains(&(WEST_STORM, Direction::NorthEast))
+    );
+    state.board.remove_storm(Border::Horizontal { x: 1, y: 1 });
+    // И за край поля тоже: шторм на восточном крае не поворачивает на восток.
+    let edge = Border::Vertical { x: 3, y: 0 };
+    state.board.place_storm(edge);
+    let moves = storm::legal_moves(
+        state,
+        &[
+            Direction::NorthEast,
+            Direction::SouthEast,
+            Direction::NorthWest,
+        ],
+    );
+    assert!(!moves.contains(&(edge, Direction::NorthEast)));
+    assert!(!moves.contains(&(edge, Direction::SouthEast)));
+    assert!(moves.contains(&(edge, Direction::NorthWest)));
+    state.board.remove_storm(edge);
     // Шторм не встаёт на сторону, занятую другим штормом.
     state.board.place_storm(Border::Vertical { x: 1, y: 0 });
     let moves = storm::legal_moves(state, &[Direction::East]);
